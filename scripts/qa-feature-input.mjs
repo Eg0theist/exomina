@@ -48,11 +48,20 @@ export async function qualifyFeatureInput({onVisual,domOnly=false,diagnostics=fa
   report.build={elapsedMs:performance.now()-started,indexSha256:createHash('sha256').update(await readFile(path.join(output,'renderer/index.html'))).digest('hex')};
   const preload=path.join(root,'desktop/preload.cjs'),launcher=path.join(output,'launcher.cjs');
   await mkdir(path.join(output,'browser-profile'));
-    await writeFile(launcher,`const{app,BrowserWindow,session,ipcMain,protocol}=require('electron');protocol.registerSchemesAsPrivileged([{scheme:'exomina-feature',privileges:{standard:true,secure:true}}]);app.setPath('userData',${JSON.stringify(path.join(output,'browser-profile'))});app.commandLine.appendSwitch('mute-audio');
-(async()=>{await app.whenReady();let window;const{featureInputBackend}=await import(${JSON.stringify(pathToFileURL(path.join(root,'scripts/qa-feature-input-backend.mjs')).href)});globalThis.qa=await featureInputBackend({root:${JSON.stringify(path.join(output,'fixture'))},emit:event=>window?.webContents.send('studio:event',event)});
+    await writeFile(launcher + '.json', JSON.stringify({
+      profile: path.join(output,'browser-profile'),
+      backendUrl: pathToFileURL(path.join(root,'scripts/qa-feature-input-backend.mjs')).href,
+      dataDir: path.join(output,'fixture'),
+      preload,
+      transportUrl: pathToFileURL(path.join(root,'scripts/qa-feature-transport.mjs')).href,
+      rendererFile: path.join(output,'renderer/index.html'),
+      root
+    }), 'utf8');
+    await writeFile(launcher,`const launchData = require(__filename + '.json');\nconst{app,BrowserWindow,session,ipcMain,protocol}=require('electron');protocol.registerSchemesAsPrivileged([{scheme:'exomina-feature',privileges:{standard:true,secure:true}}]);app.setPath('userData',launchData.profile);app.commandLine.appendSwitch('mute-audio');
+(async()=>{await app.whenReady();let window;const{featureInputBackend}=await import(launchData.backendUrl);globalThis.qa=await featureInputBackend({root:launchData.dataDir,emit:event=>window?.webContents.send('studio:event',event)});
 session.defaultSession.protocol.handle('exomina-feature',request=>qa.sandbox.serve(request));session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:/^https?:/.test(details.url)}));session.defaultSession.setPermissionRequestHandler((_web,_permission,callback)=>callback(false));
 
-window=new BrowserWindow({show:false,width:1440,height:1000,webPreferences:{preload:${JSON.stringify(preload)},contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));const{installFeatureQaTransport}=await import(${JSON.stringify(pathToFileURL(path.join(root,'scripts/qa-feature-transport.mjs')).href)});globalThis.qaTransportEntries=0;globalThis.qaTransport=await installFeatureQaTransport({window,rendererFile:${JSON.stringify(path.join(output,'renderer/index.html'))},root:${JSON.stringify(root)},session:session.defaultSession,ipcMain,invoke:(method,payload)=>{if(method==='qa.transport.probe'){qaTransportEntries++;return payload;}return qa.invoke(method,payload);},probeCount:()=>qaTransportEntries});await window.loadFile(${JSON.stringify(path.join(output,'renderer/index.html'))});})().catch(error=>{console.error(error);app.exit(1);});`);
+window=new BrowserWindow({show:false,width:1440,height:1000,webPreferences:{preload:launchData.preload,contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));const{installFeatureQaTransport}=await import(launchData.transportUrl);globalThis.qaTransportEntries=0;globalThis.qaTransport=await installFeatureQaTransport({window,rendererFile:launchData.rendererFile,root:launchData.root,session:session.defaultSession,ipcMain,invoke:(method,payload)=>{if(method==='qa.transport.probe'){qaTransportEntries++;return payload;}return qa.invoke(method,payload);},probeCount:()=>qaTransportEntries});await window.loadFile(launchData.rendererFile);})().catch(error=>{console.error(error);app.exit(1);});`);
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
   for(const key of Object.keys(env))if(/token|secret|password|api_?key|credential|authorization/i.test(key))delete env[key];
   launchAttempted=true;

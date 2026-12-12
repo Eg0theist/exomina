@@ -69,14 +69,16 @@ export async function createGateway({definitions,callTool,isActive,getRun,keepAl
       if (closed || res.destroyed) {
         return;
       }
+      // Only a single message belongs on the wire. Never stringify a thrown object.
+      const message = typeof error?.message === 'string' && !/[\r\n]/.test(error.message) ? error.message : 'The tool call failed.';
       if (res.headersSent) {
         if (!res.writableEnded) {
-          res.end(JSON.stringify({ok: false, error: String(error?.message || error)}));
+          res.end(JSON.stringify({ok: false, error: message}));
         }
         return;
       }
       res.writeHead(400);
-      res.end(JSON.stringify({error: error.message}));
+      res.end(JSON.stringify({error: message}));
     }
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});

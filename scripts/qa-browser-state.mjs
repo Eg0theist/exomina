@@ -10,8 +10,15 @@ export async function runBrowserStateQa({mode='verify'}={}){
   const reportPath = path.join(output, 'report.json');
   const profile = path.join(scratch, 'profile');
   const launcher = path.join(scratch, 'launcher.cjs');
-  await writeFile(launcher,`${QA_HEADLESS_LAUNCHER_GUARD}
-const {app}=require('electron');app.setPath('userData',${JSON.stringify(profile)});app.setPath('sessionData',${JSON.stringify(profile)});app.on('window-all-closed',()=>{});app.whenReady().then(async()=>{const {runBrowserStateHost}=await import(${JSON.stringify(pathToFileURL(path.join(root,'scripts/qa-browser-state-host.mjs')).href)});await runBrowserStateHost({output:${JSON.stringify(output)},reportPath:${JSON.stringify(reportPath)},mode:${JSON.stringify(mode)}});}).catch(error=>{console.error(error);app.exit(1)});`);
+  await writeFile(launcher + '.json', JSON.stringify({
+    profile,
+    backendUrl: pathToFileURL(path.join(root,'scripts/qa-browser-state-host.mjs')).href,
+    output,
+    reportPath,
+    mode
+  }), 'utf8');
+  await writeFile(launcher,`const launchData = require(__filename + '.json');\n${QA_HEADLESS_LAUNCHER_GUARD}
+const {app}=require('electron');app.setPath('userData',launchData.profile);app.setPath('sessionData',launchData.profile);app.on('window-all-closed',()=>{});app.whenReady().then(async()=>{const {runBrowserStateHost}=await import(launchData.backendUrl);await runBrowserStateHost({output:launchData.output,reportPath:launchData.reportPath,mode:launchData.mode});}).catch(error=>{console.error(error);app.exit(1)});`);
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
   for(const key of Object.keys(env))if(/(?:token|secret|password|api_?key|credential|authorization)/i.test(key))delete env[key];
   const application=await _electron.launch({args:[launcher],cwd:root,env,timeout:15000});

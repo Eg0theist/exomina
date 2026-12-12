@@ -34,7 +34,11 @@ await build({ root, configFile: false, logLevel: 'error', plugins: [{ name: 'qa-
 const renderer = path.join(output, 'renderer');
 await writeFile(path.join(renderer, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>body{font:14px sans-serif;margin:20px;background:#15161a;color:#e8e6e1}input,textarea,select{padding:6px}button{padding:6px}h4{margin:12px 0}</style></head><body><div id="root"></div><script src="entry.js"></script></body></html>', 'utf8');
 const launcher = path.join(output, 'launcher.cjs');
-await writeFile(launcher, `const{app,BrowserWindow,session}=require('electron');app.setPath('userData',${JSON.stringify(path.join(data, 'electron'))});app.whenReady().then(()=>{session.defaultSession.webRequest.onBeforeRequest((d,cb)=>cb({cancel:/^https?:/.test(d.url)}));const w=new BrowserWindow({show:false,width:1200,height:1000});w.loadFile(${JSON.stringify(path.join(renderer, 'index.html'))});});`, 'utf8');
+await writeFile(launcher + '.json', JSON.stringify({
+  profile: path.join(data, 'electron'),
+  rendererFile: path.join(renderer, 'index.html')
+}), 'utf8');
+await writeFile(launcher,`const launchData = require(__filename + '.json');\nconst{app,BrowserWindow,session}=require('electron');app.setPath('userData',launchData.profile);app.whenReady().then(()=>{session.defaultSession.webRequest.onBeforeRequest((d,cb)=>cb({cancel:/^https?:/.test(d.url)}));const w=new BrowserWindow({show:false,width:1200,height:1000});w.loadFile(launchData.rendererFile);});`);
 const report = { passed: false, output, folder, checks: {}, errors: [], limitations: ['Actual skill library panel and backend in an isolated Electron renderer with synthetic IPC.', 'The native folder picker, the approval card and full-app navigation are not covered.'] };
 let app, page;
 try {
@@ -53,7 +57,8 @@ try {
   if (!process.argv[2]) {
     assert.equal(total, 3); assert.equal(blocked, 1);
     assert.match(await panel.innerText(), /Licence file: MIT License/);
-    assert.match(await rows.filter({ hasText: 'titles' }).first().innerText(), /1 reference note · 1 left out/);
+    // The example and inherited licence are references. The script stays out.
+    assert.match(await rows.filter({ hasText: 'titles' }).first().innerText(), /2 reference notes · 1 left out/);
     assert.match(await rows.filter({ hasText: 'titles' }).first().innerText(), /scripts or configuration/);
     assert.equal(await panel.locator('label.blocked input').isDisabled(), true);
     report.checks.syntheticDetails = true;

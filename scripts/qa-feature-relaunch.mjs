@@ -96,12 +96,22 @@ export async function qualifyFeatureRelaunch({onVisual,freezeRelaunchPaint=false
   assert.ok(!current,'Each prior owned process must already be closed');
   const browserProfile=path.join(output,'browser-'+number),rendererFile=path.join(output,'renderer/index.html'),launcher=path.join(output,'launcher-'+number+'.cjs');
   await mkdir(browserProfile);
-  const module=file=>JSON.stringify(pathToFileURL(path.join(root,file)).href);
-  await writeFile(launcher,`${QA_HEADLESS_LAUNCHER_GUARD}\nconst{app,BrowserWindow,session,ipcMain,protocol}=require('electron');protocol.registerSchemesAsPrivileged([{scheme:'exomina-feature',privileges:{standard:true,secure:true}}]);app.setPath('userData',${JSON.stringify(browserProfile)});app.commandLine.appendSwitch('mute-audio');
-(async()=>{await app.whenReady();let window;const{featureRelaunchBackend}=await import(${module('scripts/qa-feature-relaunch-backend.mjs')});globalThis.qa=await featureRelaunchBackend({root:${JSON.stringify(fixture)},resume:${number>1},liveLogic:true,runtimeRoot:${JSON.stringify(root)},emit:event=>window?.webContents.send('studio:event',event)});
+  const module=file=>pathToFileURL(path.join(root,file)).href;
+  await writeFile(launcher + '.json', JSON.stringify({
+    browserProfile,
+    fixture,
+    root,
+    preload: path.join(root,'desktop/preload.cjs'),
+    rendererFile,
+    qaFeatureRelaunchBackendUrl: module('scripts/qa-feature-relaunch-backend.mjs'),
+    qaFeatureTransportUrl: module('scripts/qa-feature-transport.mjs'),
+    resume: number>1
+  }), 'utf8');
+  await writeFile(launcher,`const launchData = require(__filename + '.json');\n${QA_HEADLESS_LAUNCHER_GUARD}\nconst{app,BrowserWindow,session,ipcMain,protocol}=require('electron');protocol.registerSchemesAsPrivileged([{scheme:'exomina-feature',privileges:{standard:true,secure:true}}]);app.setPath('userData',launchData.browserProfile);app.commandLine.appendSwitch('mute-audio');
+(async()=>{await app.whenReady();let window;const{featureRelaunchBackend}=await import(launchData.qaFeatureRelaunchBackendUrl);globalThis.qa=await featureRelaunchBackend({root:launchData.fixture,resume:launchData.resume,liveLogic:true,runtimeRoot:launchData.root,emit:event=>window?.webContents.send('studio:event',event)});
 session.defaultSession.protocol.handle('exomina-feature',request=>qa.sandbox.serve(request));session.defaultSession.setPermissionRequestHandler((_web,_permission,done)=>done(false));session.defaultSession.setPermissionCheckHandler(()=>false);
-window=new BrowserWindow({show:false,width:1440,height:1100,webPreferences:{preload:${JSON.stringify(path.join(root,'desktop/preload.cjs'))},contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-const{installFeatureQaTransport}=await import(${module('scripts/qa-feature-transport.mjs')});let entries=0;globalThis.qaTransport=await installFeatureQaTransport({window,rendererFile:${JSON.stringify(rendererFile)},root:${JSON.stringify(root)},session:session.defaultSession,ipcMain,invoke:(method,payload)=>{if(method==='qa.transport.probe'){entries++;return payload;}return qa.invoke(method,payload);},probeCount:()=>entries});await window.loadFile(${JSON.stringify(rendererFile)});})().catch(error=>{console.error(error);app.exit(1);});`);
+window=new BrowserWindow({show:false,width:1440,height:1100,webPreferences:{preload:launchData.preload,contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+const{installFeatureQaTransport}=await import(launchData.qaFeatureTransportUrl);let entries=0;globalThis.qaTransport=await installFeatureQaTransport({window,rendererFile:launchData.rendererFile,root:launchData.root,session:session.defaultSession,ipcMain,invoke:(method,payload)=>{if(method==='qa.transport.probe'){entries++;return payload;}return qa.invoke(method,payload);},probeCount:()=>entries});await window.loadFile(launchData.rendererFile);})().catch(error=>{console.error(error);app.exit(1);});`);
   launchAttempted=true;
   let app;try{app=await launchElectron({args:[launcher],cwd:root,env,timeout:25000});}catch(error){unknownLaunch=true;throw error;}
   const receipt={number,resume:number>1,browserProfile,launcherPid:app.process().pid},child=app.process();

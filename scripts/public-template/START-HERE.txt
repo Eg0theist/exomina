@@ -16,7 +16,7 @@ Windows installers are unsigned. The Mac app is not notarized.
    Node.js, npm and developer tools are not needed. Windows installation is per user.
 
 2. Open Exomina Beta. Fresh profiles start in Standard view.
-   Choose Connect your AI, then follow the connection card.
+   Choose Connect AI, then follow the connection card.
    ChatGPT and Grok clients are included. Claude is off until you turn it on; it uses
    your own official Claude Code installation and can install it from Anthropic.
    Gemini uses Google's separately installed Antigravity CLI. Muse uses your own

@@ -96,6 +96,11 @@ try{
    // The expected marker/cwd are not present in echoed input: the shell must
    // read the file and encode its actual Get-Location to produce them.
    const command='[Console]::WriteLine(("'+markerPrefix+'" + [IO.File]::ReadAllText((Join-Path (Get-Location) "marker.txt")))); [Console]::WriteLine(("'+cwdPrefix+'" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((Get-Location).ProviderPath)))); exit 0\r';
+   // ConPTY can accept input before PowerShell has initialized its line editor.
+   await until(async()=>{
+    const output=await terminals.read({conversationId:session.conversationId,id:session.id});
+    return output.text.includes(']9;9;') && output.text.includes('PS ');
+   },route+' '+start+' prompt');
    await terminals.input({conversationId:session.conversationId,id:session.id,text:command});
    await until(()=>!session.pty,'shell exit');
    const read=await terminals.read({conversationId:session.conversationId,id:session.id});

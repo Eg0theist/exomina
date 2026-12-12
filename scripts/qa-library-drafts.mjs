@@ -99,7 +99,11 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Str
     await writeFile(path.join(output,'renderer/index.html'),'<!doctype html><html data-theme="nocturne"><head><meta charset="utf-8"><link rel="stylesheet" href="style.css"></head><body><div id="root"></div><script src="entry.js"></script></body></html>');
     await mkdir(path.join(output,'profile'));
     const launcher=path.join(output,'launcher.cjs');
-    await writeFile(launcher,`${QA_HEADLESS_LAUNCHER_GUARD}\nconst{app,BrowserWindow,session}=require('electron');app.setPath('userData',${JSON.stringify(path.join(output,'profile'))});app.whenReady().then(()=>{session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:/^https?:/.test(details.url)}));new BrowserWindow({show:false,width:560,height:900,webPreferences:{backgroundThrottling:false}}).loadFile(${JSON.stringify(path.join(output,'renderer/index.html'))});});`);
+    await writeFile(launcher + '.json', JSON.stringify({
+      profile: path.join(output,'profile'),
+      rendererFile: path.join(output,'renderer/index.html')
+    }), 'utf8');
+    await writeFile(launcher,`const launchData = require(__filename + '.json');\n${QA_HEADLESS_LAUNCHER_GUARD}\nconst{app,BrowserWindow,session}=require('electron');app.setPath('userData',launchData.profile);app.whenReady().then(()=>{session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:/^https?:/.test(details.url)}));new BrowserWindow({show:false,width:560,height:900,webPreferences:{backgroundThrottling:false}}).loadFile(launchData.rendererFile);});`);
     const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
     for(const key of Object.keys(env))if(/token|secret|password|api_?key|credential|authorization/i.test(key))delete env[key];
     app=await _electron.launch({args:[launcher],cwd:root,env,timeout:30000});
