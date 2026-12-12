@@ -14,7 +14,9 @@ export function restoreDraft(drafts, key, text) {
 
 export function moveDraft(drafts, from, to) {
   if (from === to || !drafts[from]) return drafts;
-  const result = restoreDraft(drafts, to, drafts[from]);
+  const restored = restoreDraft(drafts, to, drafts[from]);
+  // An identical destination leaves restoreDraft's input unchanged.
+  const result = restored === drafts ? { ...drafts } : restored;
   delete result[from];
   return result;
 }

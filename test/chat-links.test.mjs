@@ -12,3 +12,49 @@ test('chat links handle web addresses and local paths with spaces, parentheses a
 test('unsafe schemes, embedded credentials, device paths and alternate streams are not links',()=>{
   for(const input of ['javascript:alert(1)','data:text/html,test','https://user:pass@example.com','\\\\.\\PhysicalDrive0','C:/image.png:stream','file://remotehost/share/report.pdf','C:/foo\nbar'])assert.equal(parseChatLink(input),null,input);
 });
+
+test('the path forms models are told to write are exactly the ones that render as links', async () => {
+  const { workingInstructions } = await import('../desktop/context.mjs');
+  assert.match(workingInstructions, /full absolute path/);
+  assert.match(workingInstructions, /starting with \.\/ relative to the chat workspace/);
+  assert.equal(parseChatLink(String.raw`C:\Program Files\Exomina\Workspace\notes-review\form.docx`)?.kind, 'file');
+  assert.equal(parseChatLink('./notes-review/form.docx')?.kind, 'file');
+  // The form the guidance warns against stays plain text.
+  assert.equal(parseChatLink(String.raw`Workspace\notes-review\form.docx`), null);
+  assert.equal(parseChatLink('folder/file.md'), null);
+});
+
+test('allowlisted exomina:// navigation links resolve to read-only UI destinations and reject unsafe forms', async () => {
+  const { workingInstructions } = await import('../desktop/context.mjs');
+  assert.match(workingInstructions, /exomina:\/\/library\/projects/);
+  assert.match(workingInstructions, /exomina:\/\/composer\/context/);
+  assert.deepEqual(parseChatLink('exomina://library/projects'), {
+    kind: 'app', destination: 'workbench:projects', page: 'workbench', tab: 'projects', label: 'Library · Projects', url: 'exomina://library/projects',
+  });
+  assert.equal(parseChatLink('exomina://projects')?.destination, 'workbench:projects');
+  assert.equal(parseChatLink('exomina://settings/models')?.destination, 'settings:models');
+  assert.equal(parseChatLink('exomina://settings/local-ai')?.destination, 'settings:local-ai');
+  assert.equal(parseChatLink('exomina://settings')?.destination, 'settings:general');
+  assert.equal(parseChatLink('exomina://settings/connections')?.destination, 'connections');
+  assert.equal(parseChatLink('exomina://composer/context')?.control, 'context');
+  assert.equal(parseChatLink('exomina://composer/council')?.control, 'council');
+  assert.equal(parseChatLink('exomina://composer/permissions')?.control, 'permissions');
+  assert.equal(parseChatLink('exomina://composer/model')?.control, 'model');
+  assert.equal(parseChatLink('EXOMINA://Tools/')?.destination, 'tools');
+  for (const bad of [
+    'exomina://',
+    'exomina://delete-all',
+    'exomina://library/unknown',
+    'exomina://settings/secret',
+    'exomina://composer',
+    'exomina://composer/unknown',
+    'exomina://projects/extra',
+    'exomina://settings/models?reset=1',
+    'exomina://library/projects#run',
+    'exomina://user@settings/models',
+    'exomina://settings/models%2f..',
+    'exomina://settings\\models',
+  ]) {
+    assert.equal(parseChatLink(bad), null, bad);
+  }
+});

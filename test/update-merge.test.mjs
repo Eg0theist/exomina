@@ -125,6 +125,20 @@ test('legacy installed runtime-log entries allow log changes while program edits
   await assert.rejects(f.merge.assertProgramUnmodified(A),/Unrecognized files/);
 });
 
+test('files missing from an installed program are reported as damage, not customization',async t=>{
+  const f=await fixture(t);
+  await f.put(f.appDir,'Exomina.exe','installed program');
+  await f.put(f.appDir,'resources/app.asar','archive');
+  const inventory=await f.merge.programTree(f.appDir);
+  await f.put(f.appDir,'exomina.program.json',JSON.stringify({schema:1,buildId:A.id,files:inventory.map(file=>({path:file.path,length:file.size,sha256:Buffer.from(file.sha256,'hex').toString('base64')}))}));
+  await f.merge.assertProgramUnmodified(A);
+  await rm(path.join(f.appDir,'Exomina.exe'));
+  await assert.rejects(f.merge.assertProgramUnmodified(A),error=>error.code==='PROGRAM_FILES_MISSING'&&/missing: Exomina\.exe/.test(error.message)&&error.missing.includes('Exomina.exe'));
+  // A changed file alongside a missing one is still a customization.
+  await f.put(f.appDir,'resources/app.asar','changed archive');
+  await assert.rejects(f.merge.assertProgramUnmodified(A),error=>error.code!=='PROGRAM_FILES_MISSING'&&/customized: resources\/app\.asar/.test(error.message));
+});
+
 test('installer source snapshots leave out website video and keep everything else',async()=>{
   const root=await mkdtemp(path.join(tmpdir(),'exomina-snapshot-media-'));
   try{

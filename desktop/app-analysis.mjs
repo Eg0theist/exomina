@@ -8,10 +8,10 @@ import reaPackage from 'rea-agents/package.json' with {type:'json'};
 import {NATIVE_QUERIES,NATIVE_OPERATIONS,NATIVE_TARGET_SCOPE} from './app-analysis-contract.mjs';
 import {analysisNodeExecutable} from './app-analysis-node.mjs';
 import {removeChatAnalysisData} from './app-analysis-cleanup.mjs';
+import {fitWorkspaceTextPage, workspaceTextResult as textResult} from './workspace-text-result.mjs';
 
 const OPERATIONS=['javascript','managed','managed-members','managed-native','inventory','native','native-functions'];
 const LIMITS=Object.freeze({totalBytes:256*1024*1024,files:10000,fileBytes:64*1024*1024,readBytes:8*1024*1024,searchBytes:32*1024*1024,runSeconds:120,nativeRunSeconds:600});
-const textResult=value=>({content:[{type:'text',text:JSON.stringify(value)}]});
 const canonical=value=>path.resolve(value).toLowerCase();
 const inside=(root,file)=>file===root||file.startsWith(root+path.sep);
 const sameIdentity=(a,b)=>a.dev===b.dev&&a.ino===b.ino;
@@ -24,7 +24,31 @@ const definitions=[
   {name:'analysis_run',description:'Inspect the application selected by the user in this chat. Static JavaScript/Electron/.NET inspection and Ghidra native Windows x86/x64 EXE overview or function decompilation. '+NATIVE_TARGET_SCOPE+' Requires configured Ghidra/full JDK for native operations and read approval. Never executes the target.',inputSchema:{type:'object',properties:{operation:{type:'string',enum:OPERATIONS},procedure:{type:'string',maxLength:200,description:'Optional native-functions function name or hexadecimal address.'}},required:['operation'],additionalProperties:false}},
   {name:'analysis_native',description:'Run a read-only Ghidra query on a selected native Windows x86/x64 EXE. Supports decompilation, assembly, callers/callees, references, symbols, strings, memory bytes, types and instructions. '+NATIVE_TARGET_SCOPE+' Read approval and configured Ghidra/full JDK required. Results include evidence and pagination. No target execution.',inputSchema:{type:'object',properties:{operation:{type:'string',enum:NATIVE_QUERIES},file:{type:'string',description:'Relative EXE path for a selected directory; omit for a single selected EXE.'},arguments:{type:'object',properties:{address:{type:'string',maxLength:200},procedure:{type:'string',maxLength:200},pattern:{type:'string',maxLength:500},mode:{type:'string',enum:['literal','regex']},case_sensitive:{type:'boolean'},document:{type:['string','null']},type:{type:'string',maxLength:200},direction:{type:'string',enum:['incoming','outgoing']},length:{type:'integer',minimum:1,maximum:4096}},additionalProperties:false},offset:{type:'integer',minimum:0,maximum:1000000},limit:{type:'integer',minimum:1,maximum:100}},required:['operation'],additionalProperties:false}},
   {name:'analysis_report',description:'Read a saved static analysis report with evidence and limitations. Report IDs come from analysis_status or analysis_run. Requires read approval.',inputSchema:{type:'object',properties:{id:{type:'string'},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:64000}},required:['id'],additionalProperties:false}},
-  {name:'analysis_read',description:'Read a UTF-8 source file from the user-selected application, using a relative path and pagination. Links, credentials and private app data are excluded. Requires read approval.',inputSchema:{type:'object',properties:{path:{type:'string'},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:64000}},required:['path'],additionalProperties:false}},
+  {
+    name: 'analysis_read',
+    description: [
+      'Read a UTF-8 source file from the selected application by relative path.',
+      'Read approval is required. Links, credentials and private app data are excluded.',
+      'Each serialized reply is at most 64 KiB. Offset and limit count UTF-16 units.',
+      'Continue at nextOffset until null. Use the first sha256 as expectedSha256',
+      'to refuse changed bytes on later pages. Each call rereads and validates the file.',
+      'Use a limit of at least two when a character needs a surrogate pair.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {type: 'string'},
+        offset: {type: 'integer', minimum: 0},
+        limit: {type: 'integer', minimum: 1, maximum: 64_000},
+        expectedSha256: {
+          type: 'string', pattern: '^[a-f0-9]{64}$',
+          description: 'Optional SHA-256 of the raw bytes, including any BOM.',
+        },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
   {name:'analysis_search',description:'Search UTF-8 application source files for literal text. The scan is bounded and excludes links, credentials and private app data. Requires read approval.',inputSchema:{type:'object',properties:{query:{type:'string'},limit:{type:'integer',minimum:1,maximum:100}},required:['query'],additionalProperties:false}}
 ];
 
@@ -149,7 +173,40 @@ The assistant asks to analyse this ${proposed.kind} in this chat${current?` inst
     try{const observed=await handle.stat();if(!observed.isFile()||observed.nlink>1||!sameIdentity(checked.metadata,observed)||observed.size!==checked.metadata.size)throw Error('The application file changed before reading.');const buffer=Buffer.alloc(observed.size);let cursor=0;while(cursor<buffer.length){if(run)this.aborted(run);const {bytesRead}=await handle.read(buffer,cursor,Math.min(1024*1024,buffer.length-cursor),cursor);if(!bytesRead)throw Error('The application file changed during reading.');cursor+=bytesRead;}const after=await handle.stat();await this.checkPath(checked.path,{root,expected:observed});if(after.size!==observed.size||after.mtimeMs!==observed.mtimeMs||after.ctimeMs!==observed.ctimeMs)throw Error('The application file changed during reading.');return buffer;}finally{await handle.close();}
   }
   relative(target,value){if(typeof value!=='string'||!value||value.length>4000||value.includes('\0')||path.isAbsolute(value)||value.includes(':')||value.split(/[\\/]/).some(part=>part==='..'))throw Error('Use a relative path inside the selected application.');if(sensitive(value))throw Error('Credentials and private account data are excluded.');if(target.kind==='file'){if(value!==target.name&&value!=='.')throw Error('Only the selected file can be read.');return target.path;}const file=path.resolve(target.path,value);if(!inside(canonical(target.path),canonical(file)))throw Error('The path is outside the selected application.');return file;}
-  async read(id,target,args){const file=this.relative(target,args.path);await this.permission('analysis_read',id,target,`Read source file: ${args.path}`);await this.confirmTarget(id,target);const bytes=await this.bytes(file,{root:target.kind==='directory'?target.path:path.dirname(target.path),expected:target.kind==='file'?target.identity:undefined,max:LIMITS.readBytes});let text;try{text=new TextDecoder('utf8',{fatal:true}).decode(bytes);}catch{throw Error('This file is not UTF-8 source text.');}if(text.includes('\0'))throw Error('This file contains binary data.');return textResult({path:args.path,sha256:createHash('sha256').update(bytes).digest('hex'),...page(text,args)});}
+  async read(id, target, {path: sourcePath, offset = 0, limit = 16_000, expectedSha256}) {
+    if (!Number.isSafeInteger(offset) || offset < 0 ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 64_000) {
+      throw Error('Use a nonnegative UTF-16 offset and a limit from 1 to 64,000.');
+    }
+    if (expectedSha256 !== undefined &&
+        (typeof expectedSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(expectedSha256))) {
+      throw Error('expectedSha256 must contain 64 lowercase hexadecimal characters.');
+    }
+    const file = this.relative(target, sourcePath);
+    await this.permission('analysis_read', id, target, `Read source file: ${sourcePath}`);
+    await this.confirmTarget(id, target);
+    const bytes = await this.bytes(file, {
+      root: target.kind === 'directory' ? target.path : path.dirname(target.path),
+      expected: target.kind === 'file' ? target.identity : undefined,
+      max: LIMITS.readBytes,
+    });
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    if (expectedSha256 !== undefined && expectedSha256 !== sha256) {
+      throw Error('The source file changed. Read again from offset 0 without expectedSha256.');
+    }
+    let text;
+    try {
+      text = new TextDecoder('utf8', {fatal: true}).decode(bytes);
+    } catch {
+      throw Error('This file is not UTF-8 source text.');
+    }
+    if (text.includes('\0')) {
+      throw Error('This file contains binary data.');
+    }
+    return textResult(fitWorkspaceTextPage(text, Math.min(offset, text.length), limit, {
+      path: sourcePath, sha256, totalCharacters: text.length,
+    }));
+  }
   async *walk(target,run){
     const root=target.kind==='directory'?target.path:path.dirname(target.path),pending=[target.path];let entries=1;
     while(pending.length){

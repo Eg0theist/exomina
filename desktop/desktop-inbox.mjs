@@ -1,6 +1,8 @@
 import {createHash} from 'node:crypto';
 import {phoneApproval,checkPhoneApproval} from './remote-bridge.mjs';
 import {inspectionValue} from './app-inspection.mjs';
+import {plainAppApproval} from './approval-display.mjs';
+import {approvalButtons} from './discord-interactions.mjs';
 
 const waiting=group=>group&&['waiting','open'].includes(group.status);
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -60,10 +62,10 @@ export class DesktopInbox {
     if(item.kind==='approval'){
       const shown=phoneApproval(value);stamp=shown.digest;
       body=shown.desktopOnly?`${shown.title}\nReview this request on the computer. You can decline it here.`:
-        [shown.title,'Tool: '+shown.tool,shown.target,...[shown.explain?.headline,shown.explain?.why,shown.explain?.reason],shown.detail].filter(Boolean).join('\n');
+        plainAppApproval(shown)||[shown.title,shown.tool==='app_restart_to_update'?'':'Tool: '+shown.tool,shown.target,...[shown.explain?.headline,shown.explain?.why,shown.explain?.reason],shown.detail].filter(Boolean).join('\n');
       desktopOnly=shown.desktopOnly||unsafe(body)||Buffer.byteLength(body,'utf8')>6_000;
       if(desktopOnly)body='This request needs its full preview on the computer. You can decline it here.';
-      command=`Expires: ${value.expiresAt}\n${desktopOnly?'':`/desktop approve ${item.id}\n`}/desktop deny ${item.id}`;
+      command=`Expires: ${value.expiresAt}\n${desktopOnly?'':`Type /approve when one approval is waiting, tap Approve once below, or use:\n/desktop approve ${item.id}\n`}/desktop deny ${item.id}`;
     }else{
       if(!Array.isArray(value.questions)||value.questions.length<1)return this.cancel(key);
       stamp=digest(value);
@@ -74,8 +76,9 @@ export class DesktopInbox {
     }
     const previous=this.tickets.get(key),ticket={...item,digest:stamp,desktopOnly,delivered:false};this.tickets.set(key,ticket);
     const payload=parts(body);
+    const components=item.kind==='approval'?approvalButtons('desktop',item.id,{desktopOnly}):undefined;
     try{
-      await this.hub.sendTask(item.identity,[...payload.map((part,index)=>`Desktop ${item.kind} ${item.id} (${index+1}/${payload.length})\n${literal(title)}\n\`\`\`text\n${part}\n\`\`\``),command],{validate:()=>{const live=this.current(item);return this.pending.get(key)===item&&!!live&&stamp===(item.kind==='approval'?phoneApproval(live).digest:digest(live));}});
+      await this.hub.sendTask(item.identity,[...payload.map((part,index)=>`Desktop ${item.kind} ${item.id} (${index+1}/${payload.length})\n${literal(title)}\n\`\`\`text\n${part}\n\`\`\``),command],{...(components?.length?{components}:{}),validate:()=>{const live=this.current(item);return this.pending.get(key)===item&&!!live&&stamp===(item.kind==='approval'?phoneApproval(live).digest:digest(live));}});
       const live=this.current(item),liveDigest=live&&(item.kind==='approval'?phoneApproval(live).digest:digest(live));
       if(this.tickets.get(key)===ticket&&this.pending.get(key)===item&&stamp===liveDigest)ticket.delivered=true;
       else this.tickets.delete(key);
@@ -83,7 +86,7 @@ export class DesktopInbox {
   }
   async command(identity,body){
     if(!same(identity,this.identity()))throw Error('Desktop requests are disabled for this account. Enable them in Settings → Messaging.');
-    const match=/^\/desktop(?:\s+(approve|deny|answer)\s+(\S+)(?:\s+([\s\S]+))?)?\s*$/.exec(body);
+    const match=/^\/desktop(?:\s+(approve|deny|answer)\s+(\S+)(?:\s+([\s\S]+))?)?\s*$/i.exec(body);
     if(!match)throw Error('Use /desktop, /desktop approve ID, /desktop deny ID or /desktop answer ID your answer.');
     if(!match[1]){
       this.overflow=false;this.rescan();
@@ -91,7 +94,7 @@ export class DesktopInbox {
       for(const item of items)await this.deliver(item);
       return this.overflow?'First 200 desktop requests sent. More requests remain on the computer.':items.length?'Pending desktop requests sent.':'No pending desktop requests.';
     }
-    const action=match[1],key=(action==='answer'?'question:':'approval:')+match[2],ticket=this.tickets.get(key),value=ticket&&this.current(ticket);
+    const action=match[1].toLowerCase(),key=(action==='answer'?'question:':'approval:')+match[2],ticket=this.tickets.get(key),value=ticket&&this.current(ticket);
     if(!ticket?.delivered||!value||!same(ticket.identity,identity))throw Error('This desktop request expired, changed or was not delivered. Use /desktop.');
     if(ticket.desktopOnly&&action!=='deny')throw Error('Review and answer this request on the computer.');
     if(action==='answer'){
@@ -111,6 +114,13 @@ export class DesktopInbox {
     this.cancel(key);
     const result=await this.respondApproval({id:value.id,decision:action==='approve'?'once':'deny',digest:ticket.digest});
     return action==='deny'?'Declined the desktop request.':result?.approved===false?'Blocked: '+(result.message||'The request or permission policy changed.'):'Approved once for the desktop task.';
+  }
+  hasApproval(id){
+    return this.tickets.has('approval:'+id);
+  }
+  deliveredApprovals(identity){
+    if(!same(identity,this.identity()))return [];
+    return [...this.tickets.values()].filter(item=>item.kind==='approval'&&item.delivered&&same(item.identity,identity)&&this.current(item));
   }
   close(){for(const key of [...this.pending.keys()])this.cancel(key);}
 }

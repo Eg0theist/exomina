@@ -32,6 +32,7 @@ export async function inspectDriverPackage(root,verifySignature=inspectSignature
     }
   }
   await walk(root);const executables=files.filter(file=>file.name==='cua-driver.exe');
+  if(!executables.length)throw Error('The driver executable (cua-driver.exe) is missing from the tool folder. Security software may have removed it; reinstall the tool.');
   if(executables.length!==1)throw Error('The archive does not contain one unambiguous driver executable.');
   const executable=executables[0].file,directory=path.dirname(executable),manifest=[];
   for(const file of files.sort((a,b)=>a.name.localeCompare(b.name))){

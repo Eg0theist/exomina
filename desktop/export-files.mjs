@@ -7,6 +7,7 @@ import {bundledPythonPath} from './runtime-targets.mjs';
 
 const runtimeRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..').replace(/([\\/])app\.asar([\\/]|$)/, '$1app.asar.unpacked$2');
 const readerPath = path.join(runtimeRoot, 'desktop', 'read-export.py');
+const READER_CLOSE_GRACE_MS = 2000;
 export const EXPORT_LIMITS = Object.freeze({
   maxFileBytes: 256 * 1024 * 1024,
   maxTotalBytes: 512 * 1024 * 1024,
@@ -52,15 +53,29 @@ function readZip(filePath, options, limits) {
     const timeoutMs = options.timeoutMs ?? 120000;
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000) return reject(new Error('Invalid export reader timeout.'));
     const child = spawn(python, ['-I', readerPath, filePath, JSON.stringify(limits)], { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let settled = false, stderr = '', outputBytes = 0, acceptedBytes = 0;
+    let failure, closeTimer, closed = false;
+    let stderr = '', outputBytes = 0, acceptedBytes = 0;
     let mode = 'header', headerParts = [], headerBytes = 0, current = null, done = null;
     const inputs = [];
-    const timer = setTimeout(() => finish(new Error('Reading this export took too long. Try importing its conversation JSON files individually.')), timeoutMs);
-    function finish(error, result) {
-      if (settled) return;
-      settled = true;
+    const timer = setTimeout(() => stop(new Error(
+      'Reading this export took too long. Try importing its conversation JSON files individually.',
+    )), timeoutMs);
+    function stop(error) {
+      if (failure || closed) {
+        return;
+      }
+      failure = error;
       clearTimeout(timer);
-      if (error) { child.kill(); reject(error); } else resolve(result);
+      // Release partial text while waiting for process and pipe teardown.
+      inputs.length = 0;
+      headerParts = [];
+      current = null;
+      closeTimer = setTimeout(() => reject(new Error(
+        'The export reader did not close. Wait for it to stop before retrying.',
+      )), READER_CLOSE_GRACE_MS);
+      if (child.pid !== undefined) {
+        child.kill('SIGKILL');
+      }
     }
     function completeFile() {
       current.parts.push(current.decoder.decode());
@@ -110,22 +125,42 @@ function readZip(filePath, options, limits) {
       }
     }
     child.stdout.on('data', data => {
-      if (settled) return;
-      try { consume(data); }
-      catch (error) { finish(error instanceof TypeError ? new Error('The export must contain valid UTF-8 text.') : error); }
+      if (failure) {
+        return;
+      }
+      try {
+        consume(data);
+      } catch (error) {
+        stop(error instanceof TypeError
+          ? new Error('The export must contain valid UTF-8 text.')
+          : error);
+      }
     });
     child.stderr.on('data', data => { stderr = (stderr + data.toString('utf8')).slice(0, 4000); });
-    child.on('error', () => finish(new Error('The bundled export reader could not start. Keep the app’s vendor and desktop folders together.')));
-    child.on('close', code => {
-      if (settled) return;
+    const pipeFailed = () => stop(new Error('The ZIP export reader lost an output pipe.'));
+    child.stdout.on('error', pipeFailed);
+    child.stderr.on('error', pipeFailed);
+    child.on('error', () => stop(new Error(
+      'The bundled export reader could not start. '
+      + 'Keep the app’s vendor and desktop folders together.',
+    )));
+    child.once('close', code => {
+      closed = true;
+      clearTimeout(timer);
+      clearTimeout(closeTimer);
+      if (failure) {
+        return reject(failure);
+      }
       if (code !== 0) {
         // The helper emits only fixed, non-content error messages. Never include
         // a traceback, an export fragment, or arbitrary child output in errors.
         const match = /^EXPORT_ERROR: ([^\r\n]{1,500})\r?\n?$/.exec(stderr);
-        return finish(new Error(match?.[1] ?? 'The ZIP export could not be read safely.'));
+        return reject(new Error(match?.[1] ?? 'The ZIP export could not be read safely.'));
       }
-      if (!done || mode !== 'header' || headerBytes || !inputs.length) return finish(new Error('The export reader stopped before completing the ZIP.'));
-      finish(null, { inputs, bytes: acceptedBytes, warnings: done.warnings });
+      if (!done || mode !== 'header' || headerBytes || !inputs.length) {
+        return reject(new Error('The export reader stopped before completing the ZIP.'));
+      }
+      resolve({ inputs, bytes: acceptedBytes, warnings: done.warnings });
     });
   });
 }

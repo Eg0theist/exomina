@@ -64,7 +64,7 @@ test('a link in temp is removed as a link and its target survives',async t=>{
  assert.deepEqual(await readdir(temporary),[]);assert.equal(await readFile(path.join(precious,'keep.txt'),'utf8'),'keep');
 });
 test('a missing temp folder is simply nothing to do',async t=>{
- assert.deepEqual(await pruneTemporaryFiles(path.join(await fixture(t),'absent')),{removed:0,bytes:0,kept:0});
+ assert.deepEqual(await pruneTemporaryFiles(path.join(await fixture(t),'absent')),{removed:0,bytes:0,kept:0,complete:true});
 });
 
 test('backups expire with age, ignore unknown files and stay under the cap oldest first',async t=>{
@@ -112,4 +112,12 @@ test('warnings fire only when the level worsens',async t=>{
 test('status takes the tighter of the data and project volumes and survives a null workspace',async t=>{
  const root=await fixture(t),guard=new DiskGuard({dataDir:root,getWorkspace:()=>null,statfs:statfsWith(DISK_LOW_BYTES-1)});
  const status=await guard.status();assert.equal(status.level,'low');assert.equal(status.freeBytes,DISK_LOW_BYTES-1);assert.equal(status.volumes.length,1);
+});
+
+test('managed QA maintenance checks its own fixtures while unrelated terminals retain temp files',async t=>{
+ const root=await fixture(t);let calls=0,busy=true;
+ const guard=new DiskGuard({dataDir:root,temporaryInUse:()=>busy,managedMaintenance:async()=>{calls++;return {removed:1,bytes:123,skipped:[]};}});
+ await aged(path.join(root,'runtime-tmp','held.tmp'),30);
+ const first=await guard.cleanup();assert.equal(calls,1);assert.equal(first.temporarySkipped,true);assert.equal(first.temporaryComplete,false);await stat(path.join(root,'runtime-tmp','held.tmp'));
+ busy=false;const result=await guard.cleanup();assert.equal(calls,2);assert.equal(result.bytes,123);assert.equal(result.maintenance.removed,1);assert.equal(result.temporaryComplete,true);
 });

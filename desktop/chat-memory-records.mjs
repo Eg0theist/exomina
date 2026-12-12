@@ -1,3 +1,4 @@
+import {sameJsonCopy} from './tool-json-copy.mjs';
 import { createHash } from 'node:crypto';
 
 const secretField = /^(?:authorization|password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|session[_-]?(?:token|cookie)|login[_-]?code|device[_-]?code|user[_-]?code|recovery[_-]?(?:key|password)|client[_-]?secret)$/i;
@@ -33,13 +34,17 @@ export function clipToolHistory(value, limit = 30000) {
   return text.slice(0, head) + marker + text.slice(tail);
 }
 export function toolResultHistory(result) {
-  const parts = [];
+  const parts = [], sourceTexts = [];
   for (const block of result?.content || []) {
-    if (block.type === 'text') parts.push(String(block.text || ''));
+    if (block.type === 'text') { const value = String(block.text || ''); parts.push(value); sourceTexts.push(value); }
     else if (block.type === 'resource_link') parts.push(JSON.stringify(historyObject({ name: block.name, uri: block.uri })));
     else parts.push(`[${String(block.type || 'binary')} content omitted]`);
   }
-  if (result?.structuredContent) parts.push(JSON.stringify(historyObject(result.structuredContent)));
+  if (result?.structuredContent) {
+    const serialized = JSON.stringify(historyObject(result.structuredContent));
+    const duplicate = sourceTexts.some(value => sameJsonCopy(historyText(value), serialized));
+    if (!duplicate) parts.push(serialized);
+  }
   return clipToolHistory((result?.isError ? 'Tool error: ' : '') + parts.join('\n'));
 }
 export const recordableTool = name => !/(?:^|[_:/.-])(?:auth|login|signin|security|recovery|request_permission)(?:[_:/.-]|$)/i.test(String(name));

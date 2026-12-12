@@ -9,6 +9,7 @@ import http from 'node:http';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {prepareWindowsQaOwner} from './native-qa-windows-owner.mjs';
+import {QA_HEADLESS_LAUNCHER_GUARD} from './qa-rendered-output.mjs';
 
 await prepareWindowsQaOwner();
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),runtimeRoot=path.resolve(process.env.EXOMINA_QA_RUNTIME_ROOT||root);
@@ -20,9 +21,10 @@ const chat=store.create('codex');chat.title='Connector form QA';chat.titleSource
 const version=JSON.parse(runtimeRoot.endsWith('.asar')?extractFile(runtimeRoot,'package.json'):await readFile(path.join(runtimeRoot,'package.json'),'utf8')).version,moduleUrl=name=>JSON.stringify(pathToFileURL(path.join(runtimeRoot,name)).href);
 const input={mode:'form',serverName:'Synthetic connector',threadId:'synthetic-root',turnId:'synthetic-turn',message:'Provide settings to continue.',requestedSchema:{type:'object',properties:{label:{type:'string',title:'Project label',minLength:2},limit:{type:'integer',title:'Item limit',minimum:0,maximum:10},enabled:{type:'boolean',title:'Enable optional work',default:true},choice:{type:'string',title:'Output format',enum:['text','json'],enumNames:['Text','JSON']},tags:{type:'array',title:'Include sections',items:{anyOf:[{const:'notes',title:'Notes'},{const:'files',title:'Files'}]},minItems:1,maxItems:2}},required:['label','limit','enabled','choice','tags']}};
 const confirmationCases=[false,true].flatMap(hudHidden=>['accept','decline','cancel'].map(action=>({hudHidden,action})));
-const launcher=path.join(output,'launcher.cjs');await writeFile(launcher,`const {app,BrowserWindow,session,dialog}=require('electron');
+const launcher=path.join(output,'launcher.cjs');await writeFile(launcher,`${QA_HEADLESS_LAUNCHER_GUARD}
+const {app,BrowserWindow,session,dialog}=require('electron');
 const fs=require('node:fs');for(const name of ['stdout','stderr']){const stream=process[name],write=stream.write.bind(stream);let bytes=0;stream.write=function(chunk,...args){const text=String(chunk).slice(0,Math.max(0,32000-bytes));if(text){bytes+=text.length;fs.appendFileSync(${JSON.stringify(output)}+'/'+name+'.log',text,{encoding:'utf8'});}return write(chunk,...args);};}
-app.setAppPath(${JSON.stringify(runtimeRoot)});app.setPath('userData',${JSON.stringify(profile)});app.setPath('sessionData',${JSON.stringify(path.join(profile,'browser-data'))});BrowserWindow.prototype.show=function(){};app.commandLine.appendSwitch('mute-audio');app.getVersion=()=>${JSON.stringify(version)};dialog.showErrorBox=(title,message)=>{console.error(title,message);app.exit(1)};
+app.setAppPath(${JSON.stringify(runtimeRoot)});app.setPath('userData',${JSON.stringify(profile)});app.setPath('sessionData',${JSON.stringify(path.join(profile,'browser-data'))});BrowserWindow.prototype.show=function(){};app.commandLine.appendSwitch('mute-audio');app.getVersion=()=>${JSON.stringify(version)};
 globalThis.qaConnector={pages:new Set(),results:[],live:true};
 (async()=>{await app.whenReady();for(const partition of [session.defaultSession,session.fromPartition('persist:exomina-browser')])partition.webRequest.onBeforeRequest((details,callback)=>callback({cancel:/^https?:/.test(details.url)&&!details.url.startsWith(${JSON.stringify(new URL('/',url).href)})}));
 const {BrowserPage}=await import(${moduleUrl('desktop/browser.mjs')});const show=BrowserPage.prototype.show;BrowserPage.prototype.show=function(visible){globalThis.qaConnector.pages.add(this);return show.call(this,visible)};

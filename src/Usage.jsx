@@ -5,7 +5,10 @@ import { ExternalLink, Gauge, RefreshCw, X } from 'lucide-react';
 import { percentageText, usageStale, USAGE_WARNING_PERCENT, usageWarnings } from '../desktop/usage.mjs';
 import './usage.css';
 
-const NAMES = { claude: 'Claude', codex: 'ChatGPT', 'muse-code': 'Muse Code' };
+const NAMES = { claude: 'Claude', codex: 'ChatGPT', 'muse-code': 'Muse Code', antigravity: 'Gemini' };
+// No provider page is linked where its address has not been confirmed.
+const MANAGED = new Set(['claude', 'codex', 'muse-code']);
+const GEMINI_NOTE = 'Google reports these limits through the Antigravity CLI, including its separate allowances for Claude and GPT models. Exomina reads them every 5 minutes; Refresh reads them at once and never sends a prompt.';
 function resetLabel(value) {
   const ms = Date.parse(value || '') - Date.now();
   if (!Number.isFinite(ms)) return '';
@@ -159,7 +162,13 @@ export function UsageSidebar({ usage = {}, connections = [], onRefresh, onReset,
   }, [open]);
   useEffect(() => { if (open && resetMessage) resultArea.current?.scrollIntoView({ block: 'nearest' }); }, [open, resetMessage]);
   const [now, setNow] = useState(Date.now);
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  useEffect(() => {
+    const sync = () => { if (!document.hidden) setNow(Date.now()); };
+    const timer = setInterval(sync, open ? 5000 : 15000);
+    document.addEventListener('visibilitychange', sync);
+    if (open) sync();
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', sync); };
+  }, [open]);
   const ids = shownUsageProviders(connections, usage, NAMES);
   const entries = ids.map(provider => ({ ...(usage[provider] || { provider, windows: [] }), windows: (usage[provider]?.windows || []).filter(item => !item.resetsAt || Date.parse(item.resetsAt) > now) }));
   async function refresh() {
@@ -169,15 +178,15 @@ export function UsageSidebar({ usage = {}, connections = [], onRefresh, onReset,
   }
   useEffect(() => { if (open) refresh(); }, [open]);
   if (!entries.length) return null;
-  const tightest = entries.map(entry => ({ entry, item: [...entry.windows].sort((a, b) => b.usedPercent - a.usedPercent)[0] }));
+  const tightest = entries.map(entry => ({ entry, item: [...(entry.windows.some(item => item.primary) ? entry.windows.filter(item => item.primary) : entry.windows)].sort((a, b) => b.usedPercent - a.usedPercent)[0] }));
   return <div className={`usage-sidebar ${open ? 'open' : ''}`} ref={area}>
-    <button type="button" className="usage-summary" onClick={() => setOpen(!open)} aria-expanded={open} title="Subscription usage">
-      <Gauge size={14} />{tightest.map(({ entry, item }) => <span key={entry.provider} className={`usage-chip ${usageStale(entry, now) ? 'is-stale' : ''} level-${item ? level(item.usedPercent) : 'unknown'}`}>{NAMES[entry.provider] || entry.provider} <b>{entry.ordinaryUsageAllowed === false ? 'usage exhausted' : item ? `${percentageText(100 - item.usedPercent)} left${usageStale(entry, now) ? ' · stale' : ''}` : entry.fetchStatus === 'error' ? 'unavailable' : 'refreshing…'}</b></span>)}
+    <button type="button" className="usage-summary" onClick={() => setOpen(!open)} aria-expanded={open} title="Subscription usage left. Click for details.">
+      {tightest.map(({ entry, item }) => { const stale = usageStale(entry, now), spent = entry.ordinaryUsageAllowed === false, left = spent ? 0 : item ? Math.max(0, Math.min(100, 100 - item.usedPercent)) : null; return <span key={entry.provider} className={`usage-chip ${stale ? 'is-stale' : ''} level-${spent ? 'high' : item ? level(item.usedPercent) : 'unknown'}`}><span className="usage-chip-name">{NAMES[entry.provider] || entry.provider}</span> <b>{spent ? <><span className="usage-chip-word">usage </span>exhausted</> : item ? <>{percentageText(100 - item.usedPercent)}<span className="usage-chip-word"> left{stale ? ' · stale' : ''}</span></> : entry.fetchStatus === 'error' ? 'unavailable' : 'refreshing…'}</b><i className="usage-chip-meter" aria-hidden="true">{left !== null && <i style={{ width: `${left}%` }} />}</i></span>; })}
     </button>
     {open && <div className="usage-details" role="dialog" aria-label="Subscription usage" style={popupHeight === null ? undefined : { maxHeight: `min(70vh, ${popupHeight}px)` }}>
       <div className="usage-refresh-row"><span title="Refreshes every minute">{updatedText(entries)}</span>{onDetails && <button type="button" onClick={() => { close(); onDetails(); }}>Details</button>}<button type="button" aria-label="Refresh usage" title="Refresh usage" disabled={refreshBusy || entries.some(entry => entry.fetchStatus === 'refreshing')} onClick={refresh}><RefreshCw size={12} className={refreshBusy ? 'spin' : ''} /></button></div>
       {entries.map(entry => <section key={entry.provider} className={usageStale(entry, now) ? 'is-stale' : ''}>
-        <h3>{NAMES[entry.provider] || entry.provider}{entry.plan ? <small>{entry.plan}</small> : null}{usageStale(entry, now) && <small className="usage-stale-tag">stale</small>}{onManage && <button type="button" className="usage-manage-icon" aria-label={`View ${NAMES[entry.provider] || entry.provider} usage and offers`} title="Provider usage & offers" onClick={() => { close(); onManage(entry.provider); }}><ExternalLink size={12} /></button>}</h3>
+        <h3>{NAMES[entry.provider] || entry.provider}{entry.plan ? <small>{entry.plan}</small> : null}{usageStale(entry, now) && <small className="usage-stale-tag">stale</small>}{onManage && MANAGED.has(entry.provider) && <button type="button" className="usage-manage-icon" aria-label={`View ${NAMES[entry.provider] || entry.provider} usage and offers`} title="Provider usage & offers" onClick={() => { close(); onManage(entry.provider); }}><ExternalLink size={12} /></button>}</h3>
         {entry.windows.map(item => <Bar key={item.id} item={item} compact />)}
         {entry.ordinaryUsageAllowed === false && <p className="usage-error">The provider reports that included usage is exhausted. Any separate model allowance is shown by the provider.</p>}
         {entry.fetchStatus === 'error' && <p className="usage-error" role="status">Refresh failed. {entry.error} {entry.windows.length ? 'These are the last reported figures.' : ''}</p>}
@@ -185,6 +194,7 @@ export function UsageSidebar({ usage = {}, connections = [], onRefresh, onReset,
         {entry.overage && <p>Using extra usage.</p>}
         {entry.extraUsage?.enabled && <p>Extra usage enabled{entry.extraUsage.usedCredits !== null ? ` · ${new Intl.NumberFormat(undefined, { style: 'currency', currency: entry.extraUsage.currency }).format(entry.extraUsage.usedCredits / 100)} spent` : ''}.</p>}
         {entry.provider === 'muse-code' && <p>Muse reports these figures after a request. Last reported {entry.updatedAt ? dateTime(entry.updatedAt) : 'not yet'}. Refresh reads the current Muse runtime; it never sends a prompt.</p>}
+        {entry.provider === 'antigravity' && <p>{GEMINI_NOTE}</p>}
         {entry.provider === 'codex' && (entry.resetCredits || resetPending) && <CreditSummary entry={entry} now={now} resetPending={resetPending}><ResetCredits entry={entry} now={now} onReset={onReset ? reset : null} resetPending={resetPending} busy={resetBusy || refreshBusy} onDetails={onDetails ? () => { close(); onDetails(); } : null} /></CreditSummary>}
       </section>)}
       {resetMessage && <p className="usage-reset-result" role="status" ref={resultArea}>{resetMessage}</p>}
@@ -225,7 +235,12 @@ export function UsageSettings({ usage = {}, connections = [], onRefresh, onManag
   const { busy: resetBusy, message: resetMessage, reset } = useResetAction(onReset);
   const refresh = useCallback(async () => { setBusy(true); setRefreshError(''); try { await onRefresh?.(); } catch (error) { setRefreshError(readableError(error)); } finally { setBusy(false); setNow(Date.now()); } }, [onRefresh]);
   useEffect(() => { refresh(); }, []);
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  useEffect(() => {
+    const sync = () => { if (!document.hidden) setNow(Date.now()); };
+    const timer = setInterval(sync, 15000);
+    document.addEventListener('visibilitychange', sync);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', sync); };
+  }, []);
   const ids = shownUsageProviders(connections, usage, NAMES);
   return <section className="settings-section usage-settings" id="settings-usage">
     <div className="section-title"><h2>Usage &amp; resets</h2><button type="button" className="text-button" disabled={busy} onClick={refresh} aria-label="Refresh usage"><RefreshCw size={14} className={busy ? 'spin' : ''} />Refresh</button></div>
@@ -233,13 +248,20 @@ export function UsageSettings({ usage = {}, connections = [], onRefresh, onManag
     {ids.map(provider => {
       const entry = usage[provider] || { provider, windows: [] };
       const windows = (entry.windows || []).filter(item => !item.resetsAt || Date.parse(item.resetsAt) > now);
-      return <div key={provider} className="settings-row usage-settings-provider">
-        <div className="usage-settings-head"><strong>{NAMES[provider]}{entry.plan ? <small>{entry.plan}</small> : null}</strong>{onManage && <button type="button" className="text-button" onClick={() => onManage(provider)}><ExternalLink size={13} />Provider usage &amp; offers</button>}</div>
+      const stale = usageStale(entry, now);
+      const observed = Number.isFinite(Date.parse(entry.updatedAt));
+      return <div key={provider} className={`settings-row usage-settings-provider${stale ? ' is-stale' : ''}`}>
+        <div className="usage-settings-head"><strong>{NAMES[provider]}{entry.plan ? <small>{entry.plan}</small> : null}{stale && windows.length > 0 && <small className="usage-stale-tag">stale</small>}</strong>{onManage && MANAGED.has(provider) && <button type="button" className="text-button" onClick={() => onManage(provider)}><ExternalLink size={13} />Provider usage &amp; offers</button>}</div>
         {windows.map(item => <div key={item.id} className="usage-settings-window"><Bar item={item} />{item.resetsAt && <small>Resets {dateTime(item.resetsAt)}</small>}</div>)}
-        {!windows.length && <p>{entry.fetchStatus === 'error' ? `Usage unavailable. ${entry.error || ''}` : 'No current usage figures.'}</p>}
+        {windows.length > 0 && <p>{observed ? <>Last reported <time dateTime={entry.updatedAt}>{dateTime(entry.updatedAt)}</time>.</> : 'Observation time unavailable.'}</p>}
+        {entry.fetchStatus === 'refreshing' && <p role="status">Refreshing usage... {windows.length > 0 && 'Showing the last reported figures.'}</p>}
+        {entry.fetchStatus === 'error' && <p className="usage-error" role="status">Refresh failed. {entry.error} {windows.length > 0 && 'These are the last reported figures.'}</p>}
+        {stale && windows.length > 0 && entry.fetchStatus !== 'error' && <p>These figures may be out of date. Refresh to check current usage.</p>}
+        {!windows.length && <p>{entry.fetchStatus === 'error' ? 'Usage unavailable.' : 'No current usage figures.'}</p>}
         {provider === 'codex' && <ResetCredits entry={entry} now={now} onReset={onReset ? reset : null} resetPending={resetPending} busy={resetBusy || busy} />}
         {provider === 'muse-code' && <p>These are the last percentages reported by Muse, updated after requests. Older figures are marked stale. Refresh never sends a prompt.</p>}
         {provider === 'claude' && <p>Claude subscriptions do not report reset credits.</p>}
+        {provider === 'antigravity' && <p>{GEMINI_NOTE}</p>}
       </div>;
     })}
     {refreshError && <p className="usage-error" role="status">{refreshError}</p>}

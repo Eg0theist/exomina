@@ -25,7 +25,7 @@ const abandonedBrowserFiles=listPackage(path.join(build,'resources','app.asar'))
   return relative==='desktop/antigravity-browser.mjs'||relative==='scripts/prepare-antigravity-browser.mjs'||relative==='desktop/antigravity-browser'||relative.startsWith('desktop/antigravity-browser/');
 });
 if(abandonedBrowserFiles.length)throw Error('The abandoned browser-launch helper is present in this package. No update was stamped.');
-const stamp={id:randomUUID(),version,builtAt:new Date().toISOString()};
+const stamp={id:randomUUID(),version,builtAt:new Date().toISOString(),localQualification:1};
 const notes=await readFile(path.join(root,'build','release-notes.txt'),'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
 if(notes.trim())stamp.notes=notes.trim().slice(0,10000);
 const snapshot=path.join(build,SOURCE_FOLDER);
@@ -51,7 +51,7 @@ await writeFile(path.join(build,'exomina.build.json'),JSON.stringify(stamp,null,
 if(process.platform==='win32'){
   // A build made inside an encrypted folder inherits EFS on every file.
   const {stdout}=await promisify(execFile)(path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe'),[
-    '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(root,'scripts','decrypt-package.ps1'),'-Directory',build
+    '-NoProfile','-NonInteractive','-File',path.join(root,'scripts','decrypt-package.ps1'),'-Directory',build
   ],{windowsHide:true,encoding:'utf8',timeout:600000}).catch(error=>{throw Error('Program files could not be decrypted: '+String(error.stdout||error.message).trim());});
   if(JSON.parse(stdout).remaining!==0)throw Error('Program files remain EFS-encrypted.');
   console.log('EFS check: '+stdout.trim());

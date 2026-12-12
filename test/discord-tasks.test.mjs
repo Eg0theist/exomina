@@ -4,6 +4,29 @@ import {MessagingHub} from '../desktop/messaging.mjs';
 import {DiscordTasks} from '../desktop/discord-tasks.mjs';
 
 const dm=(text,userId='42',chatKey='dm')=>({channel:'discord',chatKey,userId,name:'Owner',text});
+test('bare approve selects only one delivered live approval and refuses ambiguity',async()=>{
+ const f=fixture();f.addChat();const a=f.approval();await f.tasks.approval(a.request);
+ await f.hub.receive(dm('/approve'));assert.equal(f.responses.length,1);assert.equal(f.responses[0].id,a.request.id);
+ const b=f.approval({id:'second'}),c=f.approval({id:'third'});await f.tasks.approval(b.request);await f.tasks.approval(c.request);
+ await f.hub.receive(dm('/approve'));assert.equal(f.responses.length,1);assert.ok(f.sent.some(s=>s.text.includes('Several approvals')));
+});
+test('bare approve preserves changed-detail and desktop-only restrictions',async()=>{
+ for(const condition of ['changed','desktop']){const f=fixture();f.addChat();const a=f.approval(condition==='desktop'?{tool:'provider.connect'}:{});await f.tasks.approval(a.request);if(condition==='changed')a.request.detail+=' changed';await f.hub.receive(dm('/approve'));assert.equal(f.responses.length,0);}
+});
+
+test('bare deny and current-user update approval preserve account and exact-build binding',async()=>{
+ const f=fixture();f.addChat();const denied=f.approval();await f.tasks.approval(denied.request);await f.hub.receive(dm('/deny'));assert.equal(f.responses[0].decision,'deny');
+ const update=f.approval({id:'update',tool:'app_restart_to_update',kind:'restart',target:'new-build-1234',requireConfirmation:true,updateApproval:{schema:1,mode:'current-user',buildId:'new-build-1234',version:'0.7.77'},detail:'Restart and install this exact build without administrator approval.'});
+ await f.tasks.approval(update.request);await f.hub.receive(dm('/approve','43','other'));assert.equal(f.responses.length,1);
+ await f.hub.receive(dm('/approve'));assert.equal(f.responses[1].id,'update');assert.equal(f.responses[1].decision,'once');
+ await f.hub.receive(dm('/approve'));assert.equal(f.responses.length,2);
+});
+
+test('R&D approval delivery removes raw state JSON while retaining the full new objective',async()=>{
+ const f=fixture();f.addChat();const a=f.approval({tool:'app_control',kind:'write',detail:JSON.stringify({operation:'rnd.save',before:{name:'Improve Exomina',objective:'old',stepIds:['history-not-needed']},after:{id:'brief',objective:'Independent outward research with primary evidence.',enabled:false},authority:'Approved candidate tools only.',restartRequired:false})});
+ await f.tasks.approval(a.request);const body=f.sent.map(item=>item.text).join('\n');
+ assert.match(body,/Independent outward research/);assert.match(body,/No app restart/);assert.doesNotMatch(body,/history-not-needed|restartRequired/);
+});
 test('help remains responsive during a task and documents access levels and useful tips',async()=>{
  const f=fixture();let release,started=false;f.hub.chat=async()=>{started=true;await new Promise(r=>release=r);return {text:'done',conversationId:'chat'};};const task=f.hub.receive(dm('Work'));await until(()=>started);await f.hub.receive(dm('/help'));assert.ok(f.sent.some(s=>s.text.includes('/permissions full')&&s.text.includes('Tips:')));release();await task;
 });

@@ -1,12 +1,14 @@
 <#
   Installs (or updates) Exomina into one self-contained folder, by default
   C:\Program Files\Exomina:
-    App\        program files (admin-only writes)
+    App\        program files (protected install, or current-user Programs folder)
     Private\    encrypted chats, memory and account sign-ins (EFS; owner + SYSTEM only)
     Workspace\  default project folder
     Source\     optional copy of the project source (owner may modify)
 
-  Run elevated. Private data is copied in EFS raw mode with its owner and ACLs,
+  Protected installations run elevated. -CurrentUser is restricted to the
+  owner's dedicated local Programs directory and keeps the existing profile.
+  Private data is copied in EFS raw mode with its owner and ACLs,
   never decrypted, and existing private data at the destination is never
   overwritten. The source of a migration is left untouched.
 
@@ -15,7 +17,6 @@
   First install, moving data from Documents\Exomina and the source tree:
     ... -MigrateFrom "$env:USERPROFILE\Documents\Exomina" -SourceFrom "<project folder>"
 #>
-#Requires -RunAsAdministrator
 param(
   [string]$InstallHome = (Join-Path $env:ProgramFiles 'Exomina'),
   [string]$Build = (Join-Path $PSScriptRoot '..\release\win-unpacked'),
@@ -33,9 +34,20 @@ param(
   [string]$KeepPrevious = '',
   [int]$CleanupTimeoutSeconds = 180,
   [string]$ExpectedManifest = '',
-  [string]$ExpectedManifestHash = ''
+  [string]$ExpectedManifestHash = '',
+  [switch]$CurrentUser,
+  [string]$ProfileHome = '',
+  [string]$PreviousApp = ''
 )
 $ErrorActionPreference = 'Stop'
+function Use-WindowsPowerShellModules {
+  # A module path inherited from PowerShell 7 (for example when Exomina itself was
+  # started from pwsh) points Windows PowerShell at modules it cannot load, so
+  # Get-Acl and Set-Acl fail. Use only Windows PowerShell's own module folders.
+  if ($PSVersionTable.PSEdition -ne 'Desktop') { return }
+  $env:PSModulePath = @((Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules'), (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules'), (Join-Path $PSHOME 'Modules')) -join ';'
+}
+Use-WindowsPowerShellModules
 $summary = [ordered]@{ attemptId = $AttemptId; buildId = $BuildId; installerPid = $PID; installHome = $null; app = $null; migrated = @(); source = $null; shortcut = $null }
 $script:progressPhase = 'starting'
 $script:verifiedFiles = 0
@@ -62,7 +74,9 @@ function Write-InstallProgress([string]$phase, [int]$verified = $script:verified
   }
 }
 function Assert-ApplicationStopped {
-  if (Get-Process -Name Exomina -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $UpdateLauncherPid }) { Fail 'Quit Exomina (including from the tray) before installing.' }
+  # Script scope on purpose: no caller's local may stop this exempting the
+  # running update helper (0.7.77's seed did, through dynamic scoping).
+  if (Get-Process -Name Exomina -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $script:UpdateLauncherPid }) { Fail 'Quit Exomina (including from the tray) before installing.' }
 }
 function Get-ProgramHash([string]$file, [Security.Cryptography.HashAlgorithm]$hasher) {
   $stream = [IO.FileStream]::new($file, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read, 65536, [IO.FileOptions]::SequentialScan)
@@ -83,13 +97,13 @@ function Get-ProgramFiles([string]$directory, [switch]$ExcludeRuntimeLog) {
     }
   }
 }
-function Assert-ExpectedBuild([string]$directory) {
-  if (-not $BuildId) { return }
+function Assert-ExpectedBuild([string]$directory, [string]$expectedBuild) {
+  if (-not $expectedBuild) { return }
   $stampFile = Join-Path $directory 'exomina.build.json'
   if ((Get-Item -LiteralPath $stampFile -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { Fail 'The build identity file must not be a link.' }
   try { $stamp = [IO.File]::ReadAllText($stampFile) | ConvertFrom-Json }
   catch { Fail 'The build identity could not be read.' }
-  if (-not ($stamp.id -is [string]) -or -not [string]::Equals($stamp.id, $BuildId, [StringComparison]::Ordinal)) { Fail "The build changed during this update attempt; expected $BuildId." }
+  if (-not ($stamp.id -is [string]) -or -not [string]::Equals($stamp.id, $expectedBuild, [StringComparison]::Ordinal)) { Fail "The build changed during this update attempt; expected $expectedBuild." }
 }
 function Copy-Tree([string]$from, [string]$to, [string[]]$extra) {
   $arguments = @($from, $to) + $extra + @('/R:1', '/W:1', '/NFL', '/NDL', '/NP', '/NJH', '/NJS')
@@ -109,18 +123,109 @@ function Assert-PlainDirectory([string]$directory) {
   }
 }
 
-function New-ProgramRecoveryShortcut([string]$installRoot, [string]$previous, [string]$programs = [Environment]::GetFolderPath('Programs')) {
-  $recoveryLink=Join-Path $programs 'Exomina Recovery.lnk'
-  $recoveryShell=New-Object -ComObject WScript.Shell
-  $recoveryShortcut=$recoveryShell.CreateShortcut($recoveryLink)
-  $recoveryShortcut.TargetPath=Join-Path $previous 'Exomina.exe'
-  $recoveryShortcut.WorkingDirectory=$installRoot
-  $recoveryShortcut.Description='Open the previous Exomina program after a failed update'
-  $recoveryShortcut.Save()
-  return $recoveryLink
+function Get-CurrentUserProgramHome([string]$profile, [string]$local = $env:LOCALAPPDATA) {
+  if (-not $profile -or -not $local -or -not [IO.Path]::IsPathRooted($profile) -or -not [IO.Path]::IsPathRooted($local)) { Fail 'Windows could not locate the current-user update folder.' }
+  $identity = [IO.Path]::GetFullPath($profile).TrimEnd('\','/').Replace('\','/').ToLowerInvariant()
+  $hash = [Security.Cryptography.SHA256]::Create()
+  try { $key = ([BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity)))).Replace('-','').ToLowerInvariant().Substring(0,16) }
+  finally { $hash.Dispose() }
+  return Join-Path $local ('Programs\Exomina\' + $key)
+}
+function Assert-ProfileBinding([string]$directory, [string]$profile) {
+  Assert-PlainDirectory $directory
+  $marker = Join-Path $directory 'exomina.paths.json'
+  if ((Get-Item -LiteralPath $marker -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { Fail 'Linked profile location file.' }
+  $binding = [IO.File]::ReadAllText($marker) | ConvertFrom-Json
+  if (-not ($binding.home -is [string]) -or -not $binding.home.Trim()) { Fail 'The existing profile location is invalid.' }
+  $bindingPath = if ([IO.Path]::IsPathRooted($binding.home)) { $binding.home } else { Join-Path $directory $binding.home }
+  $resolved = [IO.Path]::GetFullPath($bindingPath).TrimEnd('\')
+  if (-not [string]::Equals($resolved,[IO.Path]::GetFullPath($profile).TrimEnd('\'),[StringComparison]::OrdinalIgnoreCase)) { Fail 'The current-user program belongs to another profile.' }
+}
+function Assert-InstallMode {
+  if (-not $CurrentUser) {
+    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Fail 'This protected installation requires Windows administrator approval.' }
+    return
+  }
+  $target = [IO.Path]::GetFullPath($InstallHome).TrimEnd('\')
+  if (-not [string]::Equals($target,(Get-CurrentUserProgramHome $ProfileHome).TrimEnd('\'),[StringComparison]::OrdinalIgnoreCase)) { Fail 'Current-user updates can only use their dedicated local Programs folder.' }
+  if ($MigrateFrom -or $SourceFrom -or $Owner -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { Fail 'Current-user updates cannot migrate private data, change ownership or copy Source.' }
+  Assert-PlainDirectory $target; Assert-PlainDirectory $ProfileHome
+  # A program folder that lost its location file is damaged; it fails the
+  # inventory check below and is never treated as a working program.
+  if (Test-Path -LiteralPath (Join-Path $target 'App\exomina.paths.json')) { Assert-ProfileBinding (Join-Path $target 'App') $ProfileHome }
+}
+function Set-DamagedProgramAside {
+  # Protection software can remove files from the main program, for example
+  # Exomina.exe, while Exomina Recovery keeps working from its verified copy.
+  # An update started from that copy moves the damaged folder aside for review,
+  # never deleting it, and Initialize-CurrentUserProgram then rebuilds the
+  # rollback from the verified copy before the new build is activated.
+  if (-not $CurrentUser -or $UpdateLauncherPid -le 0 -or -not $PreviousApp) { return $null }
+  $installRoot = [IO.Path]::GetFullPath($InstallHome).TrimEnd('\')
+  $app = Join-Path $installRoot 'App'
+  if (-not (Test-Path -LiteralPath $app)) { return $null }
+  $recovery = [IO.Path]::GetFullPath($PreviousApp).TrimEnd('\')
+  # Only a recovery sibling qualifies. The running main program is never moved.
+  if ([IO.Path]::GetDirectoryName($recovery) -ne $installRoot -or [IO.Path]::GetFileName($recovery) -notmatch '^App\.previous-[a-f0-9]{32}$') { return $null }
+  if (Test-ProgramInventory $app) { return $null }
+  Assert-ProfileBinding $recovery $ProfileHome
+  if (-not (Test-ProgramInventory $recovery)) { Fail 'Neither the installed program nor its recovery copy could be verified. The update was not activated.' }
+  $aside = Join-Path $installRoot ('App.damaged-' + [Guid]::NewGuid().ToString('N'))
+  Assert-PlainDirectory $aside
+  Assert-ApplicationStopped
+  Move-ProgramDirectory $app $aside
+  return $aside
+}
+function Initialize-CurrentUserProgram {
+  if (-not $CurrentUser -or (Test-Path -LiteralPath (Join-Path $InstallHome 'App'))) { return }
+  # Seed a verified rollback copy. The original protected installation is kept.
+  $parent = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($PreviousApp).TrimEnd('\'))
+  $fromProfile = [string]::Equals($parent,[IO.Path]::GetFullPath($ProfileHome).TrimEnd('\'),[StringComparison]::OrdinalIgnoreCase)
+  $fromUserProgram = [string]::Equals($parent,[IO.Path]::GetFullPath($InstallHome).TrimEnd('\'),[StringComparison]::OrdinalIgnoreCase)
+  if ((-not $fromProfile -and -not $fromUserProgram) -or [IO.Path]::GetFileName($PreviousApp) -notmatch '^App(\.previous-[a-f0-9]{32})?$') { Fail 'The previous installed program is outside its profile installation.' }
+  Assert-ProfileBinding $PreviousApp $ProfileHome
+  if (-not (Test-ProgramInventory $PreviousApp)) { Fail 'The previous program could not be verified for current-user recovery.' }
+  # The seed installs the previous build unmonitored and without the update's
+  # receipt. Pass that explicitly: assigning locals named like the script
+  # parameters would leak into every function Install-Program calls.
+  $seedBuild = (Read-CleanupJson (Join-Path $PreviousApp 'exomina.build.json')).id
+  $null = Install-Program $PreviousApp $InstallHome $seedBuild '' '' 0
 }
 
-function Install-Program([string]$from, [string]$installRoot) {
+function Set-ProgramShortcut([string]$link, [string]$target, [string]$installRoot, [string]$description) {
+  if (-not [IO.File]::Exists($target)) { Fail 'Cannot publish a shortcut to an unavailable program.' }
+  $shell=New-Object -ComObject WScript.Shell
+  if ([IO.File]::Exists($link)) {
+    $current=$shell.CreateShortcut($link)
+    if ($current.TargetPath -ieq $target -and $current.WorkingDirectory -ieq $installRoot -and -not $current.Arguments) { return $link }
+  }
+  # Build a complete shortcut before publishing it. A failed Save or Replace
+  # leaves the user's previous entry in place.
+  $temporary=Join-Path ([IO.Path]::GetDirectoryName($link)) ('Exomina-'+[Guid]::NewGuid().ToString('N')+'.lnk')
+  try {
+    $next=$shell.CreateShortcut($temporary)
+    $next.TargetPath=$target; $next.WorkingDirectory=$installRoot
+    $next.Description=$description; $next.IconLocation="$target,0"
+    $next.Save()
+    if ([IO.File]::Exists($link)) { [IO.File]::Replace($temporary,$link,[NullString]::Value) }
+    else { [IO.File]::Move($temporary,$link) }
+  } finally { if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) } }
+  return $link
+}
+function New-ProgramRecoveryShortcut([string]$installRoot, [string]$previous, [string]$programs = [Environment]::GetFolderPath('Programs')) {
+  return Set-ProgramShortcut (Join-Path $programs 'Exomina Recovery.lnk') (Join-Path $previous 'Exomina.exe') $installRoot 'Open the previous Exomina program after a failed update'
+}
+
+function Install-Program(
+  [string]$from, [string]$installRoot,
+  [Parameter(Mandatory)][AllowEmptyString()][string]$expectedBuild,
+  [Parameter(Mandatory)][AllowEmptyString()][string]$expectedReceipt,
+  [Parameter(Mandatory)][AllowEmptyString()][string]$expectedReceiptHash,
+  [Parameter(Mandatory)][int]$launcherPid) {
+  # Every per-install value is a required parameter, so a caller cannot get an
+  # unchecked, unmonitored install by omission. Do not read the script's
+  # $BuildId, $ExpectedManifest* or $UpdateLauncherPid here (see the seed).
   $installRoot = [IO.Path]::GetFullPath($installRoot).TrimEnd('\')
   $from = [IO.Path]::GetFullPath($from).TrimEnd('\')
   $app = Join-Path $installRoot 'App'
@@ -137,15 +242,15 @@ function Install-Program([string]$from, [string]$installRoot) {
   # process. It is runtime output, never a release asset. Nested logs still count.
   $programFiles = @(Get-ProgramFiles $from -ExcludeRuntimeLog)
   $expectedFiles = $null
-  if ($ExpectedManifest) {
-    Assert-PlainDirectory ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ExpectedManifest)))
-    if ((Get-Item -LiteralPath $ExpectedManifest -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { Fail 'Linked package receipt.' }
+  if ($expectedReceipt) {
+    Assert-PlainDirectory ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($expectedReceipt)))
+    if ((Get-Item -LiteralPath $expectedReceipt -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { Fail 'Linked package receipt.' }
     # Hash and parse the same bytes from this user-owned receipt.
-    $receiptBytes = [IO.File]::ReadAllBytes($ExpectedManifest)
+    $receiptBytes = [IO.File]::ReadAllBytes($expectedReceipt)
     $receiptHasher = [Security.Cryptography.SHA256]::Create()
     try { $receiptHash = ([BitConverter]::ToString($receiptHasher.ComputeHash($receiptBytes))).Replace('-','').ToLowerInvariant() }
     finally { $receiptHasher.Dispose() }
-    if ($ExpectedManifestHash -notmatch '^[a-f0-9]{64}$' -or $receiptHash -cne $ExpectedManifestHash) { Fail 'The approved package receipt changed.' }
+    if ($expectedReceiptHash -notmatch '^[a-f0-9]{64}$' -or $receiptHash -cne $expectedReceiptHash) { Fail 'The approved package receipt changed.' }
     $receipt = [Text.Encoding]::UTF8.GetString($receiptBytes) | ConvertFrom-Json
     if ($receipt.format -ne 1) { Fail 'The approved package inventory changed.' }
     $expectedFiles = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -158,12 +263,12 @@ function Install-Program([string]$from, [string]$installRoot) {
     $null = $expectedFiles.Remove('debug.log')
     if ($expectedFiles.Count -ne $programFiles.Count) { Fail 'The approved package inventory changed.' }
   }
-  Assert-ExpectedBuild $from
+  Assert-ExpectedBuild $from $expectedBuild
   # An in-app update must have a complete, verified rollback copy before the
   # working program is moved. A fresh-profile smoke test cannot prove that the
   # new build can open an existing profile.
-  if ($UpdateLauncherPid -gt 0 -and (Test-Path -LiteralPath $app) -and -not (Test-ProgramInventory $app)) { Fail 'The current program could not be verified for automatic recovery. The update was not activated.' }
-  if ($UpdateLauncherPid -gt 0 -and -not (Test-Path -LiteralPath (Join-Path $from 'resources\app.asar.unpacked\scripts\install-windows.ps1') -PathType Leaf)) { Fail 'The new program is missing its startup recovery helper.' }
+  if ($launcherPid -gt 0 -and (Test-Path -LiteralPath $app) -and -not (Test-ProgramInventory $app)) { Fail 'The current program could not be verified for automatic recovery. The update was not activated.' }
+  if ($launcherPid -gt 0 -and -not (Test-Path -LiteralPath (Join-Path $from 'resources\app.asar.unpacked\scripts\install-windows.ps1') -PathType Leaf)) { Fail 'The new program is missing its startup recovery helper.' }
   $tag = [Guid]::NewGuid().ToString('N')
   $next = Join-Path $installRoot "App.next-$tag"
   $previous = Join-Path $installRoot "App.previous-$tag"
@@ -172,11 +277,6 @@ function Install-Program([string]$from, [string]$installRoot) {
   foreach ($target in @($app, $next, $previous)) {
     if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($target)) -ne $installRoot) { Fail 'The program destination escaped the installation folder.' }
     Assert-PlainDirectory $target
-  }
-  if ($UpdateLauncherPid -gt 0 -and (Test-Path -LiteralPath $app)) {
-    # Created before the swap. Even an interrupted helper leaves a normal Start
-    # menu route to the verified old program without an external repair tool.
-    $null=New-ProgramRecoveryShortcut $installRoot $previous
   }
   $null = New-Item -ItemType Directory -Path $next
   if (Test-Path -LiteralPath $app) { Set-Acl -LiteralPath $next -AclObject (Get-Acl -LiteralPath $app) }
@@ -219,8 +319,8 @@ function Install-Program([string]$from, [string]$installRoot) {
   foreach ($file in $stagedFiles) {
     if (-not $programPaths.Contains($file.FullName.Substring($next.Length + 1))) { Fail 'The staged program file inventory changed.' }
   }
-  Assert-ExpectedBuild $from
-  Assert-ExpectedBuild $next
+  Assert-ExpectedBuild $from $expectedBuild
+  Assert-ExpectedBuild $next $expectedBuild
   # Installation identity belongs to this machine, not to the build package.
   $paths = '{"home": ".."}'
   $marker = Join-Path $app 'exomina.paths.json'
@@ -230,6 +330,7 @@ function Install-Program([string]$from, [string]$installRoot) {
     $identity = $paths | ConvertFrom-Json
     if (-not ($identity.home -is [string]) -or [string]::IsNullOrWhiteSpace($identity.home)) { Fail 'The existing profile location is invalid.' }
   }
+  if ($CurrentUser) { $paths = @{home=[IO.Path]::GetFullPath($ProfileHome)} | ConvertTo-Json -Compress }
   [IO.File]::WriteAllText((Join-Path $next 'exomina.paths.json'), $paths, [Text.UTF8Encoding]::new($false))
   # This admin-owned manifest proves which files belong to this program copy.
   # Unrecognized older installations remain available for a separate audit.
@@ -248,13 +349,17 @@ function Install-Program([string]$from, [string]$installRoot) {
   # entries individually, leaving a split installation when a file is locked.
   $moved = $false
   try {
-    if (Test-Path -LiteralPath $app) { Move-ProgramDirectory $app $previous; $moved = $true }
+    if (Test-Path -LiteralPath $app) {
+      Move-ProgramDirectory $app $previous; $moved = $true
+      if ($launcherPid -gt 0) { $null=New-ProgramRecoveryShortcut $installRoot $previous }
+    }
     Move-ProgramDirectory $next $app
   } catch {
     $activationError = $_.Exception.Message
     if ($moved -and -not (Test-Path -LiteralPath $app)) {
       try { Move-ProgramDirectory $previous $app }
       catch { Fail "Update activation failed ($activationError). Restore the previous program from $previous. Rollback failed: $($_.Exception.Message)" }
+      if ($launcherPid -gt 0) { Repair-RestoredShortcut $installRoot $previous }
     }
     Fail "Update activation failed; the previous program was kept. $activationError"
   }
@@ -410,6 +515,31 @@ function Remove-ObsoleteProgramCopies([string]$installRoot, [string]$protectedPr
   }
   return $result
 }
+function Update-ShortcutsForRemovedCopies([string]$installRoot, [string[]]$removed, [string[]]$folders = @([Environment]::GetFolderPath('Programs'), (Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'))) {
+  # A Start menu entry or taskbar pin that opened a program copy removed by this
+  # cleanup (for example a pin to a recovery copy) opens the active program
+  # instead. The installer manages the recovery entry, so it is left alone.
+  $installRoot = [IO.Path]::GetFullPath($installRoot).TrimEnd('\')
+  $active = Join-Path $installRoot 'App\Exomina.exe'
+  $removed = @($removed | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') })
+  if (-not $removed.Count -or -not [IO.File]::Exists($active)) { return @() }
+  $shell = New-Object -ComObject WScript.Shell; $updated = @()
+  foreach ($folder in $folders) {
+    if (-not $folder -or -not [IO.Directory]::Exists($folder)) { continue }
+    foreach ($file in [IO.Directory]::GetFiles($folder, '*.lnk')) {
+      if ([IO.Path]::GetFileName($file) -ieq 'Exomina Recovery.lnk') { continue }
+      try {
+        $link = $shell.CreateShortcut($file); $target = [string]$link.TargetPath
+        if (-not $target -or [IO.Path]::GetFileName($target) -ine 'Exomina.exe') { continue }
+        $copy = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($target)).TrimEnd('\')
+        if ($removed -notcontains $copy -or [IO.File]::Exists($target)) { continue }
+        $link.TargetPath = $active; $link.WorkingDirectory = $installRoot; $link.IconLocation = "$active,0"
+        $link.Save(); $updated += $file
+      } catch { }
+    }
+  }
+  return $updated
+}
 function Start-ProgramCleanup([string]$installRoot, [string]$previous, [string]$protectedBuild) {
   if (-not $Report) { return @{status='deferred';reason='No update state directory was supplied.'} }
   $state = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Report)); Assert-PlainDirectory $state
@@ -420,6 +550,7 @@ function Start-ProgramCleanup([string]$installRoot, [string]$previous, [string]$
   $helper = Join-Path $installRoot 'App\resources\app.asar.unpacked\scripts\install-windows.ps1'
   if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { throw 'The installed program cleanup helper is missing.' }
   $arguments = @('-NoProfile','-NonInteractive','-WindowStyle','Hidden','-File',('"'+$helper+'"'),'-CleanupAfterLaunch','-InstallHome',('"'+$installRoot+'"'),'-Build',('"'+$protectedBuild+'"'),'-BuildId',$stamp.id,'-CleanupState',('"'+$state+'"'),'-CleanupToken',$token,'-CleanupTimeoutSeconds',$CleanupTimeoutSeconds)
+  if ($CurrentUser) { $arguments += @('-CurrentUser','-ProfileHome',('"'+$ProfileHome+'"')) }
   if ($previous) { $arguments += @('-KeepPrevious',('"'+$previous+'"')) }
   $monitored = $UpdateLauncherPid -gt 0 -and [bool]$previous
   if ($monitored) { $arguments += @('-RollbackOnStartupFailure','-AttemptId',$AttemptId) }
@@ -459,7 +590,19 @@ function Restore-PreviousProgram([string]$installRoot, [string]$previous, [strin
   Move-ProgramDirectory $app $failed
   try { Move-ProgramDirectory $previous $app }
   catch { $failure=$_.Exception.Message; Move-ProgramDirectory $failed $app; Fail ('Automatic recovery could not activate the previous program. '+$failure) }
+  Repair-RestoredShortcut $installRoot $previous
   return @{status='rolled-back';restoredBuildId=$previousStamp.id;failedProgram=$failed}
+}
+
+function Repair-RestoredShortcut([string]$installRoot, [string]$previous, [string]$programs = [Environment]::GetFolderPath('Programs')) {
+  $link=Join-Path $programs 'Exomina Recovery.lnk'
+  try {
+    if (-not [IO.File]::Exists($link)) { return }
+    $current=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    if ($current.TargetPath -ieq (Join-Path $previous 'Exomina.exe') -and $current.WorkingDirectory -ieq $installRoot) {
+      $null=New-ProgramRecoveryShortcut $installRoot (Join-Path $installRoot 'App') $programs
+    }
+  } catch { Write-Warning ('The program was restored at its normal path. The recovery shortcut could not be updated: '+$_.Exception.Message) }
 }
 
 function Write-ActivationResult([string]$state, [string]$token, [string]$status, [string]$message = '', $recovery = $null) {
@@ -489,6 +632,7 @@ function Invoke-ProgramCleanupAfterLaunch {
         if ($RollbackOnStartupFailure) { Write-ActivationResult $state $CleanupToken 'healthy' }
         $healthCheck = { Test-CleanupHealth $installRoot $state $CleanupToken $BuildId }
         $outcome.cleanup = Remove-ObsoleteProgramCopies $installRoot $KeepPrevious $protectedBuild $BuildId $healthCheck
+        try { $outcome.cleanup.shortcuts = @(Update-ShortcutsForRemovedCopies $installRoot @($outcome.cleanup.deleted)) } catch { $outcome.cleanup.shortcutError = $_.Exception.Message }
         $outcome.status=$(if ($outcome.cleanup.errors.Count) { 'partial' } else { 'complete' }); $outcome.reason='Updated app initialized and its main window loaded.'; break
       }
     }
@@ -515,11 +659,12 @@ function Invoke-ProgramCleanupAfterLaunch {
 }
 
 if ($CleanupAfterLaunch) {
-  try { Invoke-ProgramCleanupAfterLaunch; exit 0 }
+  try { Assert-InstallMode; Invoke-ProgramCleanupAfterLaunch; exit 0 }
   catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
 }
 
 try {
+  Assert-InstallMode
   Write-InstallProgress 'starting' -Force
   Assert-ApplicationStopped
   $InstallHome = [IO.Path]::GetFullPath($InstallHome).TrimEnd('\')
@@ -529,9 +674,11 @@ try {
   $ownerSid = [Security.Principal.SecurityIdentifier]::new($Owner)
   $null = New-Item -ItemType Directory -Force -Path $InstallHome
   $summary.installHome = $InstallHome
+  $summary.damagedProgram = Set-DamagedProgramAside
+  Initialize-CurrentUserProgram
 
   # Stage and verify first; never mirror into a working installation.
-  $program = Install-Program $Build $InstallHome
+  $program = Install-Program $Build $InstallHome $BuildId $ExpectedManifest $ExpectedManifestHash $UpdateLauncherPid
   $app = Join-Path $InstallHome 'App'
   $summary.app = $program.app
   $summary.previousApp = $program.previous
@@ -571,11 +718,7 @@ try {
 
   # Start menu shortcut for the installing account.
   $programs = Join-Path ([Environment]::GetFolderPath('Programs')) 'Exomina.lnk'
-  $shell = New-Object -ComObject WScript.Shell
-  $link = $shell.CreateShortcut($programs)
-  $link.TargetPath = $summary.app; $link.WorkingDirectory = $InstallHome; $link.IconLocation = "$($summary.app),0"; $link.Description = 'Exomina'
-  $link.Save()
-  $summary.shortcut = $programs
+  $summary.shortcut = Set-ProgramShortcut $programs $summary.app $InstallHome 'Exomina'
   $summary.ok = $true
   Write-InstallProgress 'done' -Force
   # Keep existing runner/UAC behavior: the installer exits, the app reopens without

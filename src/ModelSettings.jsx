@@ -1,3 +1,4 @@
+import { currentPickerModel } from '../desktop/model-choice-guide.mjs';
 import React, { useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { normalizeModelPreferences, modelVisible, visibleModels, providerVisible } from '../desktop/model-preferences.mjs';
@@ -11,7 +12,7 @@ export default function ModelSettings({ value, catalog, connections, models = {}
     const all = [{ id: 'auto', label: 'Provider default' }, ...(models[id] || []).filter(item => !['default', 'auto'].includes(item.id))];
     const connection = connections.find(c => c.id === id), info = catalog.find(item => item.id === id);
     if (info?.mode !== 'subscription' && connection?.model && !all.some(item => item.id === connection.model)) all.push({ id: connection.model, label: connection.model });
-    return all;
+    return all.filter(item => currentPickerModel(id, item.id));
   };
   const [provider, setProvider] = useState('codex'), [model, setModel] = useState('auto'), [effort,setEffort] = useState('');
   const chosenProvider = ready.some(item => item.id === provider) ? provider : ready[0]?.id || '';

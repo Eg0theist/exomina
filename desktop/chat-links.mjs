@@ -1,8 +1,14 @@
+import { parseExominaLink } from './app-destinations.mjs';
+
 /** Shared link classification; never interpret a chat link as a shell command. */
 export function parseChatLink(input) {
   if (typeof input !== 'string' || input.length > 8000 || /[\x00-\x1f]/.test(input)) return null;
   let value = input.trim();
   if (value.startsWith('<') && value.endsWith('>')) value = value.slice(1, -1).trim();
+  if (/^exomina:\/\//i.test(value)) {
+    const app = parseExominaLink(value);
+    return app ? { kind: 'app', ...app } : null;
+  }
   if (/^https?:\/\//i.test(value)) {
     try { const url = new URL(value); return url.username || url.password ? null : { kind: 'web', url: url.href }; } catch { return null; }
   }

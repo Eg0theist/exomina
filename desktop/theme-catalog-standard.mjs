@@ -1,6 +1,8 @@
 /** Compact artwork-free palette catalog for the shareable beta. */
 export const THEME_PROFILE = 'beta';
 export const THEMES = [
+  { id: 'nightshift', name: 'Nightshift', scheme: 'dark', effect: 'nightshift', description: 'An orbital signal engine over a rain-dark grid. Violet, ice cyan and black glass. Hide the HUD for a live second-screen observatory.',
+    colors: { ground: '#05070f', ink: '#edf4ff', accent: '#99e9ee', leaf: '#a5cbbf', danger: '#ffa3b8', warn: '#f5cd9b', info: '#9acfff', lilac: '#b7a0ff', warm: '#f3af90', shadow: '#000000' } },
   { id: 'verdigris', name: 'Verdigris', scheme: 'dark', description: 'The original: mint on green-black.',
     colors: { ground: '#0e110f', ink: '#eef1ea', accent: '#b8e9cb', leaf: '#a9d48a', danger: '#ef9f95', warn: '#e9c47c', info: '#a8c4f0', lilac: '#b8a7c4', warm: '#d7b095', shadow: '#000000' } },
   { id: 'graphite', name: 'Graphite', scheme: 'dark', description: 'Colourless charcoal with silver light.',

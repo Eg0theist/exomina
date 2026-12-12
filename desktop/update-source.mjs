@@ -1,5 +1,7 @@
 // Release source snapshots contain build inputs only, never user profiles or account stores.
-import {readdir,lstat,readFile,writeFile,mkdir} from 'node:fs/promises';
+import fs from 'node:fs/promises';
+import {createRequire} from 'node:module';
+const io=process.versions.electron?createRequire(import.meta.url)('original-fs').promises:fs;
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 
@@ -15,7 +17,7 @@ export function sourcePath(value){
 export const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 export async function plainPath(file){
   let cursor=path.resolve(file);
-  while(true){const info=await lstat(cursor).catch(e=>{if(e.code==='ENOENT')return null;throw e;});if(info?.isSymbolicLink())throw Error('Linked source or update paths are not allowed.');const parent=path.dirname(cursor);if(parent===cursor)break;cursor=parent;}
+  while(true){const info=await io.lstat(cursor).catch(e=>{if(e.code==='ENOENT')return null;throw e;});if(info?.isSymbolicLink())throw Error('Linked source or update paths are not allowed.');const parent=path.dirname(cursor);if(parent===cursor)break;cursor=parent;}
 }
 // Website video is not a build input, and NSIS installers leave .mp4 files out of
 // their archive, so a snapshot containing it could never match the installed program.
@@ -23,30 +25,30 @@ export const WEBSITE_MEDIA=/^scripts\/public-template\/docs\/assets\/media\//;
 export async function sourceTree(root,{skip}={}){
   await plainPath(root);const files=new Map();let total=0;
   async function walk(relative){
-    const target=path.join(root,relative),info=await lstat(target).catch(e=>{if(e.code==='ENOENT')return null;throw e;});if(!info)return;
+    const target=path.join(root,relative),info=await io.lstat(target).catch(e=>{if(e.code==='ENOENT')return null;throw e;});if(!info)return;
     if(info.isSymbolicLink()||info.isFile()&&info.nlink>1)throw Error('Linked release source inputs are not allowed.');
-    if(info.isDirectory()){for(const name of (await readdir(target)).sort()){const child=relative?relative+'/'+name:name;try{sourcePath(child);}catch{continue;}if(skip?.test(child))continue;await walk(child);}return;}
+    if(info.isDirectory()){for(const name of (await io.readdir(target)).sort()){const child=relative?relative+'/'+name:name;try{sourcePath(child);}catch{continue;}if(skip?.test(child))continue;await walk(child);}return;}
     sourcePath(relative);if(!info.isFile()||info.size>32*1024**2)throw Error('A release source input is not a bounded regular file.');
-    total+=info.size;if(total>256*1024**2||files.size>=12000)throw Error('Release source inputs exceed the snapshot limit.');files.set(relative,await readFile(target));
+    total+=info.size;if(total>256*1024**2||files.size>=12000)throw Error('Release source inputs exceed the snapshot limit.');files.set(relative,await io.readFile(target));
   }
   for(const item of [...ROOTS,...FILES])await walk(item);
   return files;
 }
 export const treeHash=files=>digest(JSON.stringify([...files].sort(([a],[b])=>a.localeCompare(b)).map(([file,bytes])=>[file,digest(bytes)])));
 export async function writeTree(root,files){
-  await plainPath(root);await mkdir(root,{recursive:true});
-  for(const [file,bytes]of files){sourcePath(file);const target=path.join(root,...file.split('/'));await plainPath(target);await mkdir(path.dirname(target),{recursive:true});await writeFile(target,bytes,{flag:'wx'});}
+  await plainPath(root);await io.mkdir(root,{recursive:true});
+  for(const [file,bytes]of files){sourcePath(file);const target=path.join(root,...file.split('/'));await plainPath(target);await io.mkdir(path.dirname(target),{recursive:true});await io.writeFile(target,bytes,{flag:'wx'});}
 }
 export async function snapshotSource(root,destination,release,options){
   const files=await sourceTree(root,options);if(!files.has('package.json')||!files.has('desktop/main.mjs'))throw Error('The release source snapshot is incomplete.');
   await writeTree(path.join(destination,'files'),files);
   const manifest={format:1,release,treeHash:treeHash(files),files:[...files].map(([file,bytes])=>({path:file,size:bytes.length,sha256:digest(bytes)}))};
-  await writeFile(path.join(destination,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');return manifest;
+  await io.writeFile(path.join(destination,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');return manifest;
 }
 export async function readSnapshot(root){
   await plainPath(root);await plainPath(path.join(root,'manifest.json'));
-  if((await lstat(path.join(root,'manifest.json'))).size>8*1024**2)throw Error('Release source manifest exceeds its size limit.');
-  const manifest=JSON.parse(await readFile(path.join(root,'manifest.json'),'utf8'));
+  if((await io.lstat(path.join(root,'manifest.json'))).size>8*1024**2)throw Error('Release source manifest exceeds its size limit.');
+  const manifest=JSON.parse(await io.readFile(path.join(root,'manifest.json'),'utf8'));
   if(manifest.format!==1||!Array.isArray(manifest.files)||manifest.files.length>12000||typeof manifest.release?.id!=='string'||! /^[\w-]{8,64}$/.test(manifest.release.id))throw Error('Invalid release source manifest.');
   const files=await sourceTree(path.join(root,'files'));
   if(files.size!==manifest.files.length)throw Error('Release source file inventory differs.');

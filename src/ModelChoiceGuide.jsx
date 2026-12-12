@@ -1,12 +1,12 @@
 import React from 'react';
 import { Brain, Gauge, Layers3 } from 'lucide-react';
-import { MODEL_TASKS, modelTaskChoice } from '../desktop/model-choice-guide.mjs';
+import { currentPickerModel, MODEL_TASKS, modelTaskChoice } from '../desktop/model-choice-guide.mjs';
 import { modelVisible } from '../desktop/model-preferences.mjs';
 import './model-choice-guide.css';
 
 const icons = { quick: Gauge, everyday: Layers3, difficult: Brain };
 export default function ModelChoiceGuide({ models, provider, preferences, onModel }) {
-  const visible = models.filter(item => modelVisible(preferences, provider, item.id));
+  const visible = models.filter(item => currentPickerModel(provider, item.id) && modelVisible(preferences, provider, item.id));
   const allowDefault = modelVisible(preferences, provider, 'auto');
   return <details className="model-choice-guide"><summary>Help me choose</summary><p>Choose a starting point for this task. You can change it at any time.</p><div className="model-task-choices">{MODEL_TASKS.map(task => {
     const choice = modelTaskChoice(visible, task.id, { allowDefault }), Icon = icons[task.id];

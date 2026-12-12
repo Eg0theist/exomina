@@ -37,3 +37,22 @@ test('direct command admission workspace cannot be retargeted before its first s
   await assert.rejects(tools.shell({command:"Write-Output 'SHOULD_NOT_RUN'"},'chat',{processKey:'retargeted',expectedWorkspace:workspace}),/workspace changed after/);
   assert.equal(asked,false);assert.equal(tools.processes.size,0);tools.close();
 });
+
+test('a timed-out command returns even when descendants keep its output pipes open',async t=>{
+  const {EventEmitter}=await import('node:events');const {PassThrough}=await import('node:stream');
+  const {dataDir,workspace}=await setup(t);let killed=0;
+  // A shell whose pipes stay open after the tree kill: 'close' never fires.
+  const spawnImpl=(file)=>{if(/taskkill/i.test(String(file))){killed++;const k=new EventEmitter();return k;}const child=new EventEmitter();child.stdout=new PassThrough();child.stderr=new PassThrough();child.pid=4242;child.exitCode=null;child.signalCode=null;child.kill=()=>{};setImmediate(()=>child.stdout.write('started\n'));return child;};
+  const tools=new WorkspaceTools({dataDir,getSettings:()=>({workspace}),approve:async()=>true,platform:'win32',spawnImpl});tools.stopGraceMs=50;
+  const started=Date.now();
+  const result=JSON.parse((await tools.call('workspace_shell',{command:'Start-Sleep 999',timeoutSeconds:1},'run')).content[0].text);
+  assert.equal(result.timedOut,true);assert.match(result.abandoned,/stopped waiting/);assert.match(result.output,/started/);
+  assert.ok(killed>=1,'the process tree was asked to stop first');assert.ok(Date.now()-started<5000);
+  assert.equal(tools.processes.size,0);
+});
+
+test('a command that closes normally is unaffected by the stop grace period',async t=>{
+  const {tools}=await setup(t);tools.stopGraceMs=10;
+  const result=JSON.parse((await tools.call('workspace_shell',{command:"Write-Output 'done'"},'run')).content[0].text);
+  assert.equal(result.exitCode,0);assert.equal(result.abandoned,undefined);assert.match(result.output,/done/);
+});

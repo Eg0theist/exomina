@@ -1,18 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm, symlink } from 'node:fs/promises';
+import { readFile, writeFile, symlink } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { SkillLibrary, SKILL_LIMITS } from '../desktop/skill-library.mjs';
 import { durableReplace } from '../desktop/durable-state.mjs';
+import { skillLibraryFixture } from './support/skill-library-fixture.mjs';
 
 async function fixture(t, options = {}) {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'exomina-skills-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { dir, open } = await skillLibraryFixture(t, 'exomina-skills-');
   const settings = { memoryEnabled: true }, chats = new Map([['a', { id: 'a', projectId: 'p' }], ['b', { id: 'b', projectId: 'p' }], ['c', { id: 'c', projectId: 'other' }], ['private', { id: 'private', private: true }]]), refinements = new Map(), requests = [], events = [];
-  const config = { dir, getChat: id => chats.get(id), getSettings: () => settings, getRefinement: (chatId, id) => refinements.get(chatId + ':' + id), approve: async request => { requests.push(request); return true; }, emit: event => events.push(event), ...options };
-  const library = await new SkillLibrary(config).init();
-  return { library, config, dir, settings, chats, refinements, requests, events };
+  const config = {
+    getChat: id => chats.get(id),
+    getSettings: () => settings,
+    getRefinement: (chatId, id) => refinements.get(chatId + ':' + id),
+    approve: async request => {
+      requests.push(request);
+      return true;
+    },
+    emit: event => events.push(event),
+    ...options,
+  };
+  const reopen = () => open(config);
+  const library = await reopen();
+  return { library, config, dir, settings, chats, refinements, requests, events, reopen };
 }
 const draft = overrides => ({ action: 'create', name: 'Bounded reading', description: 'Read large documents in pages.', instructions: 'FIRST_SECRET_PAGE\nSECOND_SECRET_PAGE', tags: ['reading'], appliesWhen: 'A document exceeds one page.', caveat: 'Does not establish OCR correctness.', references: [{ name: 'details.md', text: 'REFERENCE_SECRET_TEXT' }], ...overrides });
 const create = async (f, overrides = {}, chat = 'a') => (await f.library.call(draft(overrides), chat)).skill;
@@ -37,6 +47,48 @@ test('catalogs contain metadata only and instructions/references load by immutab
   assert.equal((await f.library.call({ action: 'read', id: skill.id, revision: 1 }, 'a')).text, draft().instructions);
   assert.equal((await f.library.call({ action: 'read', id: skill.id }, 'a')).text, 'REVISED_CONTENT');
 });
+
+for (const [reference, source, limit, splitOffset] of [
+  [null, '🧭A\r\n🗺Z', 1, 1],
+  ['details.md', 'N🧭\n🗺E', 2, 2],
+]) {
+  const sourceKind = reference ? 'reference' : 'instruction';
+  test(`skill read keeps Unicode intact in ${sourceKind} pages`, async t => {
+    const f = await fixture(t);
+    const skill = await create(f, reference
+      ? { references: [{ name: reference, text: source }] }
+      : { instructions: source });
+    const library = await f.reopen();
+    const selector = {
+      action: 'read', id: skill.id, revision: 1, hash: skill.hash, limit,
+      ...(reference ? { reference } : {}),
+    };
+    let offset = 0, restored = '';
+    do {
+      const page = await library.call({ ...selector, offset }, 'a');
+      const decoded = Buffer.from(page.text, 'utf8').toString('utf8');
+      assert.equal(decoded, page.text, 'each page must survive encoding on its own');
+      assert.equal(page.offset, offset);
+      assert.equal(page.totalCharacters, source.length);
+      assert.ok(page.text.length <= limit + 1);
+      restored += decoded;
+      if (page.nextOffset !== null) {
+        assert.ok(page.nextOffset > offset);
+        assert.equal(page.nextOffset, restored.length);
+      }
+      offset = page.nextOffset;
+    } while (offset !== null);
+    assert.equal(restored, source);
+
+    const resumed = await library.call({ ...selector, offset: splitOffset }, 'a');
+    assert.equal(resumed.offset, splitOffset - 1);
+    assert.ok(resumed.text.startsWith('🧭'));
+    assert.equal(resumed.nextOffset, splitOffset + 1);
+    const eof = await library.call({ ...selector, offset: source.length }, 'a');
+    assert.equal(eof.text, '');
+    assert.equal(eof.nextOffset, null);
+  });
+}
 
 test('chat/project/all scopes and metadata obey privacy and shared-memory changes', async t => {
   const f = await fixture(t), local = await create(f), project = await create(f, { scope: 'project', name: 'Project skill' }), global = await create(f, { scope: 'all', name: 'Shared skill' });
@@ -100,12 +152,13 @@ test('failed saves roll back state and successful revisions survive restart with
   const f = await fixture(t, { writeState: async (file, text) => { if (fail) throw Error('Synthetic disk failure'); return durableReplace(file, text); } });
   await assert.rejects(create(f), /disk failure/); assert.equal(f.library.state.skills.length, 0);
   fail = false; const skill = await create(f);
-  const restarted = await new SkillLibrary(f.config).init();
+  const restarted = await f.reopen();
   assert.equal((await restarted.call({ action: 'read', id: skill.id }, 'a')).text, draft().instructions);
+  await restarted.queue;
   const saved = JSON.parse(await readFile(path.join(f.dir, 'library.json'), 'utf8'));
   saved.skills[0].revisions[0].instructions = 'Tampered content';
   await writeFile(path.join(f.dir, 'library.json'), JSON.stringify(saved), 'utf8');
-  await assert.rejects(new SkillLibrary(f.config).init(), /integrity/);
+  await assert.rejects(f.reopen(), /integrity/);
 });
 
 test('optimistic revisions prevent stale edits and retirement removes future catalog discovery', async t => {
@@ -134,10 +187,11 @@ test('literal instruction/reference whitespace survives revisions and reference 
   const skill = await create(f, { instructions, references: [{ name: 'literal.md', text: reference }] });
   assert.equal((await f.library.call({ action: 'read', id: skill.id }, 'a')).text, instructions);
   assert.equal((await f.library.call({ action: 'read', id: skill.id, reference: 'literal.md' }, 'a')).text, reference);
+  await f.library.queue;
   const saved = JSON.parse(await readFile(path.join(f.dir, 'library.json'), 'utf8'));
   saved.skills[0].revisions[0].references[0].hash = '0'.repeat(64);
   await writeFile(path.join(f.dir, 'library.json'), JSON.stringify(saved), 'utf8');
-  await assert.rejects(new SkillLibrary(f.config).init(), /integrity/);
+  await assert.rejects(f.reopen(), /integrity/);
 });
 
 test('context ranks relevant metadata without requiring every word in a user request to match', async t => {

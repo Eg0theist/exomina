@@ -1,0 +1,77 @@
+.automations-hub {
+  display: grid;
+  gap: 14px;
+}
+
+.automations-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line, var(--border));
+  border-radius: 10px;
+  background: var(--surface, var(--panel));
+}
+
+.automations-summary-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--text-2, var(--muted));
+}
+
+.automations-summary-stats strong {
+  color: var(--text);
+}
+
+.automations-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.automations-filter-btn {
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid var(--line, var(--border));
+  background: var(--bg);
+  color: var(--text-2, var(--muted));
+}
+
+.automations-filter-btn.active {
+  border-color: var(--t-accent, var(--accent));
+  background: color-mix(in oklab, var(--t-accent) 14%, var(--bg));
+  color: var(--text);
+  font-weight: 550;
+}
+
+.automation-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2, var(--muted));
+}
+
+.automation-tag-attention {
+  border-color: var(--t-warn);
+  color: var(--t-warn);
+}
+
+.automation-tag-active {
+  border-color: var(--t-leaf, var(--accent));
+  color: var(--t-leaf, var(--accent));
+}
+
+.automations-quiet-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-2, var(--muted));
+  cursor: pointer;
+}

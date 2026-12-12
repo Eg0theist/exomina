@@ -1,0 +1,15 @@
+html[data-phone] .phone-app .chat-transfer{padding:14px;max-height:88dvh;box-sizing:border-box}
+html[data-phone] .phone-app .chat-transfer label select{margin-left:0}
+html[data-phone] .phone-app .chat-transfer .transfer-row{gap:4px}
+html[data-phone] .phone-app .chat-transfer textarea{font-size:16px;max-height:32dvh}
+.chat-transfer{width:min(580px,94vw);max-height:90vh;overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-pop);padding:22px}
+.chat-transfer::backdrop{background:color-mix(in srgb,var(--t-shadow) 62%,transparent)}
+.chat-transfer header,.chat-transfer .transfer-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chat-transfer header{justify-content:space-between}
+.chat-transfer h2{margin:0;font-size:20px}
+.chat-transfer p{font-size:13px;line-height:1.55;color:var(--text-2);margin:10px 0}
+.chat-transfer label{display:block;font-weight:500;font-size:14px;margin-top:16px}
+.chat-transfer select,.chat-transfer textarea,.chat-transfer button[aria-pressed]{border:1px solid var(--border);background:var(--raised);border-radius:8px;color:var(--text);padding:8px 10px;font:inherit}
+.chat-transfer label select{margin-left:10px}
+.chat-transfer button[aria-pressed=true]{color:var(--text);background:var(--accent-soft);border-color:var(--accent)}
+.chat-transfer textarea{background:var(--bg);display:block;box-sizing:border-box;width:100%;height:clamp(120px,32vh,380px);resize:vertical;font:400 14px/1.55 var(--reading-font);margin:10px 0 16px}

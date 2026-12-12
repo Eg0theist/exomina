@@ -1,0 +1,80 @@
+/* Fathom: light above, an hour of dark water, today's bed, then rock. The canvas
+   carries the water and its lights; the words under the surface light and in the
+   corners are plain sentences from real state. */
+[data-theme="fathom"] .main-shell{position:relative;isolation:isolate;overflow:hidden;background:var(--t-ground)}
+[data-theme="fathom"] .main-shell>.chat-page,[data-theme="fathom"] .main-shell>.topbar,[data-theme="fathom"] .main-shell>.content-page{position:relative;z-index:1}
+[data-theme="fathom"] .chat-page{background:transparent}
+[data-theme="fathom"] .topbar{background:color-mix(in oklab,var(--t-ground) 86%,transparent)}
+[data-theme="fathom"] .chat-page .composer{border-radius:10px;background:color-mix(in oklab,var(--t-ground) 92%,transparent);border-color:color-mix(in oklab,var(--t-accent) 26%,transparent);caret-color:var(--t-ink)}
+[data-theme="fathom"] .chat-page .composer:focus-within{border-color:var(--t-accent)}
+[data-theme="fathom"] .message.assistant{background:color-mix(in oklab,var(--t-ground) 92%,transparent)}
+.fathom{position:absolute;inset:0;pointer-events:none;--fs:30vh;--ff:86vh;--fb:60px;--fa:5vh;--fathom-mono:ui-monospace,"Cascadia Mono","SF Mono",Consolas,monospace}
+.fathom-water{position:absolute;inset:0;z-index:0;display:block;width:100%;height:100%;opacity:.34;transition:opacity .5s}
+[data-theme="fathom"] [data-hud="hidden"] .main-shell{background:var(--t-ground)}
+[data-hud="hidden"] .fathom[data-view="water"] .fathom-water{opacity:1}
+[data-hud="hidden"] .fathom[data-view="conversation"] .fathom-water{opacity:.18}
+[data-theme="fathom"] [data-hud="hidden"] .feature-loop-toggle{display:none}
+[data-theme="fathom"] [data-hud="hidden"] .main-shell:has(.fathom[data-view="water"]) .chat-scroll{overflow:hidden}
+[data-theme="fathom"] [data-hud="hidden"] .main-shell:has(.fathom[data-view="water"]) .chat-scroll>.messages{display:none}
+
+/* Above the surface: what is happening now, large enough to read from across the room. */
+.fathom-air{position:absolute;z-index:2;left:50%;top:var(--fa);width:min(900px,46vw);height:calc(var(--fs) - var(--fa) - 20px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--fs)*.036);text-align:center;overflow:hidden}
+.fathom-air p{margin:0;max-width:100%}
+.fathom-status{font:500 max(10px,calc(var(--fs)*.04))/1.3 var(--fathom-mono);letter-spacing:.22em;text-transform:uppercase;color:var(--t-accent)}
+.fathom[data-mode="waiting"] .fathom-status{color:var(--t-warn)}
+.fathom[data-mode="idle"] .fathom-air:not([data-pointed]) .fathom-status{color:var(--text-3)}
+.fathom-line{font:300 calc(var(--fs)*.118)/1.2 var(--reading-font);letter-spacing:-.012em;color:var(--t-ink);text-shadow:0 0 28px color-mix(in oklab,var(--t-accent) 55%,transparent),0 0 3px color-mix(in oklab,var(--t-ground) 80%,transparent);text-wrap:balance;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;flex:none}
+.fathom-line[data-size="m"]{font-size:calc(var(--fs)*.092);line-height:1.26}
+.fathom-line[data-size="s"]{font-size:max(12px,calc(var(--fs)*.07));line-height:1.32}
+.fathom[data-mode="idle"] .fathom-air:not([data-pointed]) .fathom-line{color:color-mix(in oklab,var(--t-ink) 60%,transparent)}
+.fathom-trace{font:max(10px,calc(var(--fs)*.04))/1.45 var(--fathom-mono);color:var(--text-3);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.fathom-trace code{font:inherit;color:var(--t-accent);margin-left:1.2ch}
+.fathom-tally{font:max(9px,calc(var(--fs)*.034))/1.4 var(--fathom-mono);color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.fathom-corner{position:absolute;z-index:3;pointer-events:auto;width:min(340px,21vw);font:13px/1.6 var(--reading-font);color:var(--text-3)}
+.fathom-corner p{margin:0 0 8px;text-wrap:pretty}
+/* The instruments stay dim until they are wanted. */
+.fathom-legend,.fathom-rnd{opacity:.55;transition:opacity .3s}
+.fathom-legend:hover,.fathom-rnd:is(:hover,:focus-within){opacity:1}
+.fathom-corner button{font:500 11px/1 var(--fathom-mono);color:var(--t-ink);background:color-mix(in oklab,var(--t-accent) 9%,transparent);border:1px solid color-mix(in oklab,var(--t-accent) 38%,transparent);border-radius:999px;padding:9px 14px;cursor:pointer}
+.fathom-corner button:hover:not(:disabled){border-color:var(--t-ink);background:color-mix(in oklab,var(--t-accent) 18%,transparent)}
+.fathom-corner button:disabled{opacity:.45;cursor:default}
+.fathom-corner button:focus-visible{outline:2px solid var(--t-accent);outline-offset:3px}
+/* Both upper corners stay in the air; nothing written there may hang into the water. */
+.fathom-legend,.fathom-rnd{top:var(--fa);max-height:calc(var(--fs) - var(--fa) - 16px);overflow:hidden}
+.fathom-legend{left:3vw}
+.fathom-name{font:600 12px/1.4 var(--fathom-mono);letter-spacing:.32em;text-transform:uppercase;color:var(--t-ink)}
+.fathom-key{display:flex;align-items:center;gap:7px;font:11px/1.5 var(--fathom-mono)}
+.fathom-key i{width:14px;height:2px;margin-left:9px;background:var(--t-ink)}
+.fathom-key i:first-child{margin-left:0}
+.fathom-key i[data-tone="rnd"]{background:var(--t-leaf)}
+.fathom-key i[data-tone="fail"]{background:var(--t-danger)}
+.fathom-rnd{right:3vw;text-align:right}
+.fathom-kicker{font:11px/1.5 var(--fathom-mono);color:var(--t-leaf)}
+.fathom-rnd h2{font:400 19px/1.3 var(--reading-font);letter-spacing:-.01em;color:var(--t-ink);margin:0 0 8px;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.fathom-reason{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.fathom-sum{color:var(--text-2)}
+.fathom-rnd button{margin-top:3px}
+.fathom-controls{right:3vw;bottom:3.4vh;display:flex;flex-direction:column;align-items:flex-end;gap:9px;text-align:right;font:11px/1.5 var(--fathom-mono)}
+
+@media(min-width:1100px){
+  /* The composer rests on the rock under the floor, dim until it is wanted. */
+  [data-theme="fathom"] [data-hud="hidden"].app-frame .main-shell:has(.fathom[data-view="water"]) .composer-region{position:absolute;left:3vw;bottom:2.6vh;width:min(420px,26vw);max-width:none;margin:0;padding:0;opacity:.55;transition:opacity .25s}
+  [data-theme="fathom"] [data-hud="hidden"].app-frame .main-shell:has(.fathom[data-view="water"]) .composer-region:is(:hover,:focus-within){opacity:1}
+}
+@media(max-width:1099px){
+  .fathom{--fa:54px}
+  .fathom-air{width:88vw}
+  .fathom-tally{display:none}
+  .fathom-legend,.fathom-rnd{display:none}
+  .fathom-controls{bottom:auto;top:12px;right:14px;width:auto}
+  .fathom-controls>span{display:none}
+  .fathom-controls button{padding:7px 11px;background:color-mix(in oklab,var(--t-ground) 80%,transparent)}
+}
+@media(max-height:1000px) and (min-width:1100px){.fathom-reason{display:none}}
+@media(max-height:760px) and (min-width:1100px){.fathom-rnd .fathom-sum:not(.fathom-allowance){display:none}}
+@media(prefers-reduced-motion:reduce){.fathom-water,.fathom-legend,.fathom-rnd{transition:none}}
+
+.tp-fathom{position:relative;background:radial-gradient(120% 70% at 50% -20%,color-mix(in oklab,var(--a) 42%,var(--g)),var(--g) 70%)}
+.tp-fathom::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 58% 24%,var(--i) 0 1.6px,transparent 2.6px),radial-gradient(circle at 74% 40%,var(--i) 0 1px,transparent 2px),radial-gradient(circle at 46% 52%,var(--a) 0 1.2px,transparent 2.2px),radial-gradient(circle at 84% 62%,var(--i) 0 .8px,transparent 1.8px),radial-gradient(circle at 64% 74%,var(--a) 0 .8px,transparent 1.8px);-webkit-mask:linear-gradient(to bottom,#000,transparent 95%);mask:linear-gradient(to bottom,#000,transparent 95%)}
+.tp-fathom::after{content:"";position:absolute;left:38%;right:10%;top:56%;height:9px;border-radius:60% 40% 50% 50%/100% 100% 60% 60%;background:color-mix(in oklab,var(--g) 50%,black);box-shadow:0 -1px 0 color-mix(in oklab,var(--a) 45%,transparent);opacity:.9}

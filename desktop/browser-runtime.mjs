@@ -1,8 +1,62 @@
 import { randomUUID } from 'node:crypto';
-import { snapshotSource, snapshotOptions } from './browser-extension/page-source.js';
+import {
+  browserTextPage, snapshotOptions, snapshotSource,
+} from './browser-extension/page-source.js';
 import { browserLoadError } from './browser-network.mjs';
 
 const stopped = () => new Error('The browser action was stopped.');
+const SNAPSHOT_TEXT_REPLY_BYTES = 64 * 1024;
+
+/** Bound the serialized tool reply, including the JSON escaping of its text block. */
+export function boundBrowserSnapshotText(result, page) {
+  const fullBytes = Buffer.byteLength(JSON.stringify(result));
+  if (fullBytes <= SNAPSHOT_TEXT_REPLY_BYTES) {
+    return result;
+  }
+
+  const noRoom = () => Error(
+    'The browser snapshot metadata leaves no room within the 64 KiB text reply limit.',
+  );
+  const {text, textOffset} = page ?? {};
+  if (typeof text !== 'string' || text.length < 2 || textOffset < 0
+      || !Number.isSafeInteger(textOffset) || !Number.isSafeInteger(textOffset + text.length)) {
+    throw noRoom();
+  }
+
+  const block = result.content[0];
+  const budget = SNAPSHOT_TEXT_REPLY_BYTES - fullBytes
+    + Buffer.byteLength(JSON.stringify(block.text));
+  const fit = limit => {
+    const prefix = browserTextPage(text, 0, limit).text;
+    if (prefix.length === text.length) {
+      return null;
+    }
+    const encoded = JSON.stringify({
+      ...page, text: prefix, nextOffset: textOffset + prefix.length, textTruncated: true,
+    });
+    return Buffer.byteLength(JSON.stringify(encoded)) <= budget ? encoded : null;
+  };
+
+  let best = fit(1);
+  if (!best) {
+    throw noRoom();
+  }
+
+  // A shortened page always has a numeric cursor. Its size grows with the prefix.
+  let low = 1, high = text.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    const encoded = fit(middle);
+    if (encoded) {
+      low = middle;
+      best = encoded;
+    } else {
+      high = middle - 1;
+    }
+  }
+  block.text = best;
+  return result;
+}
 
 export function browserDeadline(operation, { milliseconds, message, signal, onTimeout, onCancel }) {
   if (signal?.aborted) return Promise.reject(stopped());
@@ -80,6 +134,24 @@ export class BrowserRuntime {
     });
   }
 
+  // Read-only snapshot scripts run in an isolated world whenever available without
+  // blocking on slow subresources, shielding extraction from tampered page globals.
+  executeReadOnly(source, { signal, timeout = this.timeouts.read } = {}) {
+    if (typeof this.wc.mainFrame?.executeJavaScriptInIsolatedWorld === 'function') {
+      return browserDeadline(() => this.wc.mainFrame.executeJavaScriptInIsolatedWorld(1005, [{ code: source }], false), {
+        milliseconds: timeout, signal,
+        message: 'The page did not respond in time. Check its current state before retrying an action.'
+      });
+    }
+    if (typeof this.wc.executeJavaScriptInIsolatedWorld === 'function' && !this.readState().loading) {
+      return browserDeadline(() => this.wc.executeJavaScriptInIsolatedWorld(1005, [{ code: source }], false), {
+        milliseconds: timeout, signal,
+        message: 'The page did not respond in time. Check its current state before retrying an action.'
+      });
+    }
+    return this.execute(source, { signal, timeout });
+  }
+
   // A hidden page needs time to become renderable after unthrottling. Keep the
   // lease through native frames queued by input, then allow idle tabs to sleep.
   async renderFrames(signal) {
@@ -136,9 +208,16 @@ export class BrowserRuntime {
     try {
       const doc = await browserDeadline(() => this.readDocument(controller.signal), { milliseconds: this.timeouts.read, signal, onTimeout: () => controller.abort(), onCancel: () => controller.abort(), message: 'Reading the document body timed out.' });
       if (!doc || typeof doc.content !== 'string') return null;
-      const length = doc.content.length, offset = Math.min(options.offset, length), end = Math.min(offset + options.limit, length);
-      return { url: doc.url, title: this.readState().title, readyState: 'complete', text: doc.content.slice(offset, end), textScope: 'document response body',
-        mimeType: doc.mimeType, textOffset: offset, totalTextLength: length, nextOffset: end < length ? end : null, textTruncated: end < length, elements: [] };
+      const page = browserTextPage(
+        doc.content, Math.min(options.offset, doc.content.length), options.limit,
+      );
+      return {
+        url: doc.url, title: this.readState().title, readyState: 'complete',
+        text: page.text, textScope: 'document response body', mimeType: doc.mimeType,
+        textOffset: page.offset, totalTextLength: page.totalCharacters, nextOffset: page.nextOffset,
+        textTruncated: page.nextOffset !== null, elements: [],
+        ...(options.include_elements === false ? {elementsOmitted: true} : {}),
+      };
     } catch { return null; }
     finally { controller.abort(); }
   }
@@ -148,7 +227,9 @@ export class BrowserRuntime {
     const revision = this.revision;
     const id = randomUUID();
     let [read, capture] = await Promise.allSettled([
-      this.execute(snapshotSource(id, options), { signal, timeout: this.timeouts.read }),
+      // JSON keeps lone UTF-16 surrogates in source text or clipped labels
+      // intact across native value conversion; run in an isolated world when loaded.
+      this.executeReadOnly('JSON.stringify(' + snapshotSource(id, options) + ')', { signal, timeout: this.timeouts.read }).then(value => JSON.parse(value)),
       options.include_screenshot ? this.capture(signal) : Promise.resolve(null)
     ]);
     if (signal?.aborted) throw stopped();
@@ -183,11 +264,14 @@ export class BrowserRuntime {
       page.notice = 'The browser navigated while this snapshot was being read. Read the current page again before using any selectors.';
     } else if (!available && !image) page.notice = 'The page did not provide readable text or a screenshot. The tool has stopped waiting; try another page or reload it.';
     else if (!available) page.notice = 'A current screenshot is available. Page text and selectors could not be read.';
-    else if (!image) page.notice = 'Page text and actionable elements were read successfully. No screenshot is available for this snapshot.';
+    else if (!image) page.notice = options.include_elements === false ? 'Page text was read successfully (actionable elements omitted by request). No screenshot is available for this snapshot.' : 'Page text and actionable elements were read successfully. No screenshot is available for this snapshot.';
     else if (state.loading) page.notice = 'The page is readable while background resources continue loading.';
     const content = [{ type: 'text', text: JSON.stringify(page) }];
     if (image) content.push({ type: 'image', mimeType: 'image/png', data: image });
-    return { content, ...(!available && !image || changed || failedPage ? { isError: true } : {}) };
+    const result = {content, ...(!available && !image || changed || failedPage
+      ? {isError: true} : {})};
+    return options.include_screenshot || options.include_elements
+      ? result : boundBrowserSnapshotText(result, page);
   }
 
   close() {

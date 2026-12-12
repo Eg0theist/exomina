@@ -46,3 +46,61 @@ test('draft subscriptions publish synchronously only to changed chats and unsubs
   store.update(previous => updateDraft(previous, 'a', 'After unmount'));
   assert.deepEqual(observed, ['First', 'Failed message\n\nFirst', '']);
 });
+
+test('moving identical drafts preserves the input snapshot, including frozen state', () => {
+  for (const freeze of [value => value, Object.freeze]) {
+    const drafts = freeze({ pending: 'Next thought', confirmed: 'Next thought', other: 'Elsewhere' });
+    const moved = moveDraft(drafts, 'pending', 'confirmed');
+    assert.notEqual(moved, drafts);
+    assert.deepEqual(drafts, { pending: 'Next thought', confirmed: 'Next thought', other: 'Elsewhere' });
+    assert.deepEqual(moved, { confirmed: 'Next thought', other: 'Elsewhere' });
+  }
+});
+
+test('identical transfers notify the source editor once and leave unchanged editors quiet', () => {
+  const store = createDraftStore();
+  const initial = { pending: 'Next thought', confirmed: 'Next thought', other: 'Elsewhere' };
+  store.update(initial);
+  const source = [], destination = [], unrelated = [];
+  store.subscribe('pending', () => source.push([store.get('pending'), store.get('confirmed')]));
+  store.subscribe('confirmed', () => destination.push(store.get('confirmed')));
+  store.subscribe('other', () => unrelated.push(store.get('other')));
+
+  store.update(previous => moveDraft(previous, 'pending', 'confirmed'));
+  assert.equal(store.get('pending'), '');
+  assert.equal(store.get('confirmed'), 'Next thought');
+  assert.deepEqual(source, [['', 'Next thought']]);
+  assert.deepEqual(destination, []);
+  assert.deepEqual(unrelated, []);
+  assert.equal(initial.pending, 'Next thought');
+
+  // Repeating a completed transfer is a no-op.
+  store.update(previous => moveDraft(previous, 'pending', 'confirmed'));
+  assert.deepEqual(source, [['', 'Next thought']]);
+});
+
+test('moves to empty and different destinations preserve frozen input and merge order', () => {
+  for (const [target, expected] of [
+    [undefined, 'Next thought'], ['', 'Next thought'], ['  ', 'Next thought'],
+    ['Already typing', 'Next thought\n\nAlready typing'],
+  ]) {
+    const drafts = Object.freeze({ pending: 'Next thought', confirmed: target, other: 'Elsewhere' });
+    const moved = moveDraft(drafts, 'pending', 'confirmed');
+    assert.deepEqual(drafts, { pending: 'Next thought', confirmed: target, other: 'Elsewhere' });
+    assert.deepEqual(moved, { confirmed: expected, other: 'Elsewhere' });
+  }
+});
+
+test('self transfers and missing or empty sources preserve snapshot identity', () => {
+  const drafts = Object.freeze({ a: 'Keep me', empty: '' });
+  assert.equal(moveDraft(drafts, 'a', 'a'), drafts);
+  assert.equal(moveDraft(drafts, 'missing', 'a'), drafts);
+  assert.equal(moveDraft(drafts, 'empty', 'a'), drafts);
+});
+
+test('failed-send restoration deduplicates identical follow-ups without mutating pending state', () => {
+  const drafts = Object.freeze({ pending: 'Next thought', new: 'Next thought', other: 'Elsewhere' });
+  const restored = restoreDraft(moveDraft(drafts, 'pending', 'new'), 'new', 'Failed first message');
+  assert.deepEqual(restored, { new: 'Failed first message\n\nNext thought', other: 'Elsewhere' });
+  assert.deepEqual(drafts, { pending: 'Next thought', new: 'Next thought', other: 'Elsewhere' });
+});

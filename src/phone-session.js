@@ -4,7 +4,9 @@ export const phoneDraftKey = id => id || '$new';
 export function loadPhoneSession(storage, deviceId) {
   try {
     const value = JSON.parse(storage.getItem(key(deviceId)) || '{}');
-    const drafts = Object.fromEntries(Object.entries(value.drafts || {}).filter(([id, text]) => id.length <= 100 && typeof text === 'string' && text.length <= 100000).slice(-20));
+    // Drafts are recovery text: additions can exceed the send limit.
+    // Restore the full strings the writer saved, within the existing history bound.
+    const drafts = Object.fromEntries(Object.entries(value.drafts || {}).filter(([id, text]) => id.length <= 100 && typeof text === 'string').slice(-20));
     return { selectedId: typeof value.selectedId === 'string' ? value.selectedId : null, drafts };
   } catch { return { selectedId: null, drafts: {} }; }
 }

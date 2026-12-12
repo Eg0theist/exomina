@@ -40,8 +40,12 @@ export function timeContext(messages = [], now = new Date()) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const weekday = now.toLocaleDateString('en-US', { weekday: 'short' });
   const parts = [`now ${weekday} ${localStamp(now)}${zone ? ' ' + zone : ''}`];
-  const first = messages.find(messageTime), last = [...messages].reverse().find(messageTime);
-  if (first) parts.push(`this chat began ${localDay(messageTime(first))} (${elapsed(messageTime(first), now)})`);
-  if (last) parts.push(`the previous message was ${localStamp(messageTime(last))} (${elapsed(messageTime(last), now)})`);
+  const first = messages.find(messageTime);
+  if (first) {
+    const began = messageTime(first);
+    const previous = messageTime(messages.findLast(messageTime));
+    parts.push(`this chat began ${localDay(began)} (${elapsed(began, now)})`);
+    parts.push(`the previous message was ${localStamp(previous)} (${elapsed(previous, now)})`);
+  }
   return 'Time (host clock): ' + parts.join('; ') + '. Message "at" values, dated <chat> lines and note dates are stored timestamps; base durations, ages and "today" on them, never on how much work a transcript contains.\n';
 }

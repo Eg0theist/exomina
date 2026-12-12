@@ -8,6 +8,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { QA_HEADLESS_LAUNCHER_GUARD } from './qa-rendered-output.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 assert.ok(PROVIDER_CATALOG.some(item => item.id === 'grok' && item.mode === 'subscription'), 'Build the Grok subscription catalog before this QA.');
@@ -23,10 +24,10 @@ await store.save();
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lscAAAAASUVORK5CYII=';
 const launcher = path.join(output, 'launcher.cjs');
 const source = name => JSON.stringify(pathToFileURL(path.join(root, name)).href);
-await writeFile(launcher, `const { app, BrowserWindow, dialog, shell } = require('electron');
+await writeFile(launcher, `${QA_HEADLESS_LAUNCHER_GUARD}
+const { app, BrowserWindow, dialog, shell } = require('electron');
 app.commandLine.appendSwitch('mute-audio');
 BrowserWindow.prototype.show = function() {};
-dialog.showErrorBox = (title, message) => { console.error(title, message); app.exit(1); };
 shell.openExternal = async () => { throw Error('QA cannot open external authorization.'); };
 globalThis.qaGrok = { phase: 'signed-out', connects: [], runs: [], configured: [], manager: null };
 (async () => {

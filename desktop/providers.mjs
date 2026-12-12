@@ -23,11 +23,16 @@ import {codexToolResult} from './codex-tool-results.mjs';
 import {CodexChildRouting} from './codex-child-routing.mjs';
 import {normalizeCodexActivity} from './provider-activity.mjs';
 import {ClaudeStreamInput} from './claude-stream-input.mjs';
+import {claudeQuickResult} from './claude-quick-result.mjs';
 import {ClaudeUsageActivity} from './claude-usage-activity.mjs';
 import {ClaudeHelperActivity, nativeHelperFields} from './native-helper-activity.mjs';
 import {nativeHelperStep} from './helper-step.mjs';
 import {loginOutput,loginCode} from './provider-auth.mjs';
 import {spawnLogin} from './provider-login.mjs';
+import {modelTier,backgroundEffort} from './model-tiers.mjs';
+import {settleClaudeProcess,waitForClaudeRefresh} from './claude-refresh-guard.mjs';
+import {claudeModelIdentity,FABLE_UPGRADE_MODEL,needsFableUpgradeProbe,withoutSupersededFable} from './claude-models.mjs';
+import {bindWorkspaceRequest,assertRunWorkspace} from './run-workspace.mjs';
 
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_LINE = 32 * 1024 * 1024;
@@ -73,8 +78,9 @@ export function subscriptionEnvironment(provider, dataDir, source = process.env)
   }
   // Disabling uploads alone can leave OpenTelemetry's host detector running.
   // Some runtime detectors launch REG.exe without windowsHide. Apply the supported
-  // SDK switches to every runtime path, including startup metadata. Claude's
-  // direct detector needs the narrowly scoped preload below as well.
+  // SDK switches to every runtime path, including startup metadata. On Windows
+  // the Claude preload below only marks child processes hidden; it never
+  // intercepts a command, so the runtime stays unmodified.
   env.OTEL_SDK_DISABLED = 'true';
   env.OTEL_NODE_RESOURCE_DETECTORS = 'none';
   env.DISABLE_AUTOUPDATER = '1';
@@ -203,6 +209,10 @@ function lines(stream, onLine, onError) {
   stream.on('end', () => { if (buffer.trim()) onLine(buffer); buffer = ''; });
 }
 
+// How old the long-lived Codex connection must be before its model list is
+// compared with a fresh one, and the minimum gap between those comparisons.
+export const CODEX_MODEL_REFRESH_MS = 10 * 60 * 1000;
+
 export class JsonRpcProcess {
   constructor(child, { request, notification, exit } = {}) {
     this.child = child;
@@ -220,7 +230,16 @@ export class JsonRpcProcess {
     lines(child.stdout, line => {
       if (this.closed) return;
       let message;
-      try { message = JSON.parse(line); } catch { this.fail(new Error('Codex returned invalid JSON.')); return; }
+      try {
+        message = JSON.parse(line);
+      } catch {
+        this.fail(new Error('Codex returned invalid JSON.'));
+        return;
+      }
+      if (!message || typeof message !== 'object' || Array.isArray(message)) {
+        this.fail(new Error('Codex returned an invalid protocol message.'));
+        return;
+      }
       if (message.method && message.id !== undefined) {
         Promise.resolve().then(() => this.closed ? undefined : request?.(message.method, message.params || {})).then(result => {
           this.send({ id: message.id, result: result ?? {} });
@@ -262,14 +281,14 @@ export class JsonRpcProcess {
 
 export class ProviderManager {
   constructor({ dataDir, workspace, emit = () => {}, approve = async () => false, approveDetailed, getPermissionMode = () => DEFAULT_PERMISSION_MODE,
-    toolDefinitions = [], callTool, requestUserInput, requestElicitation, cancelElicitation, gateway, codexPath, claudePath, grokPath, getRuntimePath = async () => null, spawnImpl = spawn, loginSpawnImpl, beforePrepare = async () => {}, beforeRequest = () => {}, isProviderEnabled = id => Boolean(getProvider(id)) }) {
+    toolDefinitions = [], callTool, saveVisualAsset, requestUserInput, requestElicitation, cancelElicitation, gateway, codexPath, claudePath, grokPath, getRuntimePath = async () => null, spawnImpl = spawn, loginSpawnImpl, beforePrepare = async () => {}, beforeRequest = () => {}, getWorkspaceBinding, checkPrivatePath = null, isBrowserEnabled = null, getAdditionalWorkspaces = () => [], antigravityTransport = 'acp', isProviderEnabled = id => Boolean(getProvider(id)) }) {
     // Background requests (chat titles) run as silent states: nothing they
     // produce may stream into a chat or reach the renderer.
     this.silent = new Set();
     const forward = emit;
     Object.assign(this, { dataDir: path.resolve(dataDir), workspace: path.resolve(workspace), emit: event => { if (!(event && this.silent.has(event.conversationId))) forward(event); }, approve,
       approveDetailed: approveDetailed || (async request => ({ approved: await approve(request) })), getPermissionMode,
-      toolDefinitions, callTool, requestUserInput, requestElicitation, cancelElicitation, gateway, codexPath, claudePath, getRuntimePath, spawnImpl, beforePrepare, beforeRequest, isProviderEnabled });
+      toolDefinitions, callTool, saveVisualAsset, requestUserInput, requestElicitation, cancelElicitation, gateway, codexPath, claudePath, getRuntimePath, spawnImpl, beforePrepare, beforeRequest, getWorkspaceBinding, checkPrivatePath, isBrowserEnabled, getAdditionalWorkspaces, isProviderEnabled });
     this.active = new Map();
     this.requests = new Map();
     this.codexChildren = new CodexChildRouting(this.active, {onRetire: state => this.nativeChildRetired(state), onHelper: (state, helper) => {
@@ -287,14 +306,19 @@ export class ProviderManager {
     this.rpcPromise = null;
     this.modelCache = new Map();
     this.modelRequests = new Map();
+    this.modelDiagnostics = new Map();
+    this.codexFreshListAt = 0;
+    // Set by the host while another feature (live voice) holds the Codex connection.
+    this.codexHeld = () => false;
     this.metadataProcesses = new Set();
+    this.quickRequests = new Set();
     this.runtimeChildren = new Set();
     this.runtimeTransition = false;
     this.runtimeLookups = 0; this.runtimeGeneration = 0; this.runtimeResolved = new Map(); this.runtimeRetired = new Set();
     this.closed = false;
     this.adapters = new Map([
       ['grok', new GrokProvider(this, { runtimePath: grokPath })],
-      ['antigravity', new AntigravityProvider(this)],
+      ['antigravity', new AntigravityProvider(this, { transport: antigravityTransport })],
       ['muse-code', new MuseProvider(this)],
     ]);
   }
@@ -341,7 +365,14 @@ export class ProviderManager {
   }
   environment(provider) { return subscriptionEnvironment(provider, this.dataDir); }
   stopChild(child) { stopProcess(child); }
+  /** Never force-stops Claude while it saves a renewed sign-in (see claude-refresh-guard). */
+  stopClaude(child, graceMs = 0) { return settleClaudeProcess(child, { home: path.join(this.dataDir, 'claude-home'), kill: stopProcess, graceMs }).catch(() => stopProcess(child)); }
+  /** Shutdown waits briefly for a running sign-in renewal before close() stops every process. */
+  waitForClaudeRefresh(maxMs = 10000) { return waitForClaudeRefresh(path.join(this.dataDir, 'claude-home'), { maxMs }).catch(() => false); }
   spawn(executable, args, provider, cwd = this.workspace, env = this.environment(provider)) {
+    if (this.closed) {
+      throw new Error('Provider manager is closed.');
+    }
     if (this.runtimeTransition) throw new Error('A connection update is being activated. Try again in a moment.');
     if (this.runtimeRetired.has(provider+'\0'+executable)) throw new Error('This connection executable was replaced. Try the request again.');
     // Separate console/process groups prevent a console close from signalling
@@ -351,10 +382,22 @@ export class ProviderManager {
     return child;
   }
 
+  /** Nothing is using the long-lived Codex connection, so replacing it interrupts nothing. */
+  codexIdle(rpc = this.rpc) {
+    return !rpc || (rpc.pending.size === 0 && ![...this.active.values()].some(state => state.provider === 'codex')
+      && this.loginSessions.size === 0 && this.connectRequests.size === 0 && !this.codexHeld());
+  }
+
   async getCodex() {
     await this.prepare({metadata:true});
     if (this.rpcPromise) return this.rpcPromise;
-    if (this.rpc && !this.rpc.closed) return this.rpc;
+    if (this.rpc && !this.rpc.closed) {
+      // Codex loads its model catalogue once at startup. After a newer list was
+      // seen, start a fresh connection at the first idle moment; chats resume
+      // their threads exactly as they do after an app restart.
+      if (!this.rpc.modelsStale || !this.codexIdle()) return this.rpc;
+      const previous = this.rpc; this.rpc = null; this.codexRuntimeVersion = undefined; previous.close();
+    }
     this.rpcPromise = (async () => {
       const executable = await this.executable('codex');
       if (!executable) throw new Error('Install the official Codex CLI to connect ChatGPT.');
@@ -368,6 +411,7 @@ export class ProviderManager {
         notification: (method, params) => this.codexNotification(method, params),
         exit: error => { this.codexChildren.clear(); for (const state of this.active.values()) if (state.provider === 'codex') state.reject(error); for(const listener of this.realtimeListeners)listener('runtime/closed',{message:error.message}); },
       });
+      rpc.startedAt = Date.now();
       this.rpc = rpc;
       try {
         const initialized = await rpc.request('initialize', { clientInfo: { name: 'exomina', title: 'Exomina', version: APP_VERSION }, capabilities: { experimentalApi: true } });
@@ -429,7 +473,7 @@ export class ProviderManager {
       authTurn(true);
       if (publish) this.emit({ type: 'usage', provider: 'claude', info: result });
       return result;
-    } finally { authTurn(false); if (child) { this.metadataProcesses.delete(child); stopProcess(child); } }
+    } finally { authTurn(false); if (child) this.stopClaude(child, 3000).finally(() => this.metadataProcesses.delete(child)); }
   }
 
   async claudeStatus() {
@@ -445,6 +489,7 @@ export class ProviderManager {
 
   /** Provider metadata only: these requests never contain a prompt or start a turn. */
   async museUsage(options = {}) { this.requireProvider('muse-code'); return this.adapters.get('muse-code').usage(options); }
+  async antigravityUsage() { this.requireProvider('antigravity'); return this.adapters.get('antigravity').usage(); }
 
   async subscriptionModels({ refresh = false } = {}) {
     const ids = ['codex', 'claude', ...this.adapters.keys()].filter(id=>getProvider(id)&&this.isProviderEnabled(id));
@@ -466,6 +511,32 @@ export class ProviderManager {
 
   async codexModels() {
     const rpc = await this.getCodex();
+    const models = await this.readCodexModels(rpc);
+    const now = Date.now();
+    if (now - (rpc.startedAt || now) < CODEX_MODEL_REFRESH_MS || now - this.codexFreshListAt < CODEX_MODEL_REFRESH_MS) return models;
+    this.codexFreshListAt = now;
+    let fresh;
+    try { fresh = await this.freshCodexModels(); } catch { return models; }
+    const known = new Set(models.map(model => model.id));
+    if (fresh.some(model => !known.has(model.id))) rpc.modelsStale = true;
+    return fresh;
+  }
+
+  /** A short-lived connection used only for model/list: no thread, no prompt, no turn. */
+  async freshCodexModels() {
+    const executable = await this.executable('codex');
+    if (!executable) throw new Error('Install the official Codex CLI to connect ChatGPT.');
+    const child = this.spawn(executable, ['app-server', '--listen', 'stdio://'], 'codex', path.join(this.dataDir, 'runtime-tmp'));
+    this.metadataProcesses.add(child);
+    const rpc = new JsonRpcProcess(child, { request: async () => { throw new Error('This connection only lists models.'); } });
+    try {
+      await rpc.request('initialize', { clientInfo: { name: 'exomina', title: 'Exomina', version: APP_VERSION }, capabilities: { experimentalApi: true } }, 15000);
+      rpc.send({ method: 'initialized', params: {} });
+      return await this.readCodexModels(rpc);
+    } finally { rpc.close(); this.metadataProcesses.delete(child); }
+  }
+
+  async readCodexModels(rpc) {
     const models = new Map(), cursors = new Set();
     let cursor;
     for (let page = 0; page < 20; page++) {
@@ -479,7 +550,20 @@ export class ProviderManager {
         models.set(id, { id, label: modelValue(model.displayName) || id, efforts, speeds: codexSpeeds(model),
           defaultEffort: efforts.some(option => option.id === model.defaultReasoningEffort) ? model.defaultReasoningEffort : '', isDefault: Boolean(model.isDefault), ...(Array.isArray(model.inputModalities)?{supportsImages:model.inputModalities.includes('image')}:{}) });
       }
-      if (!result.nextCursor) return [...models.values()];
+      if (!result.nextCursor) {
+        const ordered = [...models.values()];
+        for (const model of models.values()) {
+          const match = /^gpt-([\d.]+)-astra$/.exec(model.id);
+          if (!match) continue;
+          const sol = ordered.findIndex(item => item.id === `gpt-${match[1]}-sol`);
+          const astra = ordered.indexOf(model);
+          if (sol >= 0 && sol < astra) {
+            ordered.splice(astra, 1);
+            ordered.splice(sol, 0, model);
+          }
+        }
+        return ordered;
+      }
       cursor = modelValue(result.nextCursor);
       if (!cursor || cursors.has(cursor)) throw new Error('Codex returned invalid model pagination.');
       cursors.add(cursor);
@@ -487,7 +571,30 @@ export class ProviderManager {
     throw new Error('Codex returned too many model pages.');
   }
 
+  modelDiagnosticsView() { return Object.fromEntries([...this.modelDiagnostics].map(([id, item]) => [id, {...item}])); }
+
   async claudeModels() {
+    const initial = await this.claudeModelMetadata();
+    const diagnostic = {runtimeVersion: initial.runtimeVersion, checkedAt: new Date().toISOString(), explicitReleaseCheck: 'not-needed'};
+    let models = initial.models;
+    if (needsFableUpgradeProbe(models, initial.runtimeVersion)) {
+      try {
+        // Launch-only selection: no prompt, no saved session, no user-setting
+        // writes. The runtime still applies availableModels and org restrictions.
+        const explicit = await this.claudeModelMetadata(FABLE_UPGRADE_MODEL);
+        const current = explicit.models.find(model => model.id === FABLE_UPGRADE_MODEL && model.resolvedModel === FABLE_UPGRADE_MODEL);
+        if (current && explicit.runtimeVersion === initial.runtimeVersion) {
+          models = [...models, current]; diagnostic.explicitReleaseCheck = 'advertised';
+        } else diagnostic.explicitReleaseCheck = 'not-advertised';
+      } catch { diagnostic.explicitReleaseCheck = 'unavailable'; }
+    }
+    const current = withoutSupersededFable(models);
+    if (current.length !== models.length) diagnostic.supersededFableHidden = models.length - current.length;
+    this.modelDiagnostics.set('claude', diagnostic);
+    return current;
+  }
+
+  async claudeModelMetadata(model) {
     await this.prepare();
     const executable = await this.executable('claude');
     if (!executable) throw new Error('Install the official Claude Code runtime.');
@@ -497,14 +604,14 @@ export class ProviderManager {
     // The public Agent SDK gets model capabilities from this initialize control
     // response. No user message is sent; MCP is empty and no session is saved.
     const child = this.spawn(executable, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-      '--setting-sources', 'user', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--no-session-persistence'], 'claude');
+      '--setting-sources', 'user', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', '', '--no-session-persistence', ...(model ? ['--model', model] : [])], 'claude');
     this.metadataProcesses.add(child);
     return new Promise((resolve, reject) => {
       const requestId = randomUUID();
       let settled = false;
       const finish = (error, models) => {
         if (settled) return;
-        settled = true; clearTimeout(timer); this.metadataProcesses.delete(child); stopProcess(child); turn(false);
+        settled = true; clearTimeout(timer); this.stopClaude(child, 3000).finally(() => this.metadataProcesses.delete(child)); turn(false);
         if (error) reject(error); else resolve(models);
       };
       const timer = setTimeout(() => finish(new Error('Claude model metadata timed out.')), 20000);
@@ -526,16 +633,18 @@ export class ProviderManager {
         const models = [];
         for (const model of response.response.models) {
           const id = modelValue(model.value);
-          // Fable and best can spend usage credits without headless consent.
-          // Keep subscription choices to the ordinary model families.
-          if (!['default', 'opus', 'sonnet', 'haiku'].includes(id)) continue;
+          // Use the runtime's catalogue rather than a fixed family allowlist.
+          // "best" is a duplicate routing alias, not a separate model choice.
+          if (!id || id === 'best' || model.disabled === true) continue;
+          const explicitSelection = /\bfable\b/i.test(id + ' ' + modelValue(model.displayName) + ' ' + modelValue(model.resolvedModel));
           const efforts = model.supportsEffort ? [...new Set((model.supportedEffortLevels || []).filter(id => ['low', 'medium', 'high', 'xhigh', 'max'].includes(id)))].map(id => ({ id, label: effortLabel(id) })) : [];
           const speeds = model.supportsFastMode === true ? [{ id: 'fast', label: 'Fast', description: CLAUDE_FAST_NOTE, paid: true }] : [];
           // Descriptions read like 'Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok'; prices are dropped.
           const description = String(modelValue(model.description) || '').split(' · ').filter(part => !/\$|per Mtok/i.test(part)).slice(-1)[0] || '';
-          models.push({ id, label: modelValue(model.displayName) || id, description, efforts, speeds, defaultEffort: '', isDefault: id === 'default' });
+          const billingNote = explicitSelection ? 'Fable may use Claude usage credits, depending on your plan. Select it explicitly for work you want it to handle.' : '';
+          models.push({ id, ...claudeModelIdentity(model), description: [description, billingNote].filter(Boolean).join(' '), efforts, speeds, defaultEffort: '', isDefault: id === 'default', ...(explicitSelection ? { requiresExplicitSelection: true, billingNote } : {}) });
         }
-        finish(null, models);
+        finish(null, {models, runtimeVersion: modelValue(response.response.claude_code_version)});
       }, error => finish(error));
       child.stdin.write(JSON.stringify({ type: 'control_request', request_id: requestId, request: { subtype: 'initialize', hooks: null } }) + '\n');
     });
@@ -554,8 +663,13 @@ export class ProviderManager {
     const effort = requestedEffort(value);
     if (!effort) return undefined;
     const selected = await this.selectedModel(provider, model, item => item.efforts.some(option => option.id === effort));
-    if (!selected) throw new Error('This model does not support that reasoning setting. Refresh the model list and choose an available level.');
-    return effort;
+    if (selected) return effort;
+    // A model the connection no longer lists needs a different repair than an unsupported level.
+    const id = requestedModel(model);
+    if (id && !await this.selectedModel(provider, model, () => true)) {
+      throw Object.assign(new Error(`The model "${id}" is not in this connection's current model list. Choose an available model.`), { code: 'MODEL_UNAVAILABLE' });
+    }
+    throw new Error('This model does not support that reasoning setting. Refresh the model list and choose an available level.');
   }
 
   /** "standard" is explicit normal speed; other values must be advertised by the model. */
@@ -690,6 +804,8 @@ export class ProviderManager {
   }
 
   async submitLoginCode(provider,id,value){
+    const adapter=this.adapters.get(provider);
+    if(adapter?.submitLoginCode){if(this.authClosing.has(provider))throw Error('This connection is signing out. Sign in again afterwards.');return adapter.submitLoginCode(id,value);}
     const session=this.loginSessions.get(provider);
     if(provider!=='claude'||!session||session.id!==id||!session.codeRequested||session.codeSubmitted||session.cancelled||this.authClosing.has(provider)||this.loginProcesses.get(provider)!==session.child||session.child.exitCode!=null||session.child.signalCode!=null)throw Error('This sign-in is no longer waiting for a code. Connect again.');
     const code=loginCode(value);session.codeRequested=false;session.codeSubmitted=true;
@@ -708,7 +824,7 @@ export class ProviderManager {
     session.closing=new Promise((resolve,reject)=>{let timer;const finish=()=>{clearTimeout(timer);child.removeListener('close',finish);resolve();};child.once('close',finish);timer=setTimeout(()=>{child.removeListener('close',finish);reject(Error('The previous sign-in process has not stopped. Close it before changing this connection.'));},5000);stopProcess(child);});
     return session.closing;
   }
-  async cancelLogin(provider,id){const session=this.loginSessions.get(provider);if(!session||session.id!==id)return {cancelled:false};await this.closeLogin(session);return {cancelled:true};}
+  async cancelLogin(provider,id){const adapter=this.adapters.get(provider);if(adapter?.cancelLogin)return adapter.cancelLogin(id);const session=this.loginSessions.get(provider);if(!session||session.id!==id)return {cancelled:false};await this.closeLogin(session);return {cancelled:true};}
 
   /** Signs out through the provider's own official client, then forgets what Exomina cached about the account. */
   async logout(provider) {
@@ -749,6 +865,7 @@ export class ProviderManager {
   }
 
   async run(options) {
+    options = {...options};
     this.requireProvider(options.provider);
     if (this.requests.has(options.conversationId) || this.active.has(options.conversationId)) throw new Error('This conversation already has a running request.');
     // Keep admission and cancellation owned through preparation, process cleanup
@@ -756,45 +873,77 @@ export class ProviderManager {
     const request = { cancelled: false };
     this.requests.set(options.conversationId, request);
     try {
+    options = await bindWorkspaceRequest(options,this.getWorkspaceBinding);
+    if (request.cancelled || this.closed) throw new Error('Stopped.');
     // Counted once per request; the sign-in renewal below is the same request.
-    await this.beforeRequest({ provider: options.provider, kind: options.memoryCatchUp === true ? 'catchup' : options.ephemeral ? 'background' : 'reply', conversationId: options.conversationId });
+    await this.beforeRequest({ provider: options.provider, kind: options.memoryCatchUp === true ? 'catchup' : options.requestKind === 'rnd' ? 'rnd' : options.ephemeral ? 'background' : 'reply', conversationId: options.conversationId });
     if (request.cancelled || this.closed) throw new Error('Stopped.');
     try { return await this.runOnce(options); }
     catch (error) {
       if (request.cancelled || this.closed) throw new Error('Stopped.');
+      // A runtime that ended before it read the request did nothing, so one fresh
+      // launch is safe. Adapters set launchRetry only with evidence of that
+      // (see AntigravityProvider.run); everything else keeps its own error.
+      if (error?.launchRetry === true && error.handoffUnsafe !== true && !options.launchRetried) {
+        const first = safeError(error);
+        return await this.retryOnce(options, {
+          retryOptions: { launchRetried: true },
+          waiting: (first.length > 300 ? first.slice(0, 299) + '…' : first) + ' Exomina is starting it once more.',
+          succeeded: 'The second start worked.',
+          cancelled: 'The retry was stopped.',
+          failed: (started, failure) => (started ? 'The second start failed too. ' : 'The second start could not begin. ') + safeError(failure),
+          rewrite: failure => failure?.launchRetry === true ? Object.assign(new Error(safeError(failure) + ' Exomina had already tried a second time.', { cause: failure }), { promptUndelivered: true }) : failure,
+        });
+      }
       if (options.provider !== 'claude' || options.noAuthRetry || options.authRetried || !CLAUDE_AUTH_EXPIRED.test(error.message) || this.closed) throw error;
       this.claudeFreshAt = 0;
       // A fresh process can pick up a sign-in renewed by another Claude process.
       // This is not a host-managed renewal, and must never replay completed work.
       if (error.noOutput !== true) throw new Error('Claude could not refresh its sign-in. Sign in again in AI connections, then continue this chat. The request was not restarted; completed work has been kept.', { cause: error });
-      const retry = { id: randomUUID(), started: false, cancelled: false };
-      const report = (phase, reason) => this.emit({ type: 'chat.retry', conversationId: options.conversationId, retryId: retry.id, phase, reason });
-      retry.report = report;
-      this.authRetries.set(options.conversationId, retry);
-      try {
-        await new Promise(resolve => {
-          const timer = setTimeout(resolve, 2000);
-          retry.stop = () => { retry.cancelled = true; clearTimeout(timer); resolve(); };
-          report('waiting', 'Claude could not refresh its sign-in. One retry is scheduled.');
-        });
-        if (retry.cancelled || this.closed) throw new Error('Stopped.');
-        const result = await this.runOnce({ ...options, authRetried: true, authRetryAttempt: retry });
-        if (retry.cancelled || this.closed) throw new Error('Stopped.');
-        report('succeeded', 'The Claude retry completed.');
-        return result;
-      } catch (retryError) {
-        if (retry.cancelled || this.closed) {
-          report('cancelled', 'The Claude retry was stopped.');
-          throw new Error('Stopped.');
-        }
-        if (CLAUDE_AUTH_EXPIRED.test(retryError.message)) retryError = new Error('Claude still could not refresh its sign-in after one retry. Sign in again in AI connections, then continue this chat.', { cause: retryError });
-        report('failed', (retry.started ? 'The Claude retry failed. ' : 'The Claude retry could not start. ') + safeError(retryError));
-        throw retryError;
-      } finally {
-        this.authRetries.delete(options.conversationId);
-      }
+      return await this.retryOnce(options, {
+        retryOptions: { authRetried: true },
+        waiting: 'Claude could not refresh its sign-in. One retry is scheduled.',
+        succeeded: 'The Claude retry completed.',
+        cancelled: 'The Claude retry was stopped.',
+        failed: (started, failure) => (started ? 'The Claude retry failed. ' : 'The Claude retry could not start. ') + safeError(failure),
+        rewrite: failure => CLAUDE_AUTH_EXPIRED.test(failure.message) ? new Error('Claude still could not refresh its sign-in after one retry. Sign in again in AI connections, then continue this chat.', { cause: failure }) : failure,
+      });
     }
     } finally { this.requests.delete(options.conversationId); }
+  }
+
+  /** One delayed retry of a request whose first attempt did nothing. The pending
+   * retry holds the conversation (cancel and close stop it; runtime changes wait
+   * for it), and its activity row follows it to the observed outcome. The runtime
+   * reports 'started' through options.retryAttempt once its new process is up. */
+  async retryOnce(options, { retryOptions, waiting, succeeded, cancelled, failed, rewrite }) {
+    const retry = { id: randomUUID(), started: false, cancelled: false };
+    const report = (phase, reason) => this.emit({ type: 'chat.retry', conversationId: options.conversationId, retryId: retry.id, phase, reason });
+    retry.report = report;
+    this.authRetries.set(options.conversationId, retry);
+    try {
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, 2000);
+        retry.stop = () => { retry.cancelled = true; clearTimeout(timer); resolve(); };
+        report('waiting', waiting);
+      });
+      if (retry.cancelled || this.closed) throw new Error('Stopped.');
+      const result = await this.runOnce({ ...options, ...retryOptions, retryAttempt: retry });
+      if (retry.cancelled || this.closed) throw new Error('Stopped.');
+      report('succeeded', succeeded);
+      return result;
+    } catch (retryError) {
+      if (retry.cancelled || this.closed) {
+        report('cancelled', cancelled);
+        throw new Error('Stopped.');
+      }
+      retryError = rewrite(retryError);
+      report('failed', failed(retry.started, retryError));
+      throw retryError;
+    } finally {
+      // Pending retries of either kind share this map (cancel, close and runtimeChangeBusy read it).
+      this.authRetries.delete(options.conversationId);
+    }
   }
 
   /** Claude Code renews its sign-in on first use after the access token expired,
@@ -822,7 +971,8 @@ export class ProviderManager {
     if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('Write a message first.');
     if (this.active.has(conversationId)) throw new Error('This conversation already has a running request.');
     await this.prepare();
-    if (this.requests.get(conversationId)?.cancelled || options.authRetryAttempt?.cancelled || this.closed) throw new Error('Stopped.');
+    if(options.workspaceBinding)await assertRunWorkspace(options.workspaceBinding);
+    if (this.requests.get(conversationId)?.cancelled || options.retryAttempt?.cancelled || this.closed) throw new Error('Stopped.');
     if (this.active.has(conversationId)) throw new Error('This conversation already has a running request.');
     let resolve, reject;
     const result = new Promise((res, rej) => { resolve = res; reject = rej; });
@@ -830,7 +980,7 @@ export class ProviderManager {
     result.catch(() => {});
     if (options.toolDefinitions !== undefined && !Array.isArray(options.toolDefinitions)) throw new Error('Invalid per-run tool definitions.');
     if (options.sessionId && options.toolDefinitions !== undefined) throw new Error('Per-run tool definitions require a new native conversation.');
-    const state = { provider, conversationId, workspace: options.workspace || this.workspace, ...(typeof options.messageId === 'string' && options.messageId.length <= 200 ? {messageId: options.messageId} : {}), text: '', messages: new Map(), items: new Map(), imageItems: new Set(), toolDefinitions: options.lean ? leanTools(options.toolDefinitions ?? this.toolDefinitions, options.allowEscalation) : [...(options.toolDefinitions ?? this.toolDefinitions)], noTools:!!options.noTools,resolve, reject, cancelled: false, sessionId: options.sessionId };
+    const state = { provider, conversationId, workspaceBinding: options.workspaceBinding, workspace: options.workspace || this.workspace, ...(typeof options.messageId === 'string' && options.messageId.length <= 200 ? {messageId: options.messageId} : {}), text: '', messages: new Map(), items: new Map(), imageItems: new Set(), toolDefinitions: options.lean ? leanTools(options.toolDefinitions ?? this.toolDefinitions, options.allowEscalation) : [...(options.toolDefinitions ?? this.toolDefinitions)], noTools:!!options.noTools,councilSeat:options.councilSeat===true,resolve, reject, cancelled: false, sessionId: options.sessionId };
     if (provider === 'codex') state.terminal = new Promise(resolve => { state.endWait = resolve; });
     this.active.set(conversationId, state);
     try {
@@ -851,6 +1001,7 @@ export class ProviderManager {
         } finally { clearTimeout(timer); }
         if (state.cancelled) throw new Error('Stopped.');
       }
+      state.failure ||= error;
       reject(error); throw error;
     }
     finally { state.toolGateway?.revoke?.(); this.retireCodexChildren(state); state.claudeInput?.close(); state.claudeHelpers?.close(); if(options.noPersistence&&provider==='codex'&&state.sessionId)await this.rpc?.request('thread/unsubscribe',{threadId:state.sessionId},5000).catch(()=>{}); this.active.delete(conversationId); if (state.configPath) await unlink(state.configPath).catch(() => {}); }
@@ -859,6 +1010,12 @@ export class ProviderManager {
   gatewayFor(state){
     if(state.noTools)return null;
     return state.toolGateway ||= this.gateway?.forConversation?this.gateway.forConversation(state.conversationId):this.gateway;
+  }
+
+  async checkWorkspace(state) {
+    const root=state.rootState||state;
+    if(root.workspaceBinding)await assertRunWorkspace(root.workspaceBinding);
+    if(state.cancelled||root.cancelled||this.closed)throw Error('Stopped.');
   }
 
   async startCodex(options, state) {
@@ -871,15 +1028,18 @@ export class ProviderManager {
     // The host only supplies its app-owned workspace or a folder explicitly
     // accepted in its Trust workspace dialog. This is a per-thread override.
     // The chat's permission level (its own, or the global default) selects the native sandbox and approval policy.
-    const policy = structuredClone(options.policy || codexPolicy(this.getPermissionMode(state.conversationId)));
+    const policy = state.councilSeat ? codexPolicy('read-only') : structuredClone(options.policy || codexPolicy(this.getPermissionMode(state.conversationId)));
     const requested = codexPermissions(cwd, policy);
-    const params = { cwd, approvalPolicy: policy.approvalPolicy, approvalsReviewer: 'user', sandbox: policy.sandbox, modelProvider: 'openai', developerInstructions: (options.developerInstructions ?? IMAGE_INSTRUCTIONS) + (options.noTools || options.lean || options.hostToolsOnly ? '' : '\n' + NATIVE_HELPER_TOOL_INSTRUCTIONS), config: { projects: { [cwd]: { trust_level: 'trusted' } }, sandbox_workspace_write: { network_access: requested.sandbox.networkAccess ?? false, writable_roots: policy.sandboxPolicy.writableRoots ?? [], exclude_tmpdir_env_var: requested.sandbox.excludeTmpdirEnvVar ?? false, exclude_slash_tmp: requested.sandbox.excludeSlashTmp ?? false }, ...(options.noTools||options.lean||options.hostToolsOnly?{features:{shell_tool:false,unified_exec:false,apply_patch_freeform:false,image_generation:false,multi_agent:false,apps:false,plugins:false,remote_plugin:false,computer_use:false,browser_use:false,code_mode_host:false,skill_search:false,view_image:false},web_search:'disabled'}:{}) }, ...(options.ephemeral ? { ephemeral: true } : {}) };
+    const verifiedHelperInheritance = this.codexRuntimeVersion === '0.160.1';
+    const helperInstructions = verifiedHelperInheritance ? NATIVE_HELPER_TOOL_INSTRUCTIONS
+      : 'For helpers that need Exomina host tools, use model_delegate when available. Native helpers on this runtime cannot use those tools. Keep these steps in the main chat if delegation is unavailable.';
+    const params = { cwd, approvalPolicy: policy.approvalPolicy, approvalsReviewer: 'user', sandbox: policy.sandbox, modelProvider: 'openai', developerInstructions: (options.developerInstructions ?? IMAGE_INSTRUCTIONS) + (options.noTools || options.lean || options.hostToolsOnly ? '' : '\n' + helperInstructions), config: { projects: { [cwd]: { trust_level: 'trusted' } }, sandbox_workspace_write: { network_access: requested.sandbox.networkAccess ?? false, writable_roots: policy.sandboxPolicy.writableRoots ?? [], exclude_tmpdir_env_var: requested.sandbox.excludeTmpdirEnvVar ?? false, exclude_slash_tmp: requested.sandbox.excludeSlashTmp ?? false }, ...(options.noTools||options.lean||options.hostToolsOnly?{features:{shell_tool:false,unified_exec:false,apply_patch_freeform:false,image_generation:false,multi_agent:false,apps:false,plugins:false,remote_plugin:false,computer_use:false,browser_use:false,code_mode_host:false,skill_search:false,view_image:false},web_search:'disabled'}:{}) }, ...(options.ephemeral ? { ephemeral: true } : {}) };
     if (requestedModel(options.model)) params.model = requestedModel(options.model);
     // Private chats: Codex keeps the thread in memory and writes no rollout file.
     if (options.noPersistence) { params.ephemeral = true; params.config.project_doc_max_bytes = 0; (params.config.features??={}).memories = false; }
     let session, prompt = options.prompt;
-    const start = () => rpc.request('thread/start', { ...params, dynamicTools: state.toolDefinitions.map(tool => ({ type: 'function', name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) });
-    if (options.sessionId) session = await rpc.request('thread/resume', { ...params, threadId: options.sessionId, excludeTurns: true });
+    const start = async () => { await this.checkWorkspace(state); return rpc.request('thread/start', { ...params, dynamicTools: state.toolDefinitions.map(tool => ({ type: 'function', name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) }); };
+    if (options.sessionId) { await this.checkWorkspace(state); session = await rpc.request('thread/resume', { ...params, threadId: options.sessionId, excludeTurns: true }); }
     else session = await start();
     if (permissionDifferences(session, requested).length) {
       if (!options.sessionId || state.turnId || session.thread?.status?.type === 'active') {
@@ -897,6 +1057,7 @@ export class ProviderManager {
         session = await start();
       } catch (error) {
         if (state.cancelled) throw Error('Stopped.');
+        if(error.code==='runWorkspaceChanged')throw error;
         throw permissionMismatch(requested, resumed, { cause: safeError(error) });
       }
       if (session.thread?.id === options.sessionId || permissionDifferences(session, requested).length) throw permissionMismatch(requested, resumed, { fresh: session });
@@ -911,9 +1072,10 @@ export class ProviderManager {
     // Child policy inheritance has been audited against this exact bundled
     // runtime. An opt-in replacement version must be checked before receiving
     // host authority merely from ancestry.
-    state.nativeChildInheritanceVerified = this.codexRuntimeVersion === '0.160.1';
+    state.nativeChildInheritanceVerified = verifiedHelperInheritance;
     if (state.cancelled) throw new Error('Stopped.');
     const input = [{ type: 'text', text: prompt }, ...(options.images || []).map(image => ({ type: 'image', url: `data:${image.mimeType};base64,${image.dataBase64}` }))];
+    await this.checkWorkspace(state);
     const turn = await rpc.request('turn/start', { threadId: state.sessionId, cwd, input, approvalPolicy: policy.approvalPolicy, sandboxPolicy: policy.sandboxPolicy, approvalsReviewer: 'user', ...(effort ? { effort } : {}), ...(speed ? { serviceTierForTurn: speed === 'standard' ? 'default' : speed } : {}) });
     state.turnId = turn.turn?.id;
     this.emit({ type: 'chat.timing', conversationId: state.conversationId, phase: 'runtime' });
@@ -924,6 +1086,13 @@ export class ProviderManager {
     const state = this.active.get(conversationId);
     if (!state || state.cancelled || state.turnEnded) return false;
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 200000) throw Error('Provide a valid follow-up.');
+    const expectedStateTurn=state.turnId;
+    if((state.rootState||state).workspaceBinding){
+      try{await this.checkWorkspace(state);}
+      catch(error){if(state.failure)throw state.failure;if(state.cancelled)return false;throw error;}
+    }
+    if(state.failure)throw state.failure;
+    if(this.active.get(conversationId)!==state||state.turnEnded||state.turnId!==expectedStateTurn)return false;
     if (state.provider === 'codex' && state.sessionId && state.turnId && this.rpc && !this.rpc.closed) {
       const expectedTurnId = state.turnId;
       const result = await this.rpc.request('turn/steer', { threadId: state.sessionId, expectedTurnId,
@@ -969,10 +1138,13 @@ export class ProviderManager {
     }
     this.emit({ type: 'chat.delta', conversationId: state.conversationId, text, ...(block ? { block: String(block) } : {}) });
   }
-  /** Reasoning shown in the timeline. `start` opens a block before any text arrives, so its duration counts. */
-  thinking(state, id, text, done = false, start = false) {
+  /** Reasoning shown in the timeline. `start` opens a block before any text arrives, so its duration counts.
+   * `late` is thinking reported after its step's text: {before?: step id it precedes, seconds?}. */
+  thinking(state, id, text, done = false, start = false, late = null) {
     if (state.cancelled || (!text && !done && !start)) return;
-    this.emit({ type: 'chat.thinking', conversationId: state.conversationId, id: state.rootState ? `helper:${state.sessionId}:${id || 'thinking'}` : String(id || 'thinking'), text: text || '', done, ...(start ? { start: true } : {}) });
+    const scoped = value => state.rootState ? `helper:${state.sessionId}:${value}` : String(value);
+    const placed = late ? { late: { ...(late.before ? { before: scoped(late.before) } : {}), ...(late.seconds > 0 ? { seconds: late.seconds } : {}) } } : {};
+    this.emit({ type: 'chat.thinking', conversationId: state.conversationId, id: scoped(id || 'thinking'), text: text || '', done, ...(start ? { start: true } : {}), ...placed });
   }
   toolStep(state, step) { if (!state.cancelled) this.emit({ type: 'chat.tool', conversationId: state.conversationId, executionContext: {provider: state.provider, threadId: state.sessionId || '', workspace: state.workspace || this.workspace}, ...step,
     ...(state.rootState ? {id: `helper:${state.sessionId}:${step.id || step.name}`, name: `${state.nativeLabel}: ${step.name}`, nativeThreadId: state.sessionId} : {}) }); }
@@ -1184,6 +1356,7 @@ export class ProviderManager {
     const state = this.stateFor(params);
     if (!state || state.cancelled) throw new Error('No active conversation; request denied.');
     if (!state.codexPermissionsVerified) throw new Error('Native permissions have not been verified; request denied.');
+    if (state.councilSeat && method !== 'item/tool/call') throw Error('Council seats may use only their read and research tools.');
     const conversationId = state.conversationId;
     if (state.rootState && (!state.turnId || (method !== 'mcpServer/elicitation/request' || params.turnId != null) && (typeof params.turnId !== 'string' || params.turnId !== state.turnId))) throw Error('This helper tool request does not belong to its active native turn.');
     if (method === 'mcpServer/elicitation/request') {
@@ -1254,7 +1427,8 @@ export class ProviderManager {
         return { decision: 'decline' };
       }
       const allowSession = !Array.isArray(params.availableDecisions) || params.availableDecisions.includes('acceptForSession');
-      const result = await this.approveDetailed({ title: network ? 'Allow this network connection?' : params.kind === 'writeStdin' ? 'Allow input to this terminal?' : method.includes('commandExecution') ? 'Allow this command?' : 'Allow these file changes?', detail: detail || 'The runtime did not provide a preview. Deny if you cannot verify this action.', conversationId, action, reason: params.reason, requireConfirmation: true, allowSession });
+      const codexInput = { ...(params.command || item?.command ? { command: params.command || item?.command } : {}), ...(params.cwd ? { cwd: params.cwd } : {}), ...(params.grantRoot ? { grantRoot: params.grantRoot } : {}), ...(item?.changes ? { changes: item.changes } : {}) };
+      const result = await this.approveDetailed({ title: network ? 'Allow this network connection?' : params.kind === 'writeStdin' ? 'Allow input to this terminal?' : method.includes('commandExecution') ? 'Allow this command?' : 'Allow these file changes?', detail: detail || 'The runtime did not provide a preview. Deny if you cannot verify this action.', conversationId, action, input: codexInput, reason: params.reason, requireConfirmation: true, allowSession, confirmationSource: 'codex' });
       if (!result.approved || !this.nativeStateActive(state, approvalTurnId)) return { decision: 'decline' };
       if (result.scope !== 'once' && !(result.scope === 'chat' && allowSession)) return { decision: 'decline' };
       // Session approval uses Codex's cache, without saving a host prefix rule.
@@ -1265,7 +1439,7 @@ export class ProviderManager {
       if (state.turnEnded) throw Error('This native turn has ended; approval denied.');
       if (state.turnId && params.turnId && state.turnId !== params.turnId) throw Error('This approval belongs to a previous native turn.');
       const approvalTurnId = params.turnId || state.turnId;
-      const result = await this.approveDetailed({ title: 'Grant additional access?', detail: [params.reason, JSON.stringify(params.permissions, null, 2)].filter(Boolean).join('\n'), conversationId, action: { kind: 'elevate', tool: 'codex.permissions', target: '' }, reason: params.reason, requireConfirmation: true });
+      const result = await this.approveDetailed({ title: 'Grant additional access?', detail: [params.reason, JSON.stringify(params.permissions, null, 2)].filter(Boolean).join('\n'), conversationId, action: { kind: 'elevate', tool: 'codex.permissions', target: '' }, reason: params.reason, requireConfirmation: true, confirmationSource: 'codex' });
       const accepted = result.approved && result.scope === 'once' && this.nativeStateActive(state, approvalTurnId);
       return { permissions: accepted ? params.permissions : {}, scope: 'turn' };
     }
@@ -1311,13 +1485,15 @@ export class ProviderManager {
     let child;
     try {
       const executable = await this.executable('claude');
-      if (state.cancelled || this.closed || options.authRetryAttempt?.cancelled) throw new Error('Stopped.');
+      if (state.cancelled || this.closed || options.retryAttempt?.cancelled) throw new Error('Stopped.');
+      await this.checkWorkspace(state);
+      if(options.retryAttempt?.cancelled)throw Error('Stopped.');
       child = this.spawn(executable, args, 'claude', path.resolve(options.workspace || this.workspace), runEnv);
     } catch (error) { authTurn(false); throw error; }
-    if (options.authRetryAttempt) child.once('spawn', () => {
-      if (state.cancelled || this.closed || options.authRetryAttempt.cancelled) return;
-      options.authRetryAttempt.started = true;
-      options.authRetryAttempt.report('started', 'Retrying the Claude request once.');
+    if (options.retryAttempt) child.once('spawn', () => {
+      if (state.cancelled || this.closed || options.retryAttempt.cancelled) return;
+      options.retryAttempt.started = true;
+      options.retryAttempt.report('started', 'Retrying the Claude request once.');
     });
     child.once('close', () => authTurn(false));
     state.child = child;
@@ -1332,7 +1508,7 @@ export class ProviderManager {
     const current = () => !failed && !state.cancelled && !state.turnEnded && this.active.get(state.conversationId) === state;
     const fail = error => {
       if (!current()) return;
-      failed = true; state.claudeInput?.close(error); state.claudeHelpers?.close('failed'); state.reject(error); stopProcess(child);
+      failed = true; state.failure = error; state.claudeInput?.close(error); state.claudeHelpers?.close('failed'); state.reject(error); this.stopClaude(child);
     };
     state.claudeInput = new ClaudeStreamInput({ stream: child.stdin, isActive: current, sessionId: () => state.sessionId, onError: fail });
     const usageActivity = new ClaudeUsageActivity({ turnId: state.claudeActivityTurnId ||= randomUUID(), sessionId: () => state.sessionId });
@@ -1452,7 +1628,7 @@ export class ProviderManager {
         state.resolve({ sessionId: state.sessionId, text, ...(state.selection?{selection:state.selection}:{}) });
       }
     });
-    try { state.claudeInput.send({ prompt: options.prompt, images: options.images || [], initial: true }); }
+    try { state.claudeInput.send({ prompt: options.prompt, images: options.images || [], initial: true, blocks: options.promptBlocks }); }
     catch (error) { fail(error); }
   }
 
@@ -1469,8 +1645,8 @@ export class ProviderManager {
     let timer;
     try {
       const models = await this.modelsFor('codex').catch(() => []);
-      const model = models.find(item => /mini|nano/i.test(item.id)) || models.find(item => item.isDefault) || models[0];
-      const effort = model?.efforts?.find(option => ['minimal', 'low'].includes(option.id))?.id;
+      const model = models.find(item => modelTier(item) === 'light') || models.find(item => item.isDefault) || models[0];
+      const effort = backgroundEffort(model?.efforts) || undefined;
       const run = this.run({ provider: 'codex', conversationId: id, prompt, model: model?.id, effort, toolDefinitions: [], ephemeral: true,
         workspace: path.join(this.dataDir, 'runtime-tmp'), developerInstructions: 'Reply with only the requested text.', policy: codexPolicy('read-only') });
       const expired = new Promise((_, reject) => { timer = setTimeout(() => { this.cancel(id); reject(new Error('Quick request timed out.')); }, timeout); });
@@ -1483,24 +1659,47 @@ export class ProviderManager {
     const executable = await this.executable('claude');
     if (!executable) throw new Error('Install the official Claude Code runtime.');
     const turn = await this.claudeAuthTurn();
-    const child = this.spawn(executable, ['-p', '--output-format', 'json', '--model', 'haiku', '--tools', '', '--permission-mode', 'plan',
-      '--setting-sources', 'user', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--no-session-persistence'], 'claude', path.join(this.dataDir, 'runtime-tmp'));
+    let child;
+    try {
+      // Shutdown may have completed while executable/auth acquisition awaited.
+      if (this.closed) throw new Error('Provider manager is closed.');
+      child = this.spawn(executable, ['-p', '--output-format', 'json', '--model', 'haiku', '--tools', '', '--permission-mode', 'plan',
+        '--setting-sources', 'user', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--no-session-persistence'], 'claude', path.join(this.dataDir, 'runtime-tmp'));
+    } catch (error) { turn(false); throw error; }
     this.metadataProcesses.add(child);
     return new Promise((resolve, reject) => {
-      let stdout = '', settled = false;
-      const finish = (error, value) => { if (settled) return; settled = true; clearTimeout(timer); this.metadataProcesses.delete(child); stopProcess(child); turn(!error); if (error) reject(error); else resolve(value); };
-      const timer = setTimeout(() => finish(new Error('Quick request timed out.')), timeout);
-      child.stdout.setEncoding('utf8'); child.stdout.on('data', chunk => { stdout = (stdout + chunk).slice(-65536); });
-      child.stderr.resume(); child.stdin.on('error', () => {});
-      child.on('error', error => finish(new Error(safeError(error))));
-      child.on('close', code => {
-        let result;
-        try { result = JSON.parse(stdout.trim().split('\n').pop()); } catch { finish(new Error(`Claude quick request failed (${code}).`)); return; }
-        if (result.is_error || typeof result.result !== 'string') finish(new Error('Claude quick request failed.'));
-        else finish(null, result.result);
-      });
-      child.stdin.end(prompt);
+      let stdout = '', settled = false, timer;
+      const finish = (error, value) => {
+        if (settled) return;
+        settled = true; clearTimeout(timer); this.quickRequests.delete(cancel); turn(!error);
+        // Observe cleanup failures too; a rejected finally-promise must not
+        // escape a request that has already been rejected or resolved.
+        Promise.resolve().then(() => this.stopClaude(child, 3000)).catch(() => {}).finally(() => this.metadataProcesses.delete(child));
+        if (error) reject(error); else resolve(value);
+      };
+      const cancel = () => finish(new Error('Provider manager is closed.'));
+      this.quickRequests.add(cancel);
+      timer = setTimeout(() => finish(new Error('Quick request timed out.')), timeout);
+      try {
+        child.stdout.setEncoding('utf8'); child.stdout.on('data', chunk => { if (!settled) stdout = (stdout + chunk).slice(-65536); });
+        child.stderr.resume(); child.stdin.on('error', () => {});
+        child.on('error', error => finish(new Error(safeError(error))));
+        child.on('close', (code, signal) => {
+          if (settled) return;
+          let value;
+          try { value = claudeQuickResult(stdout, {code, signal}); }
+          catch (error) { finish(error); return; }
+          finish(null, value);
+        });
+        child.stdin.end(prompt);
+      } catch (error) { finish(new Error(safeError(error))); }
     });
+  }
+
+  async flushGeneratedMedia(conversationId, options) {
+    const state = this.active.get(conversationId);
+    if (!state || state.cancelled || typeof state.flushGeneratedMedia !== 'function') return;
+    await state.flushGeneratedMedia(options);
   }
 
   cancel(conversationId, reason = 'Stopped.') {
@@ -1515,13 +1714,15 @@ export class ProviderManager {
     state.claudeHelpers?.close();
     state.endWait?.();
     state.adapterCancel?.();
-    if (state.child) stopProcess(state.child);
+    if (state.child) { if (state.provider === 'claude') this.stopClaude(state.child); else stopProcess(state.child); }
     if (state.provider === 'codex' && state.sessionId && state.turnId && this.rpc && !this.rpc.closed) this.rpc.request('turn/interrupt', { threadId: state.sessionId, turnId: state.turnId }, 5000).catch(() => {});
     state.reject(new Error(reason));
   }
 
   close() {
     this.closed = true;
+    for (const cancel of this.quickRequests) cancel();
+    this.quickRequests.clear();
     for (const request of this.requests.values()) request.cancelled = true;
     for (const retry of this.authRetries.values()) retry.stop?.();
     for (const adapter of this.adapters.values()) adapter.close();

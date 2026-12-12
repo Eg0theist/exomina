@@ -21,7 +21,9 @@ export class RelayClient {
     const sig = await signRequest(this.signPrivateKey, { method, path, body, accountId: this.accountId, deviceId: this.deviceId, ts, nonce });
     const headers = { 'x-device': this.deviceId, 'x-ts': ts, 'x-nonce': nonce, 'x-sig': sig };
     if (body) headers['content-type'] = 'application/json';
-    return reply(await this.fetch(this.base + path, { method, headers, body: body || undefined, signal }));
+    // The fixed request path lets a failure name its operation; it holds no secrets.
+    try { return await reply(await this.fetch(this.base + path, { method, headers, body: body || undefined, signal })); }
+    catch (error) { if (error && typeof error === 'object' && !error.path) try { error.path = path.split('?')[0]; } catch {} throw error; }
   }
   redeemInvite(code) { return this.plain('/v1/signin/invite', { code }); }
   async register(session, { name, signKey, boxKey }) {

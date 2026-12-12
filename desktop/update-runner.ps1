@@ -1,7 +1,8 @@
 <#
   Started by Exomina (without elevation) just before it quits to install an update.
   Waits for Exomina to close, runs the installer shipped in the installed App folder
-  through Windows' UAC consent, records the outcome and reopens Exomina unelevated.
+  under the owner's account for current-user installs (or through Windows' UAC
+  for protected installs), records the outcome and reopens Exomina unelevated.
 #>
 param(
   [Parameter(Mandatory)][string]$Installer,
@@ -15,7 +16,10 @@ param(
   [int]$BootstrapPid = 0,
   [Parameter(Mandatory)][int]$AppPid,
   [string]$ExpectedManifest = '',
-  [string]$ExpectedManifestHash = ''
+  [string]$ExpectedManifestHash = '',
+  [switch]$CurrentUser,
+  [string]$ProfileHome = '',
+  [string]$PreviousApp = ''
 )
 $ErrorActionPreference = 'Stop'
 $result = [ordered]@{ buildId = $BuildId; attemptId = $AttemptId; status = 'failed'; message = ''; finishedAt = $null }
@@ -41,8 +45,11 @@ function Watch-Installer($installerProcess) {
 }
 
 try {
-  Set-Location -LiteralPath $InstallHome
-  [Environment]::CurrentDirectory = $InstallHome
+  # The first current-user update has not created its program folder yet.
+  # Keep the watcher in its existing state folder; installer validation owns
+  # creation of the exact target after the application has stopped.
+  Set-Location -LiteralPath $State
+  [Environment]::CurrentDirectory = $State
   # The app remains open until it receives this acknowledgement. If PowerShell
   # cannot start, the app keeps its window and records a recoverable failure.
   $readyPid = if ($BootstrapPid -gt 0) { $BootstrapPid } else { $LauncherPid }
@@ -63,8 +70,11 @@ try {
   $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   $arguments = '-NoProfile -File {0} -InstallHome {1} -Build {2} -Owner {3} -Report {4} -UpdateLauncherPid {5} -BuildId {6} -AttemptId {7}' -f (Quote $Installer), (Quote $InstallHome), (Quote $Build), $owner, (Quote $report), $LauncherPid, (Quote $BuildId), (Quote $AttemptId)
   if ($ExpectedManifest) { $arguments += ' -ExpectedManifest {0} -ExpectedManifestHash {1}' -f (Quote $ExpectedManifest), (Quote $ExpectedManifestHash) }
+  if ($CurrentUser) { $arguments += ' -CurrentUser -ProfileHome {0} -PreviousApp {1}' -f (Quote $ProfileHome), (Quote $PreviousApp) }
   try {
-    $process = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments -WorkingDirectory $InstallHome -Verb RunAs -WindowStyle Hidden -PassThru
+    $start = @{FilePath=(Join-Path $PSHOME 'powershell.exe');ArgumentList=$arguments;WorkingDirectory=$State;WindowStyle='Hidden';PassThru=$true}
+    if (-not $CurrentUser) { $start.Verb = 'RunAs' }
+    $process = Start-Process @start
   } catch {
     $exception = $_.Exception
     while ($exception.InnerException) { $exception = $exception.InnerException }

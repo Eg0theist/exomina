@@ -1,5 +1,5 @@
 import { parseBlocks } from './markdown-blocks.mjs';
-import { INLINE } from './markdown-inline.mjs';
+import { createInlinePattern } from './markdown-inline-scan.mjs';
 
 export const REPLY_EXPORT_LIMITS = Object.freeze({ maxCharacters: 1_000_000, maxCells: 100_000, maxTables: 64, maxColumns: 256, maxPackageBytes: 32 * 1024 * 1024 });
 const encoder = new TextEncoder();
@@ -24,7 +24,7 @@ export function replyExportInfo(text) {
 /** Formatting is data: no HTML, link target, formula or script is evaluated. */
 function segments(source, style = {}, depth = 0) {
   if (depth > 6) return [{ text: source, ...style }];
-  const pattern = new RegExp(INLINE.source, INLINE.flags);
+  const pattern = createInlinePattern();
   const literal = text => text.replace(/\\([\\`*_{}\[\]()#+.!|>~-])/g, '$1');
   const result = []; let cursor = 0, match;
   while ((match = pattern.exec(source))) {
@@ -143,6 +143,14 @@ function excelCell(value, r, c, strings) {
   strings.count++;
   return `<c r="${ref}" t="s"${style}><v>${strings.index.get(value)}</v></c>`;
 }
+// SpreadsheetML shared strings use ST_Xstring escapes for XML-invalid text.
+// Protect every original escape start (including overlapping ones) before adding
+// escapes, so a consumer decodes once without changing literal _xHHHH_ text.
+function spreadsheetText(value) {
+  const escaped = value.replace(/_(?=x[0-9a-fA-F]{4}_)/g, '_x005F_')
+    .replace(/[\u0000-\u0008\u000b-\u001f\uFFFE\uFFFF]/g, character => '_x' + character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0') + '_');
+  return xml(escaped);
+}
 function excelDocument(blocks) {
   const tables = []; let heading = '', cells = 0;
   for (const block of blocks) {
@@ -166,7 +174,7 @@ function excelDocument(blocks) {
     ['xl/workbook.xml', declaration + `<workbook xmlns="${sheetNS}" xmlns:r="${officeRel.slice(0, -1)}"><sheets>${sheets.map(sheet => `<sheet name="${xml(sheet.name)}" sheetId="${sheet.id}" r:id="rId${sheet.id}"/>`).join('')}</sheets></workbook>`],
     ['xl/_rels/workbook.xml.rels', relationships([...sheets.map(sheet => [`rId${sheet.id}`,'worksheet',`worksheets/sheet${sheet.id}.xml`]),[`rId${sheets.length + 1}`,'styles','styles.xml'],[`rId${sheets.length + 2}`,'sharedStrings','sharedStrings.xml']])],
     ['xl/styles.xml', styles],
-    ['xl/sharedStrings.xml', declaration + `<sst xmlns="${sheetNS}" count="${strings.count}" uniqueCount="${strings.values.length}">${strings.values.map(value => `<si><t xml:space="preserve">${xml(value.replace(/_x[0-9a-fA-F]{4}_/g, match => '_x005F_' + match.slice(1)))}</t></si>`).join('')}</sst>`],
+    ['xl/sharedStrings.xml', declaration + `<sst xmlns="${sheetNS}" count="${strings.count}" uniqueCount="${strings.values.length}">${strings.values.map(value => `<si><t xml:space="preserve">${spreadsheetText(value)}</t></si>`).join('')}</sst>`],
     ...worksheets,
   ]);
 }

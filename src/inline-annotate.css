@@ -1,0 +1,169 @@
+.inline-annotate-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--t-accent, var(--accent));
+  border-radius: 9px;
+  background: var(--surface, var(--panel));
+  display: grid;
+  gap: 8px;
+}
+
+.inline-annotate-quote {
+  margin: 0;
+  padding: 6px 9px;
+  border-left: 2px solid var(--t-accent, var(--accent));
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--text-2, var(--muted));
+  overflow-wrap: anywhere;
+}
+
+.inline-annotate-box textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--line, var(--border));
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+
+.inline-annotate-input {
+  width: 100%;
+  border: 1px solid var(--line, var(--border));
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+
+.inline-annotate-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.inline-annotation-tray {
+  border: 1px solid var(--t-accent, var(--accent));
+  border-radius: 10px;
+  background: var(--surface, var(--panel));
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  display: grid;
+  gap: 8px;
+}
+
+.inline-annotation-tray-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.inline-annotation-tray-head strong {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.inline-annotation-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.inline-annotation-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 12px;
+}
+
+.inline-annotation-item-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.inline-annotation-item-body small {
+  color: var(--text-2, var(--muted));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inline-compare-panel {
+  margin-top: 10px;
+  border: 1px solid var(--line, var(--border));
+  border-radius: 9px;
+  background: var(--bg);
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+}
+
+.inline-compare-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2, var(--muted));
+}
+
+.inline-compare-body {
+  margin: 0;
+  max-height: 300px;
+  overflow: auto;
+  font-family: Consolas, 'Cascadia Code', monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.inline-compare-line {
+  display: block;
+  padding: 0 4px;
+}
+
+.inline-compare-line.added {
+  background: color-mix(in oklab, var(--t-leaf, var(--accent)) 16%, transparent);
+  color: var(--text);
+}
+
+.inline-compare-line.removed {
+  background: color-mix(in oklab, var(--danger) 16%, transparent);
+  color: var(--text-2, var(--muted));
+  text-decoration: line-through;
+}
+
+.inline-compare-line.unchanged {
+  color: var(--text-2, var(--muted));
+}
+
+.image-annotate-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.image-annotate-rect {
+  position: absolute;
+  border: 2px solid var(--t-accent, var(--accent));
+  background: color-mix(in oklab, var(--t-accent, var(--accent)) 18%, transparent);
+  pointer-events: none;
+  box-sizing: border-box;
+}

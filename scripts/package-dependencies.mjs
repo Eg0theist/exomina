@@ -57,11 +57,23 @@ export async function runtimeDependencies(root,{exclude=[],platform=process.plat
 }
 
 export async function verifyPackageDependencies(root,archive,options={}){
+ root = await realpath(root);
  const packages=await runtimeDependencies(root,options);
  const target={platform:options.platform||process.platform,arch:options.arch||process.arch};
  uncache(archive);
  const entries=new Set(listPackage(archive).map(name=>name.replaceAll('\\','/').replace(/^\//,'')));
- const locations=new Map([[await realpath(root),'']]);
+ const dependencies = new Map();
+ for (const entry of packages) {
+  for (const {from, name} of entry.requests) {
+   if (!dependencies.has(from)) {
+    dependencies.set(from, []);
+   }
+   dependencies.get(from).push({name, entry});
+  }
+ }
+ if (packages.length && !dependencies.has(root)) {
+  throw Error('The production dependency root changed during package verification.');
+ }
  function resolvePacked(name,from){
   for(let directory=from;;directory=path.posix.dirname(directory)){
    if(path.posix.basename(directory)!=='node_modules'){
@@ -84,12 +96,12 @@ export async function verifyPackageDependencies(root,archive,options={}){
   let actual;try{actual=extractFile(archive,packed.split('/').join(path.sep));}catch{throw Error('Packaged production dependency bytes are missing: '+packed);}
   if(!source.equals(actual))throw Error('Packaged production dependency bytes differ: '+packed);
  }
- const verified=new Set();
  async function verifyEntry(entry,location){
-  const key=entry.directory+'\0'+location;if(verified.has(key))return;verified.add(key);
   const manifest=location+'/package.json';required(manifest);
   const actual=parse(extractFile(archive,manifest.split('/').join(path.sep)));
-  if(actual.name!==entry.metadata.name||actual.version!==entry.metadata.version)throw Error('Packaged production dependency version differs: '+entry.relative);
+  if (actual.name !== entry.metadata.name || actual.version !== entry.metadata.version) {
+   throw Error('Packaged production dependency version differs: ' + location);
+  }
   const starts=new Set([...(entry.metadata.main?[entry.metadata.main]:[]),...Object.values(typeof entry.metadata.bin==='string'?{bin:entry.metadata.bin}:entry.metadata.bin||{})]);
   function exports(value){
    if(typeof value==='string'){if(value.startsWith('./')&&!value.includes('*')&&!/\.d\.[cm]?ts$/.test(value))starts.add(value);}
@@ -135,16 +147,22 @@ export async function verifyPackageDependencies(root,archive,options={}){
   }
   await binaries(entry.directory);
  }
- for(const entry of packages){
-  const request=entry.requests[0],location=resolvePacked(request.name,locations.get(request.from));
-  locations.set(entry.directory,location);await verifyEntry(entry,location);
+ const verified = new Set();
+ // Each packaged copy resolves its own children. Hoisted copies and cycles can
+ // reach the same source and archive locations again.
+ async function verifyDependencies(from, location) {
+  for (const {name, entry} of dependencies.get(from) ?? []) {
+   const packed = resolvePacked(name, location);
+   const key = entry.directory + '\0' + packed;
+   if (verified.has(key)) {
+    continue;
+   }
+   verified.add(key);
+   await verifyEntry(entry, packed);
+   await verifyDependencies(entry.directory, packed);
+  }
  }
- // Check every requesting parent too, including shared/cyclic dependencies.
- // Builder can hoist nested packages, so use the output's Node resolution rules.
- for(const entry of packages)for(const request of entry.requests){
-  const location=resolvePacked(request.name,locations.get(request.from));
-  await verifyEntry(entry,location);
- }
+ await verifyDependencies(root, '');
  return {passed:true,packages:packages.length,entrypoints,nativeFiles};
 }
 

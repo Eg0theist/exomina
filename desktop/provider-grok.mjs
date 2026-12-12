@@ -73,10 +73,18 @@ export class GrokProvider extends AcpProvider {
     if (!executable) throw new Error('The bundled Grok Build runtime is missing. Reinstall Exomina.');
     const env = this.manager.environment('grok');
     const nativeArgs = args || ['--disable-web-search', '--no-subagents', ...BUILTINS.flatMap(tool => ['--deny', tool]), 'agent', '--no-leader', 'stdio'];
+    if (this.manager.closed) {
+      throw new Error('Provider manager is closed.');
+    }
     const child = this.manager.spawnImpl(executable, ['--no-auto-update', ...nativeArgs], {
       cwd: this.runtimeCwd, env, windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'pipe'],
     });
-    this.processes.add(child); child.once('exit', () => this.processes.delete(child));
+    this.processes.add(child);
+    child.once('exit', () => {
+      this.processes.delete(child);
+      // Buffered output may outlive the runtime. Its tool lease ends here.
+      state?.toolGateway?.revoke?.();
+    });
     if (state) state.child = child;
     return child;
   }
@@ -243,6 +251,7 @@ export class GrokProvider extends AcpProvider {
         _meta: { yoloMode: false, autoMode: false, rules,
           agentProfile: { name: 'exomina-host-tools', description: 'Use the Exomina host tools and native Imagine media tools.', tools: options.noTools ? [] : ['search_tool', 'use_tool',...GROK_MEDIA_TOOLS] } },
       };
+      await this.manager.checkWorkspace?.(state);
       const response = await rpc.request(options.sessionId ? 'session/load' : 'session/new', { ...params, ...(options.sessionId ? { sessionId: options.sessionId } : {}) });
       state.sessionId = options.sessionId || response.sessionId;
       if (!state.sessionId) throw new Error('Grok did not return a session ID.');
@@ -251,6 +260,7 @@ export class GrokProvider extends AcpProvider {
       this.manager.modelCache.set(this.id, { time: Date.now(), models: this.models });
       if (state.cancelled) throw new Error('Stopped.');
       state.loading = false;
+      await this.manager.checkWorkspace?.(state);
       const result = await rpc.request('session/prompt', { sessionId: state.sessionId, prompt: [{ type: 'text', text: options.prompt },...(inlineImages?options.images||[]:[]).map(image=>({type:'image',mimeType:image.mimeType,data:image.dataBase64}))] }, 0);
       if (result.stopReason === 'cancelled') throw new Error('Stopped.');
       if (!['end_turn', 'max_tokens', 'max_turn_requests', 'refusal'].includes(result.stopReason)) throw new Error('Grok did not report a completed turn.');

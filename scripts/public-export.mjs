@@ -1,13 +1,14 @@
 // Shared public-export policy and explicit three-way reconciliation.
-import {cp,mkdir,readdir,readFile,writeFile,lstat,unlink,mkdtemp,rm} from 'node:fs/promises';
+import {isUtf8} from 'node:buffer';
+import {cp,copyFile,mkdir,readdir,readFile,writeFile,lstat,unlink,mkdtemp,rm} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify,isDeepStrictEqual} from 'node:util';
 import path from 'node:path';
 import os from 'node:os';
 
 const run=promisify(execFile);
-const publicRoots=new Set(['desktop','src','test','cloud','public','scripts','build','docs','.github']);
-const rootDocuments=new Set(['.gitignore','index.html','remote.html','vite.config.mjs','package.json','package-lock.json','LICENSE','NOTICE','README.md','BETA.md','BUILDING.md','BUILD-WINDOWS.md','CHAT-MEMORY.md','FEEDBACK.md','START-HERE.txt','SUPPORT.md','PROVIDER-TOOLS.md','PUBLIC-UPDATES.md','TERMINAL.md','THIRD-PARTY-NOTICES.txt','SECURITY-AUDIT.txt','VALIDATION.txt']);
+const publicRoots=new Set(['desktop','src','test','cloud','public','scripts','build','docs','.github','examples','preview']);
+const rootDocuments=new Set(['.gitignore','.gitattributes','index.html','remote.html','preview.html','vite.config.mjs','package.json','package-lock.json','LICENSE','NOTICE','README.md','BETA.md','BUILDING.md','BUILD-WINDOWS.md','CHAT-MEMORY.md','FEEDBACK.md','START-HERE.txt','SUPPORT.md','PROVIDER-TOOLS.md','PUBLIC-UPDATES.md','TERMINAL.md','WORKFLOWS.txt','THIRD-PARTY-NOTICES.txt','SECURITY-AUDIT.txt','VALIDATION.txt']);
 const generated=new Set(['desktop/distribution.mjs','desktop/theme-catalog.mjs','src/voice-preview-clips.js','scripts/prepare-beta-release.mjs','scripts/public-export.mjs']);
 
 export function privatePublicPath(relative){
@@ -19,22 +20,107 @@ export function privatePublicPath(relative){
   (/^(?:\.env(?:\..*)?|.+\.env(?:\..*)?)$/.test(name)&&!name.endsWith('.example'));
 }
 
-export async function inspectPublicTree(root){
- let files=0;
- async function walk(relative=''){
-  for(const entry of await readdir(path.join(root,relative),{withFileTypes:true})){
-   const name=relative?relative+'/'+entry.name:entry.name;
-   if(privatePublicPath(name)||entry.isSymbolicLink())throw Error('Private or linked file in public export: '+name);
-   if(entry.isDirectory())await walk(name);else if(entry.isFile())files++;else throw Error('Special file in public export: '+name);
+// Copies root/relative to output/relative. Every path passes the private-path
+// check and the link refusal before anything is copied; a missing source keeps
+// its ENOENT. File copies run in parallel because serial fs.cp took ~30 ms per
+// file on encrypted (EFS) folders and pushed re-exports past test limits.
+export async function copyAllowlisted(root,output,relative,{concurrency=16,excluded=privatePublicPath}={}){
+ const directories=[],files=[];
+ async function visit(source){
+  const from=path.relative(root,source);
+  if(excluded(from.replaceAll(path.sep,'/')))return;
+  const stats=await lstat(source);
+  if(stats.isSymbolicLink())throw Error('Public source links are not allowed: '+from);
+  if(stats.isDirectory()){directories.push(from);for(const name of await readdir(source))await visit(path.join(source,name));}
+  else files.push(from);
+ }
+ await visit(path.join(root,relative));
+ for(const directory of new Set([...directories,...files.map(path.dirname)]))await mkdir(path.join(output,directory),{recursive:true});
+ let next = 0, firstError;
+ const workers = Math.min(concurrency, files.length);
+ // Drain active copies before the caller can act on the failure.
+ await Promise.all(Array.from({length: workers}, async () => {
+  while (!firstError && next < files.length) {
+   const file = files[next++];
+   try {
+    await copyFile(path.join(root, file), path.join(output, file));
+   } catch (error) {
+    firstError ??= error;
+   }
+  }
+ }));
+ if (firstError) {
+  throw firstError;
+ }
+}
+
+export function exportVendorInputs(withLocalRuntimeAssets) {
+ const licenses = {path: 'vendor/licenses', directory: true};
+ if (withLocalRuntimeAssets) {
+  return [
+   {path: 'vendor/python', directory: true},
+   {path: 'vendor/cua-driver', directory: true},
+   licenses,
+   {path: 'vendor/grok', directory: true},
+  ];
+ }
+ return [
+  {path: 'vendor/cua-driver/skills', directory: true},
+  {path: 'vendor/cua-driver/LICENSE.md', directory: false},
+  {path: 'vendor/cua-driver/provenance.json', directory: false},
+  licenses,
+ ];
+}
+
+function publicSourcePath(relative) {
+ return publicRoots.has(relative.split('/', 1)[0]) || rootDocuments.has(relative);
+}
+
+export async function inspectPublicTree(
+ root, {privateBeta = false, withLocalRuntimeAssets = false} = {},
+) {
+ const vendor = exportVendorInputs(withLocalRuntimeAssets);
+ let files = 0;
+ async function walk(relative = '') {
+  for (const entry of await readdir(path.join(root, relative), {withFileTypes: true})) {
+   const name = relative ? relative + '/' + entry.name : entry.name;
+   if (privatePublicPath(name) || entry.isSymbolicLink()) {
+    throw Error('Private or linked file in public export: ' + name);
+   }
+   const directory = entry.isDirectory();
+   if (!directory && !entry.isFile()) {
+    throw Error('Special file in public export: ' + name);
+   }
+   const source = relative
+    ? publicSourcePath(name)
+    : (directory ? publicRoots : rootDocuments).has(name);
+   const betaDocument = privateBeta && !directory && name === 'PRIVATE-BETA.md';
+   const allowed = source || betaDocument || vendor.some(({path: input, directory: subtree}) => {
+    if (name === input) {
+     return directory === subtree;
+    }
+    return (directory && input.startsWith(name + '/')) || (subtree && name.startsWith(input + '/'));
+   });
+   if (!allowed || entry.name.includes('\\')) {
+    throw Error('Unlisted path in public export: ' + name);
+   }
+   if (directory) {
+    await walk(name);
+   } else {
+    files++;
+   }
   }
  }
- await walk();return {files,excludedPrivatePaths:true,contentScanRequired:true};
+ await walk();
+ return {files, excludedPrivatePaths: true, contentScanRequired: true};
 }
 
 export function publicPathAllowed(relative){
  const normalized=relative.replaceAll('\\','/');
  if(!normalized||normalized.startsWith('/')||normalized.split('/').some(part=>part==='..'))return false;
- if(!publicRoots.has(normalized.split('/')[0])&&!rootDocuments.has(normalized))return false;
+ if (!publicSourcePath(normalized)) {
+  return false;
+ }
  return !privatePublicPath(normalized);
 }
 
@@ -48,6 +134,50 @@ export async function applyPublicTemplate(sourceRoot,output){
  return JSON.parse(text.replace(/^\uFEFF/,''));
 }
 
+// Preserve spelling and token counts in exported fixture and evaluator text.
+export async function applyPublicFixtureReplacements(output, replacements) {
+ const companions = [
+  'scripts/evaluate-dictation.mjs',
+  'scripts/evaluate-dictation-local.mjs',
+  'src/theme-materials.css',
+ ];
+ if (!replacements.length) {
+  for (const relative of companions) {
+   if (!(await lstat(path.join(output, relative))).isFile()) {
+    throw Error(`Public fixture input must be a regular file: ${relative}`);
+   }
+  }
+  return;
+ }
+
+ async function fixtureTexts(relative) {
+  const files = [];
+  for (const entry of await readdir(path.join(output, relative), {withFileTypes: true})) {
+   const file = `${relative}/${entry.name}`;
+   if (entry.isDirectory()) {
+    files.push(...await fixtureTexts(file));
+   } else if (/\.(?:[mc]?js|json|txt|md|html|ps1|tla|cfg)$/i.test(file)) {
+    files.push(file);
+   }
+  }
+  return files;
+ }
+
+ for (const relative of [...await fixtureTexts('test'), ...companions]) {
+  const target = path.join(output, relative);
+  const bytes = await readFile(target);
+  const before = bytes.toString('utf8');
+  let text = before;
+  for (const [original, replacement] of replacements) {
+   text = text.replaceAll(original, replacement);
+  }
+  // Keep the previous UTF-8 normalization when redacting exported text.
+  if (text !== before || !isUtf8(bytes)) {
+   await writeFile(target, text, 'utf8');
+  }
+ }
+}
+
 // Keep runtime registration consistent with the qualified public beta surface.
 export async function applyPublicRuntimeScope(output){
  const rules={
@@ -57,7 +187,7 @@ export async function applyPublicRuntimeScope(output){
  };
  for(const [relative,remove]of Object.entries(rules)){
   const file=path.join(output,relative),before=await readFile(file,'utf8');
-  const after=before.split(/\r?\n/).filter(line=>!remove(line)).join(before.includes('\r\n')?'\r\n':'\n').replaceAll('...SPENDING_TOOLS,','');
+  const after=before.split(/\r?\n/).filter(line=>!remove(line)).join(before.includes('\r\n')?'\r\n':'\n').replaceAll('...(store?.state?.agentSpending?.policy?.enabled?SPENDING_TOOLS:[]),','').replaceAll('...SPENDING_TOOLS,','');
   if(/AgentSpending|SPENDING_TOOLS|spending_preview|spendingService|\bspending\s*[(.]|case 'spending\./.test(after))throw Error('Public runtime registration needs review: '+relative);
   if(after!==before)await writeFile(file,after,'utf8');
  }
@@ -70,6 +200,7 @@ export async function applyPublicRuntimeScope(output){
 // Preserve unrelated changes in the public branch and local release. Conflicts
 // stay explicit; neither branch silently wins when both changed the same value.
 const absent=Symbol('absent');
+const orderedFilePatterns=/^package(?:\.json)?\.build(?:\.(?:win|mac|linux|mas|masDev))?\.files$/;
 export function mergePublicJson(ancestor,ours,theirs,location='package'){
  if(isDeepStrictEqual(ours,theirs)||isDeepStrictEqual(theirs,ancestor))return ours;
  if(isDeepStrictEqual(ours,ancestor))return theirs;
@@ -82,9 +213,12 @@ export function mergePublicJson(ancestor,ours,theirs,location='package'){
   }
   return result;
  }
- if([ancestor,ours,theirs].every(value=>Array.isArray(value)&&value.every(item=>typeof item==='string'))){
-  const removed=new Set(ancestor.filter(item=>!ours.includes(item)||!theirs.includes(item)));
-  return [...new Set([...ours,...theirs])].filter(item=>!removed.has(item));
+ // A later build glob can reverse an earlier inclusion or exclusion.
+ if (!orderedFilePatterns.test(location) && [ancestor, ours, theirs].every(
+  value => Array.isArray(value) && value.every(item => typeof item === 'string'),
+ )) {
+  const removed = new Set(ancestor.filter(item => !ours.includes(item) || !theirs.includes(item)));
+  return [...new Set([...ours, ...theirs])].filter(item => !removed.has(item));
  }
  throw Error(`Public reconciliation conflict: ${location}`);
 }

@@ -14,15 +14,46 @@ export function runtimeTarget(id,platform=process.platform,arch=process.arch){
   if(!['codex','claude'].includes(id)||!['win32','darwin','linux'].includes(platform)||!['x64','arm64'].includes(arch))throw Error('This connection update is not available for this platform.');
   return {id,platform,arch,package:id==='codex'?'@openai/codex':`@anthropic-ai/claude-code-${platform}-${arch}`};
 }
-export async function registryFetch(url,{fetcher=fetch,binary=false,limit=binary?400*1024*1024:2*1024*1024}={}){
-  const parsed=new URL(url);
-  if(parsed.origin!=='https://registry.npmjs.org'||parsed.username||parsed.password||parsed.hash||parsed.search)throw Error('Untrusted connection update address.');
-  const response=await fetcher(parsed.href,{redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',headers:{Accept:binary?'application/octet-stream':'application/json','User-Agent':'Exomina-connection-updates'},signal:AbortSignal.timeout(binary?180000:20000)});
-  if(!response.ok)throw Error(`The official package registry returned ${response.status}. The current connection was kept.`);
-  if(Number(response.headers.get('content-length'))>limit){await response.body?.cancel();throw Error('Connection update download is too large.');}
-  let size=0;const chunks=[];
-  for await(const chunk of response.body){size+=chunk.length;if(size>limit)throw Error('Connection update download is too large.');chunks.push(chunk);}
-  const bytes=Buffer.concat(chunks);return binary?bytes:JSON.parse(bytes.toString('utf8'));
+export async function registryFetch(url, {
+  fetcher = fetch, binary = false, limit = binary ? 400 * 1024 * 1024 : 2 * 1024 * 1024,
+  signal: parentSignal,
+} = {}) {
+  const parsed = new URL(url);
+  if (parsed.origin !== 'https://registry.npmjs.org' || parsed.username || parsed.password
+      || parsed.hash || parsed.search) {
+    throw Error('Untrusted connection update address.');
+  }
+  const deadline = AbortSignal.timeout(binary ? 180000 : 20000);
+  const signal = parentSignal ? AbortSignal.any([parentSignal, deadline]) : deadline;
+  signal.throwIfAborted();
+  const response = await fetcher(parsed.href, {
+    redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal,
+    headers: {
+      Accept: binary ? 'application/octet-stream' : 'application/json',
+      'User-Agent': 'Exomina-connection-updates',
+    },
+  });
+  signal.throwIfAborted();
+  if (!response.ok) {
+    const message = `The official package registry returned ${response.status}.`;
+    throw Error(message + ' The current connection was kept.');
+  }
+  if (Number(response.headers.get('content-length')) > limit) {
+    await response.body?.cancel();
+    throw Error('Connection update download is too large.');
+  }
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > limit) {
+      throw Error('Connection update download is too large.');
+    }
+    chunks.push(chunk);
+  }
+  signal.throwIfAborted();
+  const bytes = Buffer.concat(chunks);
+  return binary ? bytes : JSON.parse(bytes.toString('utf8'));
 }
 export function verifiedManifest(value,name,version,{platform,arch,key=NPM_RUNTIME_KEY}={}){
   if(!value||value.name!==name||value.version!==version||typeof version!=='string'||!/^[0-9]+\.[0-9]+\.[0-9]+(?:-(?:win32|darwin|linux)-(?:x64|arm64))?$/.test(version))throw Error('The registry returned a different connection package or version.');

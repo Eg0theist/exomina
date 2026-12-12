@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {reflectSoul,changeSoulFromSettings,assertStatedQuote} from '../desktop/soul-service.mjs';
+import {statedSources as statedSourcesForTest,assertStatedQuote as assertStatedQuoteForTest} from '../desktop/soul-service.mjs';
 import {normalizePersonalization,applySoul} from '../desktop/personalization.mjs';
 
 function fixture(initial={}){
@@ -58,4 +59,20 @@ test('stated evidence is checked against actual user text and Settings edits use
 test('inspection reads evidence without creating a save or change event',async()=>{
  const f=fixture();const result=await reflectSoul({action:'inspect'},f.ctx);
  assert.ok(result.content[0].text.includes('history'));assert.deepEqual(f.counts,{approvals:0,saves:0,events:0});
+});
+
+test('a follow-up typed during a reply counts as the user\'s words; question-card answers do not', () => {
+  const messages = [
+    { role: 'user', content: 'Please keep reports short and plain.' },
+    { role: 'assistant', content: 'The assistant said figure out your own soul once.', followups: [
+      { id: 'a', question: 'I want you to figure out your own soul, not adapt to guesses.' },
+      { id: 'b', question: 'Your answers to:\nWhich colour should the assistant always prefer?\nUser answer: Blue' },
+      { id: 'c' }, null] },
+  ];
+  const sources = statedSourcesForTest(messages);
+  assert.equal(sources.length, 2);
+  assertStatedQuoteForTest({ source: 'stated', quote: 'figure out your own soul, not adapt' }, sources);
+  assert.throws(() => assertStatedQuoteForTest({ source: 'stated', quote: 'should the assistant always prefer' }, sources), /matching an actual user message/);
+  assert.throws(() => assertStatedQuoteForTest({ source: 'stated', quote: 'The assistant said figure out' }, sources), /matching an actual user message/);
+  assert.deepEqual(statedSourcesForTest(undefined), []);
 });

@@ -1,0 +1,134 @@
+/* One layout for every scene theme: the drawing fills the window, the words keep
+   their own dark column. Colours come only from the theme's anchors. */
+[data-effect="scene"] .main-shell{isolation:isolate;background:var(--t-ground)}
+.scene-theme{display:contents;pointer-events:none}
+.scene-holder{position:absolute;inset:0;z-index:0;opacity:.5;pointer-events:none}
+.scene-field{display:block;width:100%;height:100%}
+.scene-signature,.scene-readout{z-index:2}
+[data-effect="scene"] .main-shell>.chat-page,[data-effect="scene"] .main-shell>.topbar,[data-effect="scene"] .main-shell>.content-page{position:relative;z-index:1}
+[data-effect="scene"] .sidebar{background:color-mix(in oklab,var(--t-ground) 96%,var(--t-accent));border-right-color:color-mix(in oklab,var(--t-accent) 14%,transparent)}
+[data-effect="scene"] .topbar{background:color-mix(in oklab,var(--t-ground) 84%,transparent);border-bottom-color:color-mix(in oklab,var(--t-accent) 12%,transparent)}
+[data-effect="scene"] .composer{background:color-mix(in oklab,var(--t-ground) 92%,transparent);border-color:color-mix(in oklab,var(--t-accent) 22%,transparent)}
+[data-effect="scene"] .message.assistant{background:color-mix(in oklab,var(--t-ground) 94%,transparent)}
+[data-effect="scene"] [data-hud="hidden"] .scene-holder{opacity:1}
+[data-effect="scene"] [data-hud="hidden"] .feature-loop-toggle{display:none}
+[data-effect="scene"] [data-hud="hidden"] .chat-page{background:transparent;padding-top:13vh;box-sizing:border-box}
+.scene-signature{position:absolute;top:5.5vh;left:5vw;display:grid;gap:11px;font-family:var(--mono,monospace);font-size:9px;letter-spacing:.22em;color:var(--n-55)}
+.scene-signature>span:first-child{color:var(--t-ink);font-size:14px;letter-spacing:.34em}
+[data-scene-feed="left"] .scene-signature{left:auto;right:5vw;text-align:right}
+.scene-view-switch{position:absolute;z-index:3;right:5vw;top:5.5vh;display:flex;align-items:center;gap:6px;pointer-events:auto;font:10px var(--mono,monospace)}
+[data-scene-feed="left"] .scene-view-switch{right:auto;left:5vw}
+.scene-view-switch button{font:inherit;letter-spacing:.06em;padding:7px 12px;background:color-mix(in oklab,var(--t-ground) 88%,transparent);border:1px solid transparent;border-radius:3px;color:var(--text-3)}
+.scene-view-switch button[aria-pressed="true"]{color:var(--t-accent);border-color:color-mix(in oklab,var(--t-accent) 30%,transparent)}
+.scene-view-switch button:hover{color:var(--t-ink)}
+.scene-view-switch>span{color:var(--t-warn)}
+.scene-view-switch button:focus-visible,.scene-feed button:focus-visible,.scene-feed-scroll:focus-visible,.scene-readout button:focus-visible{outline:2px solid var(--t-accent);outline-offset:3px}
+.scene-readout{position:absolute;left:5vw;bottom:6.5%;width:clamp(230px,21vw,330px);pointer-events:auto;color:var(--text-2);font-family:var(--mono,monospace);font-size:10px;line-height:1.7}
+[data-scene-feed="left"] .scene-readout{left:auto;right:5vw}
+.scene-state{display:flex;align-items:center;gap:10px;color:var(--t-accent);letter-spacing:.08em;text-transform:uppercase}
+.scene-state>i{width:5px;height:5px;flex-shrink:0;border:1px solid var(--n-65);border-radius:50%}
+.scene-state>i[data-mode="working"]{background:var(--t-accent);border-color:var(--t-accent);box-shadow:0 0 12px color-mix(in oklab,var(--t-accent) 65%,transparent)}
+.scene-state>i[data-mode="waiting"]{background:var(--t-warn);border-color:var(--t-warn)}
+.scene-theme[data-signal="waiting"] .scene-state{color:var(--t-warn)}
+.scene-problem{color:var(--t-warn);margin:10px 0 0}
+.scene-readout section{margin-top:16px;padding-top:14px;border-top:1px solid color-mix(in oklab,var(--t-accent) 18%,transparent)}
+.scene-label{display:block;color:var(--text-3);font-size:8px;letter-spacing:.16em;text-transform:uppercase}
+.scene-readout h2{font:400 17px/1.45 var(--reading-font);letter-spacing:-.015em;color:var(--t-ink);margin:8px 0;text-wrap:balance}
+.scene-readout section>p{color:var(--text-3);max-height:5.1em;overflow:auto;margin:0 0 10px}
+.scene-metrics{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--text-3);font-size:9px;margin:0 0 8px}
+.scene-metrics b{font-weight:400;color:var(--t-ink);font-size:13px;margin-right:4px}
+.scene-allowance{display:flex;justify-content:space-between;gap:12px;font-size:9px;color:var(--text-3)}
+.scene-readout button{margin-top:12px;font:inherit;font-size:9px;letter-spacing:.08em;color:var(--t-accent);border:1px solid color-mix(in oklab,var(--t-accent) 22%,transparent);padding:6px 10px;border-radius:2px;background:color-mix(in oklab,var(--t-ground) 88%,transparent)}
+.scene-readout button:hover{border-color:var(--t-accent)}
+[data-effect="scene"] [data-hud="hidden"] .main-shell:has(.scene-theme[data-view="stream"]) .chat-scroll{overflow:hidden;display:flex;flex-direction:column;min-height:0}
+[data-effect="scene"] [data-hud="hidden"] .main-shell:has(.scene-theme[data-view="stream"]) .chat-scroll>.messages{display:none}
+.scene-feed{position:relative;z-index:1;display:flex;flex-direction:column;min-height:0;flex:1;width:min(600px,38%);margin:0 5vw 0 auto;box-sizing:border-box;color:var(--t-ink);pointer-events:auto}
+[data-scene-feed="left"] .scene-feed{margin:0 auto 0 5vw}
+.scene-feed>header{display:grid;gap:12px;padding:0 0 14px;border-bottom:1px solid color-mix(in oklab,var(--t-accent) 18%,transparent)}
+.scene-feed-title{display:flex;align-items:baseline;justify-content:space-between;gap:18px;font:9px var(--mono,monospace);letter-spacing:.2em;text-transform:uppercase;color:var(--text-2)}
+.scene-feed-title>span:last-child{display:inline-flex;align-items:center;gap:8px;color:var(--text-3);white-space:nowrap}
+.scene-feed-title>span[data-live="true"]{color:var(--t-accent)}
+.scene-feed-title>span>i{width:5px;height:5px;border-radius:50%;background:var(--t-accent);box-shadow:0 0 10px var(--t-accent);animation:scene-breathe 2.4s ease-in-out infinite}
+/* One chip per task: running ones breathe, finished ones hold a check for a few minutes. */
+.scene-tasks{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.scene-task{position:relative;display:inline-flex;align-items:center;gap:8px;max-width:270px;padding:6px 11px 6px 9px;overflow:hidden;font:10px/1.4 var(--mono,monospace);color:var(--t-ink);background:color-mix(in oklab,var(--t-ground) 84%,var(--lane) 8%);border:1px solid color-mix(in oklab,var(--lane) 30%,transparent);border-radius:2px;box-shadow:inset 2px 0 0 var(--lane);cursor:pointer;transition:border-color .3s,background .3s}
+.scene-task:hover{border-color:var(--lane);background:color-mix(in oklab,var(--t-ground) 76%,var(--lane) 16%)}
+.scene-task[data-current]{border-color:color-mix(in oklab,var(--lane) 60%,transparent)}
+.scene-task>i{flex-shrink:0;display:grid;place-items:center;width:7px;height:7px;border-radius:50%;background:var(--lane);box-shadow:0 0 10px var(--lane);font:700 8px/1 var(--mono,monospace);font-style:normal;color:var(--t-ground)}
+.scene-task[data-state="running"]>i{animation:scene-breathe 2.4s ease-in-out infinite}
+.scene-task[data-state="running"]::after{content:"";position:absolute;left:0;bottom:0;width:45%;height:1px;background:linear-gradient(90deg,transparent,var(--lane),transparent);animation:scene-scan 2.2s linear infinite}
+.scene-task>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scene-task>small{flex-shrink:0;font-size:9px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.scene-task[data-state="done"],.scene-task[data-state="failed"]{box-shadow:inset 2px 0 0 var(--lane),0 0 18px color-mix(in oklab,var(--lane) 22%,transparent);border-color:color-mix(in oklab,var(--lane) 55%,transparent)}
+.scene-task[data-state="done"]>i,.scene-task[data-state="failed"]>i{width:13px;height:13px}
+.scene-task[data-state="done"]>small{color:var(--lane)}
+li:has(>.scene-task[data-state="failed"]){--lane:var(--t-danger)!important}
+/* The moment a task finishes, announced at the top of the stream. */
+.scene-feed-flash{position:relative;overflow:hidden;display:flex;align-items:baseline;gap:12px;margin:0;padding:10px 13px;border:1px solid var(--lane);border-radius:2px;background:linear-gradient(100deg,color-mix(in oklab,var(--lane) 26%,transparent),color-mix(in oklab,var(--t-ground) 70%,transparent) 75%);box-shadow:0 0 28px color-mix(in oklab,var(--lane) 28%,transparent);font:10px/1.5 var(--mono,monospace);color:var(--t-ink);animation:scene-flash 9s ease forwards}
+.scene-feed-flash[data-status="error"]{--lane:var(--t-danger)!important}
+.scene-feed-flash>b{font-weight:400;letter-spacing:.22em;text-transform:uppercase;color:var(--lane);white-space:nowrap}
+.scene-feed-flash>b::before{content:"\2713\00a0\00a0"}
+.scene-feed-flash[data-status="error"]>b::before{content:"!\00a0\00a0"}
+.scene-feed-flash>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:14px/1.4 var(--reading-font)}
+.scene-feed-flash>small{color:var(--text-3);font-variant-numeric:tabular-nums}
+.scene-feed-flash::after,.kind-done[data-fresh] .scene-done::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,color-mix(in oklab,var(--t-ink) 30%,transparent) 50%,transparent 70%);transform:translateX(-110%);animation:scene-sweep 1.5s .15s cubic-bezier(.3,.6,.2,1) forwards;pointer-events:none}
+.scene-feed-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 12px 0 0;-webkit-mask-image:linear-gradient(to bottom,transparent,black 9%);mask-image:linear-gradient(to bottom,transparent,black 9%)}
+.scene-feed-scroll ol{list-style:none;margin:0;padding:22px 0 8px;border-left:1px solid color-mix(in oklab,var(--t-accent) 12%,transparent);margin-left:52px}
+/* Each row tints the spine with its task's colour, so parallel work reads as braided lanes. */
+.scene-row,.scene-lane-mark{--lane:var(--t-accent)}
+.scene-row{position:relative;padding:0 0 20px 22px;overflow-wrap:anywhere}
+.scene-row::after{content:"";position:absolute;left:-1px;top:0;bottom:0;width:1px;background:color-mix(in oklab,var(--lane) 42%,transparent)}
+.scene-row::before{content:"";position:absolute;z-index:1;left:-3px;top:8px;width:5px;height:5px;border-radius:50%;background:var(--t-ground);border:1px solid color-mix(in oklab,var(--lane) 70%,transparent);box-sizing:border-box}
+.scene-row[data-live="true"]::before{background:var(--lane);border-color:var(--lane);box-shadow:0 0 12px var(--lane);animation:scene-breathe 2.4s ease-in-out infinite}
+.scene-row[data-live="true"]>div::after{content:"";display:block;width:40%;height:1px;margin-top:9px;background:linear-gradient(90deg,transparent,var(--lane),transparent);animation:scene-scan-row 1.9s linear infinite}
+.scene-row[data-fresh]{animation:scene-in .7s cubic-bezier(.2,.8,.2,1) both}
+.scene-row[data-fresh]::before{animation:scene-ping 1.3s ease-out 1}
+.scene-row[data-fresh][data-live="true"]::before{animation:scene-ping 1.3s ease-out 1,scene-breathe 2.4s 1.3s ease-in-out infinite}
+.scene-row>time{position:absolute;left:-52px;top:3px;width:40px;text-align:right;font:9px/1.5 var(--mono,monospace);color:var(--text-3);font-variant-numeric:tabular-nums}
+.scene-row p{margin:0;font:400 12px/1.65 var(--mono,monospace);color:var(--text-2);white-space:pre-wrap}
+.scene-row p>code{display:block;font:inherit;font-size:11px;color:color-mix(in oklab,var(--lane) 85%,var(--t-ink))}
+.scene-row.kind-note p{font:400 16px/1.65 var(--reading-font);color:var(--t-ink)}
+.scene-row small{display:block;margin-top:4px;font:8px/1.5 var(--mono,monospace);letter-spacing:.12em;text-transform:uppercase;color:var(--text-3)}
+.scene-row[data-status="error"] p,.scene-row[data-status="denied"] p{color:var(--t-danger)}
+.scene-row[data-status="error"]::before,.scene-row[data-status="denied"]::before{border-color:var(--t-danger)}
+.scene-lane-mark{position:relative;padding:6px 0 12px 22px;font:8.5px/1.4 var(--mono,monospace);letter-spacing:.2em;text-transform:uppercase;color:var(--lane)}
+.scene-lane-mark>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scene-lane-mark::before{content:"";position:absolute;z-index:1;left:-4px;top:9px;width:7px;height:7px;transform:rotate(45deg);background:var(--lane);box-shadow:0 0 10px color-mix(in oklab,var(--lane) 60%,transparent)}
+.scene-lane-mark::after{content:"";position:absolute;left:-1px;top:16px;bottom:0;width:1px;background:color-mix(in oklab,var(--lane) 42%,transparent)}
+/* A finished task closes its lane with a card that can't be missed. */
+.scene-row.kind-done{padding:4px 0 24px 22px}
+.scene-row.kind-done>time{top:20px;width:34px}
+.scene-row.kind-done[data-status="error"]{--lane:var(--t-danger)!important}
+.scene-row.kind-done::before{content:"\2713";display:grid;place-items:center;left:-8px;top:19px;width:15px;height:15px;background:var(--lane);border:0;color:var(--t-ground);font:700 9px/1 var(--mono,monospace);box-shadow:0 0 0 4px var(--t-ground),0 0 18px var(--lane)}
+.scene-row.kind-done[data-status="error"]::before{content:"!"}
+.scene-row.kind-done[data-fresh]::before{animation:scene-ring 1.8s ease-out 1}
+.scene-done{position:relative;overflow:hidden;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:baseline;gap:4px 14px;padding:12px 14px;border:1px solid color-mix(in oklab,var(--lane) 55%,transparent);border-radius:2px;background:linear-gradient(100deg,color-mix(in oklab,var(--lane) 20%,transparent),color-mix(in oklab,var(--t-ground) 60%,transparent) 72%)}
+.scene-done>b{font:400 10px/1.5 var(--mono,monospace);letter-spacing:.22em;text-transform:uppercase;color:var(--lane);white-space:nowrap}
+.scene-done>span{font:15px/1.4 var(--reading-font);color:var(--t-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scene-done>small{margin:0;font:9px/1.5 var(--mono,monospace);letter-spacing:.06em;text-transform:none;color:var(--text-3);font-variant-numeric:tabular-nums}
+.scene-feed-empty{font:16px/1.8 var(--reading-font);color:var(--text-3);max-width:420px;margin:30px 0 0 52px}
+.scene-feed>footer{display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:1px solid color-mix(in oklab,var(--t-accent) 18%,transparent);padding:11px 0 8px;font:9px/1.6 var(--mono,monospace);color:var(--text-3)}
+.scene-feed>footer em{font-style:normal;color:var(--t-accent)}
+.scene-feed button:not(.scene-task){font:inherit;background:none;border:0;color:var(--t-accent);padding:3px 0;white-space:nowrap}
+.scene-task:focus-visible{outline:2px solid var(--lane);outline-offset:2px}
+@keyframes scene-in{from{opacity:0;transform:translateX(14px);filter:blur(4px)}to{opacity:1;transform:none;filter:none}}
+@keyframes scene-breathe{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.8)}}
+/* Scan lines and arrival marks animate transform and opacity only, so the compositor runs them without repainting the feed. */
+@keyframes scene-scan{0%{transform:translateX(0);opacity:0}12%,88%{opacity:1}100%{transform:translateX(122.2%);opacity:0}}
+@keyframes scene-scan-row{0%{transform:translateX(0);opacity:0}12%,88%{opacity:1}100%{transform:translateX(150%);opacity:0}}
+@keyframes scene-ping{0%{transform:scale(2.2);opacity:.35}100%{transform:scale(1);opacity:1}}
+@keyframes scene-ring{0%{transform:scale(1.9);opacity:.4}100%{transform:scale(1);opacity:1}}
+@keyframes scene-sweep{to{transform:translateX(110%)}}
+@keyframes scene-flash{0%{opacity:0;transform:translateY(-6px)}5%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0}}
+[data-motion="reduced"] .scene-feed *,[data-motion="reduced"] .scene-feed *::before,[data-motion="reduced"] .scene-feed *::after{animation:none!important}
+@media(prefers-reduced-motion:reduce){.scene-feed *,.scene-feed *::before,.scene-feed *::after{animation:none!important}}
+@media(min-width:1100px){
+  [data-effect="scene"] [data-hud="hidden"] .messages{max-width:min(600px,38%);margin-left:auto;margin-right:5vw;padding:24px 0 32px}
+  [data-effect="scene"] [data-hud="hidden"].app-frame .composer-region{max-width:min(600px,38%);margin-left:auto;margin-right:5vw;padding:8px 0 5vh}
+  [data-effect="scene"][data-scene-feed="left"] [data-hud="hidden"] .messages,[data-effect="scene"][data-scene-feed="left"] [data-hud="hidden"].app-frame .composer-region{margin-left:5vw;margin-right:auto}
+  [data-effect="scene"] [data-hud="hidden"] .scene-readout{max-height:40vh;overflow:auto;scrollbar-width:thin}
+}
+@media(max-width:1099px){.scene-readout section{display:none}.scene-readout{left:5vw;right:auto;bottom:auto;top:11vh;width:auto}.scene-signature>span:last-child{display:none}[data-effect="scene"] [data-hud="hidden"] .chat-page{padding-top:19vh}.scene-feed{width:90%;max-width:640px;margin:0 auto;padding:0 12px;background:color-mix(in oklab,var(--t-ground) 82%,transparent)}}
+@media(max-width:520px){.scene-readout{display:none}.scene-row.kind-note p{font-size:14px}.scene-feed-scroll ol{margin-left:40px}.scene-row>time{left:-42px;width:32px}}
+.tp-scene{position:relative;background:radial-gradient(circle at 32% 46%,color-mix(in oklab,var(--a) 22%,transparent),transparent 42%),var(--g)}
+.tp-scene::after{content:"";position:absolute;left:14%;top:22%;width:34px;height:34px;border-radius:50%;background:repeating-linear-gradient(to bottom,color-mix(in oklab,var(--a) 70%,transparent) 0 1px,transparent 1px 4px);box-shadow:0 0 14px color-mix(in oklab,var(--a) 30%,transparent)}

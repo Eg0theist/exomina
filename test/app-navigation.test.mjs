@@ -32,3 +32,19 @@ test('only a valid pending acknowledgment updates the observed location before r
   broker.acknowledge({requestId:events[0].requestId,conversationId:'chat',confirmed:true,page:'settings',settingsSection:'appearance'});
   await result;assert.equal(ui.page,'settings');assert.equal(ui.settingsSection,'appearance');assert.equal(observed.length,1);
 });
+
+test('library tabs, hyphenated settings sections and composer controls require matching acknowledgments',async()=>{
+  const f=fixture();
+  const lib=f.broker.request({destination:'workbench:projects',expected:{...f.ui}},'chat');
+  f.broker.acknowledge({requestId:f.events[0].requestId,conversationId:'chat',confirmed:true,page:'workbench',settingsSection:'general',tab:'tasks'});
+  await assert.rejects(lib,/not confirmed/);
+  const libOk=f.broker.request({destination:'workbench:projects',expected:{...f.ui}},'chat');
+  f.broker.acknowledge({requestId:f.events[1].requestId,conversationId:'chat',confirmed:true,page:'workbench',settingsSection:'general',tab:'projects'});
+  assert.deepEqual(await libOk,{confirmed:true,destination:'workbench:projects'});
+  const ctrl=f.broker.request({destination:'composer:council',expected:{...f.ui}},'chat');
+  f.broker.acknowledge({requestId:f.events[2].requestId,conversationId:'chat',confirmed:true,page:'chat',settingsSection:'general',control:'council'});
+  assert.deepEqual(await ctrl,{confirmed:true,destination:'composer:council'});
+  const sec=f.broker.request({destination:'settings:local-ai',expected:{...f.ui}},'chat');
+  f.broker.acknowledge({requestId:f.events[3].requestId,conversationId:'chat',confirmed:true,page:'settings',settingsSection:'local-ai'});
+  assert.deepEqual(await sec,{confirmed:true,destination:'settings:local-ai'});
+});

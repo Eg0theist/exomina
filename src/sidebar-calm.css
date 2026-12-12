@@ -1,0 +1,107 @@
+/* A calm sidebar: at rest it shows names and nothing else. Boxes, dividers,
+   shortcut hints and row tools appear when the pointer or keyboard reaches
+   them. Colours come from theme tokens only. */
+
+/* New chat: tinted, not a filled slab. */
+.app-frame .sidebar .new-chat-button{background:color-mix(in oklab,var(--accent) 11%,transparent);color:var(--text);font-weight:500;box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--accent) 20%,transparent);transition:background .15s ease}
+.app-frame .sidebar .new-chat-button:hover{background:color-mix(in oklab,var(--accent) 19%,transparent)}
+.app-frame .sidebar .new-chat-button>svg{color:var(--accent)}
+.app-frame .sidebar .new-chat-button kbd{color:var(--text-3);border-color:transparent;opacity:0;transition:opacity .15s ease}
+.app-frame .sidebar .new-chat-button:hover kbd,.app-frame .sidebar .new-chat-button:focus-visible kbd{opacity:.75}
+.app-frame .sidebar .temporary-chat-start{border-color:transparent;background:transparent;color:var(--text-3)}
+.app-frame .sidebar .temporary-chat-start:hover,.app-frame .sidebar .temporary-chat-start[aria-pressed="true"]{background:var(--surface-2);color:var(--text)}
+
+/* Pages: no rule under them, quieter icons, a soft fill for the current page. */
+.app-frame .sidebar .sidebar-navigation{border-bottom:0;padding-bottom:4px;gap:1px}
+.app-frame .sidebar-navigation .nav-item{min-height:33px}
+.app-frame .sidebar-navigation .nav-item>svg,.app-frame .sidebar-bottom>.nav-item>svg{color:var(--text-3);transition:color .15s ease}
+.app-frame .sidebar-navigation .nav-item:hover>svg,.app-frame .sidebar-navigation .nav-item.active>svg,.app-frame .sidebar-bottom>.nav-item:hover>svg,.app-frame .sidebar-bottom>.nav-item.active>svg{color:var(--text)}
+.app-frame .sidebar-navigation .nav-item.active{box-shadow:none}
+.app-frame .sidebar .nav-features-sub{border-left-color:transparent}
+
+/* Search: a quiet well. The shortcut and the archive switch wait for the pointer. */
+.app-frame .sidebar .chat-sidebar{margin-top:6px}
+.app-frame .sidebar .chat-search-row{margin-bottom:6px;gap:2px}
+.app-frame .sidebar .chat-search-field{background:color-mix(in oklab,var(--text) 4%,transparent);border-color:transparent;border-radius:8px;color:var(--text-3)}
+.app-frame .sidebar .chat-search-field:hover{background:color-mix(in oklab,var(--text) 7%,transparent)}
+.app-frame .sidebar .chat-search-hint{border-color:transparent;opacity:0;transition:opacity .15s ease}
+.app-frame .sidebar .chat-search-row:hover .chat-search-hint{opacity:.6}
+.app-frame .sidebar .chat-archive-toggle{border-color:transparent;flex-basis:28px;opacity:0;transition:opacity .15s ease}
+.app-frame .sidebar .chat-sidebar:hover .chat-archive-toggle,.app-frame .sidebar .chat-archive-toggle:focus-visible,.app-frame .sidebar .chat-archive-toggle[aria-pressed="true"]{opacity:1}
+.app-frame .sidebar .chat-archive-toggle:hover{background:var(--surface-2)}
+
+/* Chats: one left edge for every title. The state dot and the pinned grip
+   share the gutter, so nothing pushes a title sideways. */
+.app-frame .sidebar .chat-list-entry{border-radius:7px}
+.app-frame .sidebar .chat-list-entry.selected{background:var(--accent-soft)}
+.app-frame .sidebar .chat-list-entry:not(.selected):hover{background:color-mix(in oklab,var(--text) 5%,transparent)}
+.app-frame .sidebar .chat-list-row{position:relative;padding:0}
+.app-frame .sidebar .chat-open{position:relative;min-height:32px;padding:6px 6px 6px 16px;gap:6px;color:var(--text-2)}
+.app-frame .sidebar .chat-list-entry.selected .chat-open,.app-frame .sidebar .chat-open:hover{color:var(--text)}
+.app-frame .sidebar .chat-state{position:absolute;left:5px;top:50%;width:5px;height:5px;margin-top:-2.5px;transition:opacity .12s ease}
+.app-frame .sidebar .chat-state.unread{box-shadow:none}
+.app-frame .sidebar .chat-drag-handle{position:absolute;left:0;top:0;z-index:1;width:15px;height:100%;opacity:0;transition:opacity .12s ease}
+.app-frame .sidebar .chat-list-entry:hover .chat-drag-handle,.app-frame .sidebar .chat-drag-handle:focus-visible,.app-frame .sidebar .chat-drag-handle[aria-expanded="true"]{opacity:.8}
+.app-frame .sidebar .chat-list-entry:hover .chat-drag-handle+.chat-open .chat-state{opacity:0}
+.app-frame .sidebar .chat-more{width:26px;flex-basis:26px;height:26px;margin-right:3px}
+.app-frame .sidebar .chat-feature-icon,.app-frame .sidebar .chat-archived-icon{opacity:.55}
+.app-frame .sidebar .chat-pinned-divider{margin:5px 16px 5px;opacity:.7}
+.app-frame .sidebar .chat-show-more{margin:4px 0 0 10px;font-size:12px;color:var(--text-3)}
+
+/* The list fades out at the bottom, so no rule is needed above the footer,
+   and scrollbars stay out of sight until the list is in use. */
+.app-frame .sidebar .chat-list-scroll{padding-bottom:18px;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 20px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 20px),transparent)}
+.app-frame .sidebar .chat-list-scroll,.app-frame .sidebar .chat-pinned-list{scrollbar-width:thin;scrollbar-color:transparent transparent}
+.app-frame .sidebar .chat-list-scroll:hover,.app-frame .sidebar .chat-list-scroll:focus-within,.app-frame .sidebar .chat-pinned-list:hover,.app-frame .sidebar .chat-pinned-list:focus-within{scrollbar-color:color-mix(in oklab,var(--text-3) 45%,transparent) transparent}
+
+/* Footer: usage reads as a line of text, the version shows on demand. */
+.app-frame .sidebar .sidebar-bottom{border-top:0;padding-top:2px;margin-top:0}
+.app-frame .sidebar .usage-sidebar{border-color:transparent;background:transparent;margin-bottom:2px}
+.app-frame .sidebar .usage-sidebar:hover,.app-frame .sidebar .usage-sidebar:focus-within{background:color-mix(in oklab,var(--text) 5%,transparent)}
+.app-frame .sidebar .usage-summary{padding:7px 10px}
+.app-frame .sidebar-bottom .version{opacity:0;transition:opacity .15s ease}
+.app-frame .sidebar-bottom .nav-item:hover .version,.app-frame .sidebar-bottom .nav-item:focus-visible .version,.app-frame .sidebar-bottom .nav-item.active .version{opacity:1}
+
+/* Touch screens have no hover: keep the tools reachable. */
+@media(hover:none),(max-width:640px){
+ .app-frame .sidebar .chat-archive-toggle{opacity:1}
+ .app-frame .sidebar .chat-drag-handle{opacity:.45}
+ .app-frame .sidebar .chat-drag-handle+.chat-open .chat-state{opacity:0}
+ .app-frame .sidebar-bottom .version{opacity:1}
+}
+[data-motion="reduced"] .app-frame .sidebar *{transition:none}
+
+/* The archive switch sits inside the search well, so the well runs full width. */
+.app-frame .sidebar .chat-search-row{position:relative}
+.app-frame .sidebar .chat-search-row .chat-search-field{padding-right:34px}
+.app-frame .sidebar .chat-archive-toggle{position:absolute;right:3px;top:50%;width:26px;height:26px;margin-top:-13px;border-radius:6px}
+
+/* New chat runs the full width, like the search well under it. The
+   temporary-chat switch sits inside its right end. */
+.app-frame .sidebar .new-chat-actions{position:relative;margin-bottom:8px}
+.app-frame .sidebar .new-chat-actions .temporary-chat-start{position:absolute;right:4px;top:50%;width:28px;height:28px;margin-top:-14px;border-radius:6px}
+.app-frame .sidebar .new-chat-actions:has(.temporary-chat-start) .new-chat-button{padding-right:38px}
+
+/* Footer: one row. Each AI is a small meter of what is left (name, figure,
+   bar), in equal columns, and Settings is the icon at the end of the row. */
+.app-frame .sidebar .sidebar-bottom{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px;padding-top:4px}
+.app-frame .sidebar .sidebar-bottom>*{flex:1 1 100%;min-width:0}
+.app-frame .sidebar .sidebar-bottom>.usage-sidebar{position:static;flex:1 1 0;margin:0;border:0;border-radius:8px}
+.app-frame .sidebar .usage-details{left:0;right:0}
+.app-frame .sidebar .usage-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:7px 12px;align-items:end;padding:7px 8px 8px;border-radius:8px}
+.app-frame .sidebar .usage-chip{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 6px;align-items:baseline;min-width:0;font-size:11.5px;line-height:1.2}
+.app-frame .sidebar .usage-chip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3)}
+.app-frame .sidebar .usage-chip b{color:var(--text-2);font-weight:600;white-space:nowrap}
+.app-frame .sidebar .usage-summary:hover .usage-chip-name{color:var(--text-2)}
+.app-frame .sidebar .usage-chip-word{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.app-frame .sidebar .usage-chip-meter{grid-column:1/-1;display:block;height:2px;border-radius:2px;overflow:hidden;background:color-mix(in oklab,var(--text) 11%,transparent)}
+.app-frame .sidebar .usage-chip-meter>i{display:block;height:100%;border-radius:inherit;background:color-mix(in oklab,var(--accent) 62%,var(--text-3));transition:width .4s ease}
+.app-frame .sidebar .usage-chip.level-mid b{color:var(--warn)}
+.app-frame .sidebar .usage-chip.level-mid .usage-chip-meter>i{background:var(--warn)}
+.app-frame .sidebar .usage-chip.level-high b{color:var(--danger)}
+.app-frame .sidebar .usage-chip.level-high .usage-chip-meter>i{background:var(--danger)}
+.app-frame .sidebar .usage-chip.is-stale b{color:var(--text-3)}
+.app-frame .sidebar .usage-chip.is-stale .usage-chip-meter>i{background:var(--text-3)}
+.app-frame .sidebar .sidebar-bottom:has(>.usage-sidebar)>.settings-nav{flex:0 0 34px;width:34px;min-height:34px;padding:0;justify-content:center;border-radius:8px}
+.app-frame .sidebar .sidebar-bottom:has(>.usage-sidebar)>.settings-nav>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.app-frame .sidebar .sidebar-bottom:has(>.usage-sidebar)>.settings-nav:not(:hover):not(.active){background:transparent}

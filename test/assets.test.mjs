@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile,writeFile,readdir,link} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile,readdir,link,mkdir,unlink} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {AssetStore,validateImageAsset,MAX_ASSET_BYTES} from '../desktop/assets.mjs';
+import {DatabaseSync} from 'node:sqlite';
+import {AssetStore,validateImageAsset,MAX_ASSET_BYTES,defaultAssetFilename,uniqueAssetDefaultPath} from '../desktop/assets.mjs';
+import {temporaryDirectory} from './support/temporary-directory.mjs';
 const PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lscAAAAASUVORK5CYII=';
 async function fixture(t){const dir=await mkdtemp(path.join(os.tmpdir(),'exomina-assets-')),stores=[];t.after(async()=>{for(const store of stores)store.close();assert.equal(path.dirname(path.resolve(dir)),path.resolve(os.tmpdir()));await rm(dir,{recursive:true,force:true});});const open=async()=>{const store=new AssetStore(dir);stores.push(store);await store.init();return store;};return {dir,open};}
 test('images round-trip, deduplicate and reopen with metadata-only indexes',async t=>{
@@ -24,4 +26,89 @@ test('hard-linked assets are refused and concurrent identical writes stay consis
 test('JPEG and WebP recognition checks their frame/container headers',()=>{
  const jpeg=Buffer.from([255,216,255,192,0,11,8,0,1,0,1,1,1,17,0,255,218,0,8,1,1,0,0,63,0,0,255,217]);assert.equal(validateImageAsset(jpeg).metadata.mimeType,'image/jpeg');
  const webp=Buffer.alloc(26);webp.write('RIFF');webp.writeUInt32LE(18,4);webp.write('WEBPVP8L',8);webp.writeUInt32LE(5,16);webp[20]=47;assert.equal(validateImageAsset(webp).metadata.mimeType,'image/webp');webp.writeUInt32LE(100,4);assert.throws(()=>validateImageAsset(webp),/Truncated WebP/);
+});
+
+async function unopenedStore(t) {
+ const opened = new Set();
+ const exec = DatabaseSync.prototype.exec;
+ t.mock.method(DatabaseSync.prototype, 'exec', function (sql) {
+  opened.add(this);
+  return exec.call(this, sql);
+ });
+ let store;
+ const dir = await temporaryDirectory(t, 'asset-index-', {
+  dispose() {
+   store?.close();
+   for (const db of opened) {
+    if (db.isOpen) {
+     db.close();
+    }
+   }
+  },
+ });
+ store = new AssetStore(dir);
+ return {store, opened};
+}
+
+test('concurrent first reads share one asset index connection', async t => {
+ const {store, opened} = await unopenedStore(t);
+ const reads = Array.from({length: 8}, () => store.get('a'.repeat(64)));
+ assert.deepEqual(await Promise.allSettled(reads),
+  Array(8).fill({status: 'fulfilled', value: null}));
+ store.close();
+ assert.deepEqual({
+  opened: opened.size,
+  stillOpen: [...opened].filter(db => db.isOpen).length,
+ }, {opened: 1, stillOpen: 0});
+});
+
+test('a failed asset index open stays failed until the index is readable', async t => {
+ const {store, opened} = await unopenedStore(t);
+ await mkdir(store.dir);
+ const index = path.join(store.dir, 'index.sqlite');
+ const damaged = Buffer.alloc(512, 0x42);
+ await writeFile(index, damaged);
+
+ await assert.rejects(store.init(), {code: 'ERR_SQLITE_ERROR'});
+ await assert.rejects(store.init(), {code: 'ERR_SQLITE_ERROR'});
+ assert.equal(store.db, null);
+ assert.equal([...opened].some(db => db.isOpen), false);
+ assert.deepEqual(await readFile(index), damaged);
+
+ await unlink(index);
+ const saved = await store.put(PNG);
+ assert.equal((await store.get(saved.id)).dataBase64, PNG);
+});
+
+test('defaultAssetFilename generates unique timestamped media names per asset and mime type', () => {
+ const when = new Date(2026, 11, 9, 1, 16, 42);
+ const first = defaultAssetFilename({id: '7e9bc8dd' + 'a'.repeat(56), mimeType: 'image/png'}, when);
+ const second = defaultAssetFilename({id: '12345678' + 'b'.repeat(56), mimeType: 'image/jpeg'}, when);
+ const webp = defaultAssetFilename({id: 'abcdef01' + 'c'.repeat(56), mimeType: 'image/webp'}, when);
+ const video = defaultAssetFilename({id: 'deadbeef' + 'd'.repeat(56), mimeType: 'video/mp4'}, when);
+ assert.equal(first, 'Exomina-image-20261209-011642-7e9bc8dd.png');
+ assert.equal(second, 'Exomina-image-20261209-011642-12345678.jpg');
+ assert.equal(webp, 'Exomina-image-20261209-011642-abcdef01.webp');
+ assert.equal(video, 'Exomina-video-20261209-011642-deadbeef.mp4');
+ assert.notEqual(first, second);
+ assert.equal(defaultAssetFilename({mimeType: 'image/png'}, when), 'Exomina-image-20261209-011642.png');
+});
+
+test('uniqueAssetDefaultPath avoids collisions in an existing folder and falls back when missing', async t => {
+ const dir = await temporaryDirectory(t, 'asset-save-name-');
+ const when = new Date(2026, 11, 9, 1, 16, 42);
+ const asset = {id: '7e9bc8dd' + 'a'.repeat(56), mimeType: 'image/png'};
+ assert.equal(await uniqueAssetDefaultPath('', asset, when), 'Exomina-image-20261209-011642-7e9bc8dd.png');
+ assert.equal(await uniqueAssetDefaultPath(path.join(dir, 'missing-folder'), asset, when), 'Exomina-image-20261209-011642-7e9bc8dd.png');
+
+ const first = await uniqueAssetDefaultPath(dir, asset, when);
+ assert.equal(first, path.join(dir, 'Exomina-image-20261209-011642-7e9bc8dd.png'));
+ await writeFile(first, 'one');
+
+ const second = await uniqueAssetDefaultPath(dir, asset, when);
+ assert.equal(second, path.join(dir, 'Exomina-image-20261209-011642-7e9bc8dd-2.png'));
+ await writeFile(second, 'two');
+
+ const third = await uniqueAssetDefaultPath(dir, asset, when);
+ assert.equal(third, path.join(dir, 'Exomina-image-20261209-011642-7e9bc8dd-3.png'));
 });

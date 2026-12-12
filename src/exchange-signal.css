@@ -1,0 +1,188 @@
+/* The trim, Bakelite, drilled brass wheel and monitor hood share one camera bake.
+   Keep live text in CSS pixels and register the controls to the physical openings. */
+.exchange-signal {
+  --phosphor:#c6e4be;
+  --secondary:#9ab79e;
+  position:absolute;
+  inset:auto 0 0 auto;
+  z-index:3;
+  width:clamp(480px,32vw,620px);
+  max-width:100%;
+  aspect-ratio:1680/714;
+  container-type:inline-size;
+  pointer-events:none;
+  background:url('./assets/exchange-desk.webp') center/100% 100% no-repeat;
+  color:var(--phosphor);
+  font-family:var(--mono,monospace);
+  color-scheme:dark;
+}
+.exchange-dial {position:absolute;inset:0}
+.exchange-socket,.exchange-hub {
+  position:absolute;
+  transform:translate(-50%,-50%) rotate(-4deg);
+  text-align:center;
+  font-family:Georgia,serif;
+  font-variant-numeric:lining-nums tabular-nums;
+}
+.exchange-socket {
+  width:3.9%;
+  aspect-ratio:1.035;
+  padding:0;
+  border:0;
+  border-radius:50%;
+  display:grid;
+  place-items:center;
+  color:#24190f;
+  background:radial-gradient(ellipse at 52% 64%,#ffd39470,transparent 80%);
+  font-family:Cambria,Georgia,serif;
+  font-size:clamp(10px,2.6cqw,17px);
+  font-weight:bold;
+  line-height:1;
+  cursor:pointer;
+  pointer-events:auto;
+}
+.exchange-socket::after {content:"";position:absolute;inset:-.25em;border-radius:inherit}
+.exchange-socket.vacant {color:#57493b;background:none;box-shadow:none;pointer-events:none}
+.exchange-socket[aria-pressed="true"] {
+  background:radial-gradient(ellipse at 52% 64%,#ffe39ace,#f5c06caa 55%,#e2ab5830 87%,transparent);
+}
+.exchange-socket:hover,.exchange-signal button:focus-visible {outline:2px solid #ffe2a4;outline-offset:1px}
+.exchange-hub {
+  top:52.51%;left:26.83%;
+  color:#2d271f;
+  font-size:5.7cqw;
+  font-style:italic;
+  line-height:1;
+}
+.exchange-receiver {
+  position:absolute;
+  /* Four inner edges of the glass in the 1680 x 714 orthographic render. */
+  left:45.6%;top:19.35%;width:42.8%;height:53.5%;
+  display:flex;
+  flex-direction:column;
+  box-sizing:border-box;
+  transform-origin:left top;
+  transform:rotate(-3.9deg);
+  overflow:auto;
+  padding:1.35cqw 1.65cqw 1.1cqw;
+  text-align:left;
+  pointer-events:auto;
+  isolation:isolate;
+  scrollbar-width:thin;
+  font-size:clamp(11px,2.2cqw,14px);
+  line-height:1.25;
+  text-shadow:0 0 5px #9ad8a037;
+}
+.exchange-reflection {
+  position:absolute;inset:0;
+  width:100%;height:100%;
+  transform:scaleX(-1);
+  opacity:.12;
+  mix-blend-mode:screen;
+  pointer-events:none;
+  z-index:-1;
+}
+.app-frame:has(.scene-video[data-still]) .exchange-reflection {visibility:hidden}
+.exchange-state,.exchange-scale,.exchange-open,.exchange-banks,.exchange-offline {
+  font-family:var(--mono,monospace);
+}
+.exchange-state {
+  display:flex;align-items:center;gap:1cqw;
+  font-size:clamp(9px,1.75cqw,11px);
+  color:var(--secondary);
+  text-transform:uppercase;letter-spacing:.05em;
+}
+.exchange-state span {margin-left:auto}
+.exchange-state i {width:.65em;height:.65em;border-radius:50%;border:1px solid currentColor}
+.exchange-state[data-state="Active"] i {background:#badca8}
+.exchange-state[data-state="Needs input"],.exchange-state[data-state="Failed"] {color:#ffbf8b}
+.exchange-state[data-state="Needs input"] i,.exchange-state[data-state="Failed"] i {background:currentColor}
+.exchange-receiver h3,.exchange-receiver p {
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+  overflow-wrap:anywhere;
+}
+.exchange-receiver h3 {
+  -webkit-line-clamp:2;
+  margin:.6cqw 0 .4cqw;
+  font:550 clamp(12px,2.65cqw,17px)/1.09 var(--mono,monospace);
+  letter-spacing:-.035em;
+  color:var(--phosphor);
+}
+.exchange-receiver p {
+  -webkit-line-clamp:1;
+  margin:0;
+  color:#b1c9af;
+  font:400 clamp(10px,2.05cqw,13px)/1.22 var(--mono,monospace);
+}
+.exchange-open,.exchange-banks button {
+  border:0;
+  background:none;
+  color:var(--phosphor);
+  cursor:pointer;
+  pointer-events:auto;
+}
+.exchange-open {
+  display:inline-flex;align-items:center;gap:.4em;
+  align-self:flex-start;
+  font-size:clamp(10px,2.05cqw,13px);
+  line-height:1;
+  text-underline-offset:3px;
+  text-decoration:underline;
+  margin:.55cqw 0 0;padding:.12em 0;
+}
+.exchange-receiver > :not(canvas) {flex:none}
+.exchange-receiver footer {margin:auto 0 0;padding-top:.85cqw}
+.exchange-scale {
+  display:flex;justify-content:space-between;align-items:center;
+  color:var(--secondary);
+  font-size:clamp(8px,1.46cqw,10px);
+  font-variant-numeric:tabular-nums;
+}
+.exchange-traffic {display:flex;align-items:end;gap:1px;height:1.4cqw}
+.exchange-traffic i {flex:1;background:#69856d}
+.exchange-traffic i[data-on] {background:#bad7a9}
+.exchange-banks,.exchange-offline {
+  position:absolute;right:9.5%;top:82%;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  color:#f3dfba;background:#1a211f;
+  border-block:1px solid #8c846d;
+  transform:rotate(-3.9deg);
+  padding:0 .55em;margin:0;
+  font-size:clamp(10px,1.8cqw,12px);
+}
+.exchange-banks button {display:grid;place-items:center;padding:.25em .45em;color:inherit}
+.exchange-banks button:disabled {opacity:.35;cursor:default}
+.exchange-offline {top:auto;bottom:0;line-height:1.4}
+.exchange-announce {
+  position:absolute;width:1px;height:1px;overflow:hidden;
+  clip-path:inset(50%);white-space:nowrap;
+}
+.scene-theme[data-layout="exchange"][data-view="signal"] .scene-readout:not(:has(.scene-problem)) {display:none}
+/* The desk occupies the lower-right corner, where the visor usually draws a bracket. */
+[data-scene-chrome="visor"] .app-frame:has(.exchange-signal)::after {clip-path:inset(0 50% 0 0)}
+@media(min-width:761px) and (max-width:1099px) {
+  .exchange-signal {width:clamp(365px,46vw,480px)}
+  .app-frame[data-hud="hidden"] .main-shell:has(.scene-theme[data-layout="exchange"][data-view="signal"]) .composer-region {
+    width:46%;margin-inline:3% auto;
+  }
+}
+@media(max-width:760px) {
+  /* Leave the casting on the sill. The writing surface clears its top edge,
+     including on short landscape phones with the software keyboard visible. */
+  .exchange-signal {width:min(520px,100%,90dvh)}
+  .app-frame[data-hud="hidden"] .main-shell:has(.scene-theme[data-layout="exchange"][data-view="signal"]) .composer-region {
+    margin-bottom:min(221px,42.5vw,38.25dvh);
+  }
+}
+@container (max-width:445px) {
+  .exchange-receiver h3 {margin:.4cqw 0;-webkit-line-clamp:1}
+}
+@container (max-width:355px) {
+  .exchange-receiver {padding-block:.8cqw .6cqw}
+  .exchange-state {line-height:1.1}
+  .exchange-open {margin-top:.35cqw;padding-block:0}
+  .exchange-open svg {width:1em;height:1em}
+  .exchange-receiver footer {padding-top:.65cqw}
+}

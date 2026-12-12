@@ -14,7 +14,7 @@ import {workingInstructions} from '../desktop/context.mjs';
 const json=(value,{status=200,headers={}}={})=>new Response(JSON.stringify(value),{status,headers});
 function fixture(overrides={}){
  const chat={id:'a',messages:[]},store={state:{conversations:[chat,{id:'p',private:true,messages:[]}]}};let saves=0;
- const service=new OutcomeMarks({store,save:async()=>{saves++;},evaluate:()=>({decision:'allow'}),updater:async()=>({installed:{id:'c771c25b-aaaa',version:'0.6.1'},available:false,staged:null}),resolveFile:async file=>file,fetchImpl:async()=>json({}),process:async()=>({running:false,name:null}),now:()=>new Date('2026-10-25T03:00:00Z'),...overrides});
+ const service=new OutcomeMarks({store,save:async()=>{saves++;},evaluate:()=>({decision:'allow'}),updater:async()=>({installed:{id:'c771c25b-aaaa',version:'0.6.1'},available:false,staged:null}),fetchImpl:async()=>json({}),process:async()=>({running:false,name:null}),now:()=>new Date('2026-10-25T03:00:00Z'),...overrides});
  return {service,chat,saves:()=>saves};
 }
 const check=(f,args)=>f.service.call({action:'check',...args},'a').then(result=>result.mark);
@@ -51,7 +51,7 @@ test('Windows process lookup reads the exact process ID from tasklist',async()=>
 test('file checks hash the real bytes and respect the workspace boundary',async t=>{
  const root=await mkdtemp(path.join(tmpdir(),'exomina-outcomes-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const file=path.join(root,'Setup.exe');await writeFile(file,'synthetic installer');const sha256=createHash('sha256').update('synthetic installer').digest('hex');
- const f=fixture({resolveFile:async value=>{if(value.includes('accounts'))throw Error('Exomina account stores and app data are outside the file tools.');if(value==='missing.exe'){const error=Error('missing');error.code='ENOENT';throw error;}return path.join(root,value);}});
+ const f=fixture({fileTargetFor:()=>async value=>{if(value.includes('accounts'))throw Error('Exomina account stores and app data are outside the file tools.');if(value==='missing.exe'){const error=Error('missing');error.code='ENOENT';throw error;}return {root,file:path.join(root,value),actual:path.join(root,value)};}});
  const good=await check(f,{kind:'file',path:'Setup.exe',sha256:sha256.toUpperCase(),minBytes:5});assert.equal(good.status,'verified');assert.equal(good.observed.sha256,sha256);
  assert.equal((await check(f,{kind:'file',path:'Setup.exe',sha256:'0'.repeat(64)})).status,'contradicted');
  assert.equal((await check(f,{kind:'file',path:'Setup.exe',minBytes:1e6})).status,'contradicted');

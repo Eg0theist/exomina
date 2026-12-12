@@ -38,6 +38,13 @@ export class CodexCloud {
     this.providers.requireProvider('codex');
     const info = await (await this.providers.getCodex()).request('account/read', { refreshToken: false });
     if (info.account?.type !== 'chatgpt') throw Error('Connect ChatGPT in Connections. Codex Cloud requires subscription sign-in; an API key cannot enable it.');
+    // --cloud opens a session. Only the standalone command supports the task API.
+    const executable = await this.providers.executable('codex');
+    if (!executable) throw Error('The official Codex runtime is unavailable.');
+    const help = await this.capture(executable, ['--help'], {timeoutMs: 10000});
+    if (!/^\s*cloud(?:\s|$)/m.test(help)) {
+      throw Error('This Codex version does not support cloud task management here. Open Codex web to work with cloud tasks.');
+    }
     return { connected: true, plan: clean(info.account.planType || 'subscription', 80) };
   }
   async info() { let auth; try { auth = await this.authenticate(); } catch (e) { auth = { connected: false, error: clean(e.message) }; } return { ...this.view(), ...auth }; }

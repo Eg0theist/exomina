@@ -5,7 +5,8 @@
 // Every gate learns from decisions recorded while the expensive model still makes
 // them. A gate that is untrained or unsure abstains, so the caller falls back to the
 // expensive model or the user. Calibration matters more than raw accuracy here.
-import {readFile, writeFile, rename, mkdir} from 'node:fs/promises';
+import {readFile, writeFile, rename, mkdir, unlink} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {probeHardware, chooseTier, TIERS} from './decision-hardware.mjs';
 import {findLocalServer, askLocalModel, releaseLocalModel} from './decision-local-llm.mjs';
@@ -16,12 +17,69 @@ const DIM = 1 << 15;
 const MIN_EXAMPLES = 40;
 const HARDWARE_TTL = 5 * 60_000;  // power state and free RAM change; re-probe now and then
 const SERVER_TTL = 60_000;        // a local model server may be started or stopped at any time
-const SLOW_SERVER_MS = 1500;      // slower than this means CPU inference: background work only
+export const SLOW_SERVER_MS = 5000;                // sustained replies slower than this indicate CPU inference or overload
+export const SLOW_SERVER_STRIKES = 3;              // consecutive slow replies required so cold model loads do not lock out Tier 3
+export const SLOW_SERVER_COOLDOWN_MS = 5 * 60_000; // temporary background-only demotion expires so recovered servers resume automatically
+export const TIER3_TEXT_CONFIDENCE = 0.8;          // cautious confidence cap when a local server replies with plain text and no logprobs
 const MAX_EXAMPLES = 5000;
 const MAX_SCALE = 11;
 const LEAN_VRAM_GB = 12;          // below this the chat model leaves graphics memory after every answer
 const TIER2_MIN_CONFIDENCE = 0.9; // zero-shot answers are not calibrated on Exomina's data, so they need a wide margin
 const FILE_VERSION = 2;           // 2: every decision carries the chat it came from
+const DEFAULT_FILE_SYSTEM = {readFile, writeFile, rename, mkdir, unlink};
+
+class InvalidDecisionHistoryError extends Error {
+  constructor(file, reason) {
+    super(`The saved local decisions at "${file}" have ${reason === 'invalid-json' ? 'invalid JSON' : 'an invalid schema'}. The original file was kept unchanged; deletion recovery was not attempted.`);
+    this.name = 'InvalidDecisionHistoryError';
+    this.code = 'DECISION_HISTORY_INVALID';
+    this.reason = reason;
+  }
+}
+
+const invalidHistory = (file, reason) => new InvalidDecisionHistoryError(file, reason);
+
+function parseDecisionHistory(text, file) {
+  let data;
+  try { data = JSON.parse(text.replace(/^\uFEFF/, '')); }
+  catch { throw invalidHistory(file, 'invalid-json'); }
+  const fail = () => { throw invalidHistory(file, 'invalid-schema'); };
+  if (!data || typeof data !== 'object' || Array.isArray(data)) fail();
+  const version = data.version === undefined ? 1 : data.version;
+  if (Number.isInteger(version) && version > FILE_VERSION) {
+    const error = new Error(`The local decision history at "${file}" uses newer format ${version}. It was kept unchanged; open it with a newer Exomina build.`);
+    error.code = 'DECISION_HISTORY_NEWER_VERSION'; throw error;
+  }
+  if (!Number.isInteger(version) || version < 1) fail();
+  const rawGates = data.gates === undefined ? {} : data.gates;
+  if (!rawGates || typeof rawGates !== 'object' || Array.isArray(rawGates)) fail();
+  const gates = new Map();
+  for (const [name, gate] of Object.entries(rawGates)) {
+    if (!/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(name) || !gate || typeof gate !== 'object' || Array.isArray(gate)) fail();
+    const {kind, labels} = gate;
+    if (!['choice', 'score', 'noul'].includes(kind) || !Array.isArray(labels) || labels.length < 2 || labels.some(label => typeof label !== 'string' || !label.trim()) || new Set(labels).size !== labels.length) fail();
+    if (kind === 'noul' && !sameLabels(labels, ['false', 'true'])) fail();
+    if (kind === 'choice' && labels.length > 26) fail();
+    if (kind === 'score') {
+      if (labels.length > MAX_SCALE || labels.some((label, index) => !Number.isInteger(Number(label)) || (index && Number(label) !== Number(labels[index - 1]) + 1))) fail();
+    }
+    const rawExamples = gate.examples === undefined ? [] : gate.examples;
+    if (!Array.isArray(rawExamples)) fail();
+    for (const example of rawExamples) {
+      if (!example || typeof example !== 'object' || Array.isArray(example) || typeof example.text !== 'string' || !Number.isInteger(example.label) || example.label < 0 || example.label >= labels.length) fail();
+      if ('source' in example && typeof example.source !== 'string') fail();
+      if ('key' in example && typeof example.key !== 'string') fail();
+    }
+    gates.set(name, {kind, labels: labels.slice(), examples: version < FILE_VERSION ? [] : rawExamples, model: null});
+  }
+  let recovery = null;
+  if (data.recovery !== undefined) {
+    const value = data.recovery;
+    if (!value || typeof value !== 'object' || Array.isArray(value) || value.labelsReset !== true || !['invalid-json', 'invalid-schema'].includes(value.reason) || typeof value.recoveredAt !== 'string' || typeof value.quarantinedFile !== 'string') fail();
+    recovery = {labelsReset: true, reason: value.reason, recoveredAt: value.recoveredAt, quarantinedFile: value.quarantinedFile};
+  }
+  return {version, gates, recovery};
+}
 
 // ---------- Features ----------
 
@@ -209,34 +267,38 @@ export class DecisionLayer {
    * @param {Function} [options.busy] "Is a game or full-screen app running?" check, injectable for tests.
    * @param {boolean} [options.pauseWhileBusy] Make way for demanding apps: pause Tier 3 while one runs (default on).
    * @param {object} [options.nli] Tier 2 runtime (NliRuntime), or null when Tier 2 is unavailable.
+   * @param {object} [options.fileSystem] File operations, injectable for failure-path tests.
    */
-  constructor({file, probe = probeHardware, findServer = findLocalServer, askServer = askLocalModel, releaseServer = releaseLocalModel, busy = createBusyCheck(), pauseWhileBusy = true, nli = null, now = () => performance.now(), clock = Date.now} = {}) {
-    this.file = file;
+  constructor({file, probe = probeHardware, findServer = findLocalServer, askServer = askLocalModel, releaseServer = releaseLocalModel, busy = createBusyCheck(), pauseWhileBusy = true, nli = null, now = () => performance.now(), clock = Date.now, fileSystem = DEFAULT_FILE_SYSTEM} = {}) {
+    this.file = file; this.fileSystem = fileSystem;
     this.probe = probe; this.findServer = findServer; this.askServer = askServer; this.releaseServer = releaseServer; this.now = now; this.clock = clock; this.nli = nli;
     this.busy = busy; this.pauseWhileBusy = pauseWhileBusy; this.pausedUntil = 0;
     this.gates = new Map();   // name -> {kind, labels, examples: [{text, label}], model, added, trainedAt}
     this.loaded = null; this.environment = null; this.saving = Promise.resolve();
+    this.recoveryInfo = null; this.recovering = null; this.saveGeneration = 0;
   }
 
   async load() {
+    if (this.recovering) return this.recovering;
     if (this.loaded) return this.loaded;
     this.loaded = (async () => {
       if (!this.file) return;
-      try {
-        // Windows editors may prefix an otherwise valid UTF-8 file with a BOM.
-        // Keep the recorded decisions intact and accept that encoding marker.
-        const data = JSON.parse((await readFile(this.file, 'utf8')).replace(/^\uFEFF/, ''));
-        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new SyntaxError('Invalid decision history');
-        // Version 1 decisions do not say which chat they came from, so deleting a chat could
-        // not remove them. They are dropped once; a few lost labels are worth that guarantee.
-        const legacy = (data.version || 1) < FILE_VERSION;
-        for (const [name, gate] of Object.entries(data.gates || {}))
-          this.gates.set(name, {kind: gate.kind, labels: gate.labels, examples: legacy ? [] : (gate.examples || []), model: null});
-        if (legacy) await this.save();
-      } catch (error) {
-        if (error instanceof SyntaxError) throw new Error('The saved local decisions could not be read. The original file was kept. Restore a valid copy, then refresh status.', {cause: error});
-        if (error.code !== 'ENOENT') throw error;
+      let text;
+      try { text = await this.fileSystem.readFile(this.file, 'utf8'); }
+      catch (error) {
+        if (error.code === 'ENOENT') return;
+        throw error;
       }
+      // Windows editors may prefix an otherwise valid UTF-8 file with a BOM.
+      // Keep the recorded decisions intact and accept that encoding marker.
+      const parsed = parseDecisionHistory(text, this.file);
+      // Parsing completes before live state changes, so a malformed later gate cannot
+      // leave a valid earlier gate resident in memory.
+      this.gates = parsed.gates;
+      this.recoveryInfo = parsed.recovery;
+      // Version 1 decisions do not say which chat they came from, so deleting a chat could
+      // not remove them. They are dropped once; a few lost labels are worth that guarantee.
+      if (parsed.version < FILE_VERSION) await this.save();
     })().catch(error => { this.loaded = null; throw error; });
     return this.loaded;
   }
@@ -245,21 +307,36 @@ export class DecisionLayer {
    * Measures the hardware and looks for installed backends. Hardware is re-probed every
    * few minutes (battery, free RAM), the local server every minute. `refresh` forces both.
    */
+  clearExpiredSlow(env = this.environment, now = this.clock()) {
+    if (!env?.slow || now < (env.slowUntil || 0)) return false;
+    env.slow = false;
+    env.slowStreak = 0;
+    env.slowUntil = 0;
+    env.tier = this.tierFor(env);
+    return true;
+  }
+
   async detect({refresh = false} = {}) {
     const now = this.clock();
     const env = this.environment;
     const hardwareStale = refresh || !env || now - env.hardwareAt > HARDWARE_TTL;
     const serverStale = refresh || !env || now - env.serverAt > SERVER_TTL;
-    if (!hardwareStale && !serverStale) return env;
+    if (!hardwareStale && !serverStale) {
+      this.clearExpiredSlow(env, now);
+      return env;
+    }
     const [hardware, server, nliModel] = await Promise.all([
       hardwareStale ? this.probe() : env.hardware,
       serverStale ? this.findServer().catch(() => null) : env.server,
       serverStale ? (this.nli ? this.nli.installed().catch(() => null) : null) : env.nliModel
     ]);
-    // Keep the measured slowness of the same server and model across re-checks.
-    const slow = !!(server && env?.server && env.slow && server.url === env.server.url && server.model === env.server.model);
+    // Keep active slowness state for the same server and model only until its cooldown expires.
+    const sameServer = !refresh && !!(server && env?.server && server.url === env.server.url && server.model === env.server.model);
+    const slow = sameServer && !!env.slow && now < (env.slowUntil || 0);
+    const slowStreak = sameServer ? (slow ? (env.slowStreak || SLOW_SERVER_STRIKES) : (env.slow ? 0 : (env.slowStreak || 0))) : 0;
+    const slowUntil = slow ? env.slowUntil : 0;
     this.environment = {
-      hardware, server, slow, nliModel,
+      hardware, server, slow, slowStreak, slowUntil, nliModel,
       hardwareAt: hardwareStale ? now : env.hardwareAt,
       serverAt: serverStale ? now : env.serverAt,
       checkedAt: new Date(now).toISOString()
@@ -273,7 +350,7 @@ export class DecisionLayer {
     // Hardware capability does not prove the server uses the GPU or NPU; measured speed does.
     if (slow && tier.tier3Mode) {
       tier.backgroundOnly = true;
-      tier.reasons.push(`The local chat model answered slower than ${SLOW_SERVER_MS / 1000} s, so it runs only for background work.`);
+      tier.reasons.push(`The local chat model answered slower than ${SLOW_SERVER_MS / 1000} s repeatedly, so it is temporarily limited to background work.`);
     }
     return tier;
   }
@@ -297,11 +374,18 @@ export class DecisionLayer {
     });
     return {hardware, tier, tiers, paused, manualPause: this.clock() < this.pausedUntil ? (this.pausedUntil === Infinity ? 'until-resumed' : new Date(this.pausedUntil).toISOString()) : null,
       pauseWhileBusy: this.pauseWhileBusy, tier2Model: nliModel && {id: nliModel.id, name: nliModel.name, sizeMb: nliModel.sizeMb, installedAt: nliModel.installedAt},
-      server: server && {name: server.name, model: server.model}, gates};
+      server: server && {name: server.name, model: server.model}, gates, recovery: this.recoveryInfo};
   }
 
-  /** Forgets the cached Tier 2 and server state, e.g. after a model download or removal. */
-  invalidate() { if (this.environment) this.environment.serverAt = -Infinity; }
+  /** Forgets the cached Tier 2, server and slowness state, e.g. after a model download or server change. */
+  invalidate() {
+    if (!this.environment) return;
+    this.environment.serverAt = -Infinity;
+    this.environment.slow = false;
+    this.environment.slowStreak = 0;
+    this.environment.slowUntil = 0;
+    this.environment.tier = this.tierFor(this.environment);
+  }
 
   /** Manual switch for heavy apps the automatic check misses: pauses Tier 3 for `minutes` (Infinity = until resumed). */
   pause(minutes = Infinity) { this.pausedUntil = minutes === Infinity ? Infinity : this.clock() + minutes * 60_000; }
@@ -344,7 +428,7 @@ export class DecisionLayer {
    * statement checker; neither touches the graphics card). `hypothesis` phrases the
    * question for Tier 2: the statement for noul, a template with {} for choice.
    */
-  async ask({gate, kind, question = '', input = '', options, scale, hypothesis = '', threshold = 0.8, background = false, maxTier = 3}) {
+  async ask({gate, kind, question = '', input = '', options, scale, hypothesis = '', threshold = 0.8, background = false, maxTier = 3, allowUncalibrated = true}) {
     await this.load();
     const name = gateName(gate);
     const labels = questionLabels({kind, options, scale});
@@ -395,17 +479,51 @@ export class DecisionLayer {
       try {
         const asked = this.now();
         const reply = await this.askServer(server, {question: question || `Decide for gate ${name}.`, input, options: kind === 'noul' ? ['False', 'True'] : labels});
-        if (this.now() - asked > SLOW_SERVER_MS && !this.environment.slow) {
-          this.environment.slow = true;
-          this.environment.tier = this.tierFor(this.environment);
+        const callMs = this.now() - asked;
+        if (this.environment?.server?.url === server.url && this.environment?.server?.model === server.model) {
+          if (callMs > SLOW_SERVER_MS) {
+            this.environment.slowStreak = (this.environment.slowStreak || 0) + 1;
+            if (this.environment.slowStreak >= SLOW_SERVER_STRIKES) {
+              this.environment.slow = true;
+              this.environment.slowUntil = this.clock() + SLOW_SERVER_COOLDOWN_MS;
+              this.environment.tier = this.tierFor(this.environment);
+            }
+          } else {
+            const wasSlow = this.environment.slow;
+            this.environment.slowStreak = 0;
+            this.environment.slow = false;
+            this.environment.slowUntil = 0;
+            if (wasSlow) this.environment.tier = this.tierFor(this.environment);
+          }
         }
         // On lean machines the model leaves graphics memory right away instead of after
         // the server's idle timeout, so a game started later has the memory to itself.
         if (tier.loadOnDemand || tier.dedicatedVramGb < LEAN_VRAM_GB) this.releaseServer(server).catch(() => {});
-        const answer = shapeAnswer(kind, labels, reply.probabilities);
-        attempts.push({tier: 3, confidence: answer.confidence, calibrated: reply.calibrated});
-        // An answer without probabilities is a guess with unknown reliability.
-        if (reply.calibrated && answer.confidence >= threshold) return {...answer, tier: 3, abstained: false, attempts, ms: this.elapsed(started)};
+        const rawAnswer = shapeAnswer(kind, labels, reply.probabilities);
+        const lowMassLogprobs = !reply.calibrated && reply.source === 'logprobs';
+        const answer = reply.calibrated ? rawAnswer : {
+          ...rawAnswer,
+          confidence: round(Math.min(rawAnswer.confidence, TIER3_TEXT_CONFIDENCE)),
+          ...(kind === 'noul' ? {
+            probability: round(rawAnswer.answer
+              ? Math.min(rawAnswer.probability, TIER3_TEXT_CONFIDENCE)
+              : Math.max(rawAnswer.probability, 1 - TIER3_TEXT_CONFIDENCE))
+          } : {})
+        };
+        attempts.push({
+          tier: 3,
+          confidence: answer.confidence,
+          calibrated: !!reply.calibrated,
+          ...(reply.source ? {source: reply.source} : {}),
+          ...(lowMassLogprobs ? {skipped: 'low option probability mass'} : {})
+        });
+        // Calibrated logprobs use their measured confidence. When a local server omits
+        // logprobs, a clean text option reply is kept with cautious confidence so standard
+        // gates work while stricter gates still abstain; low-mass logprobs always abstain.
+        const acceptable = reply.calibrated
+          ? answer.confidence >= threshold
+          : !lowMassLogprobs && allowUncalibrated && answer.confidence >= threshold;
+        if (acceptable) return {...answer, tier: 3, calibrated: !!reply.calibrated, abstained: false, attempts, ms: this.elapsed(started)};
       } catch (error) { attempts.push({tier: 3, error: error.message}); }
     } else attempts.push({tier: 3, skipped: !server ? 'no local chat model running' : 'background work only on this PC'});
 
@@ -436,7 +554,63 @@ export class DecisionLayer {
   }
 
   /** Deletes every decision recorded from one chat (or agent trigger). Returns how many were removed. */
-  forgetSource(source) { return this.prune(value => value !== source); }
+  async forgetSource(source) {
+    try { return await this.prune(value => value !== source); }
+    catch (error) {
+      if (error?.code !== 'DECISION_HISTORY_INVALID') throw error;
+      await this.recoverInvalidHistory(error);
+      return this.prune(value => value !== source);
+    }
+  }
+
+  recoverInvalidHistory(error) {
+    if (this.recovering) return this.recovering;
+    const pending = this.performInvalidHistoryRecovery(error);
+    const wrapped = pending.finally(() => {
+      if (this.recovering === wrapped) this.recovering = null;
+    });
+    this.recovering = wrapped;
+    return wrapped;
+  }
+
+  async performInvalidHistoryRecovery(error) {
+    // Invalidate save snapshots before waiting: a write already in progress checks the
+    // generation again before rename, so it cannot overwrite the reset with stale gates.
+    this.saveGeneration++;
+    await this.saving.catch(() => {});
+    const stamp = new Date(this.clock()).toISOString().replace(/[:.]/g, '-');
+    const quarantine = this.file + '.unreadable-' + stamp + '-' + randomUUID() + '.quarantine';
+    try { await this.fileSystem.rename(this.file, quarantine); }
+    catch (moveError) {
+      throw new Error('Deletion recovery for local decisions at "' + this.file + '" could not move the unreadable file to quarantine. The original file was kept; chat deletion was not completed.', {cause: moveError});
+    }
+
+    const previousGates = this.gates;
+    const previousRecovery = this.recoveryInfo;
+    this.gates = new Map();
+    this.recoveryInfo = {
+      labelsReset: true,
+      reason: error.reason,
+      recoveredAt: new Date(this.clock()).toISOString(),
+      quarantinedFile: path.basename(quarantine)
+    };
+    this.loaded = null;
+    try {
+      await this.save();
+      this.loaded = Promise.resolve();
+    } catch (saveError) {
+      this.gates = previousGates;
+      this.recoveryInfo = previousRecovery;
+      this.loaded = null;
+      let restored = false;
+      try { await this.fileSystem.rename(quarantine, this.file); restored = true; }
+      catch {}
+      const outcome = restored
+        ? 'The damaged file was restored to its original path.'
+        : 'The damaged bytes remain quarantined at "' + quarantine + '".';
+      throw new Error('Deletion recovery for local decisions at "' + this.file + '" could not save a clean version-2 history. ' + outcome + ' Chat deletion was not completed.', {cause: saveError});
+    }
+  }
 
   /**
    * Keeps only decisions whose source passes `keep`. At startup this removes decisions of
@@ -466,13 +640,27 @@ export class DecisionLayer {
 
   save() {
     if (!this.file) return Promise.resolve();
-    const data = {version: FILE_VERSION, gates: Object.fromEntries([...this.gates].map(([name, gate]) => [name, {kind: gate.kind, labels: gate.labels, examples: gate.examples}]))};
+    const data = {
+      version: FILE_VERSION,
+      gates: Object.fromEntries([...this.gates].map(([name, gate]) => [name, {kind: gate.kind, labels: gate.labels, examples: gate.examples}])),
+      ...(this.recoveryInfo ? {recovery: this.recoveryInfo} : {})
+    };
+    const generation = this.saveGeneration;
     // A failed earlier write must not block every later one.
     this.saving = this.saving.catch(() => {}).then(async () => {
-      await mkdir(path.dirname(this.file), {recursive: true});
-      const temporary = this.file + '.tmp';
-      await writeFile(temporary, JSON.stringify(data), {encoding: 'utf8', mode: 0o600});
-      await rename(temporary, this.file);
+      if (generation !== this.saveGeneration) return;
+      await this.fileSystem.mkdir(path.dirname(this.file), {recursive: true});
+      if (generation !== this.saveGeneration) return;
+      const temporary = this.file + '.tmp-' + randomUUID();
+      try {
+        await this.fileSystem.writeFile(temporary, JSON.stringify(data), {encoding: 'utf8', mode: 0o600});
+        if (generation !== this.saveGeneration) return;
+        await this.fileSystem.rename(temporary, this.file);
+      } finally {
+        await this.fileSystem.unlink(temporary).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+      }
     });
     return this.saving;
   }

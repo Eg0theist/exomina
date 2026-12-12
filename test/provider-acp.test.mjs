@@ -37,3 +37,68 @@ test('ACP malformed and oversized messages fail closed', async () => {
     child.stdout.write(output); await assert.rejects(request); assert.equal(child.killed, true);
   }
 });
+
+test('ACP drains buffered replies after exit without opening new requests', async t => {
+  const child = new Child(), outbound = [], updates = [], reverse = [];
+  child.stdin.on('data', chunk => outbound.push(JSON.parse(chunk.toString())));
+  const rpc = new AcpTransport(child, {
+    notification: (method, params) => updates.push({ method, params }),
+    request: method => reverse.push(method),
+  });
+  t.after(() => rpc.close());
+  const pending = rpc.request('session/prompt', {}, 0);
+  child.json({ id: 'queued', method: 'session/request_permission' });
+  child.emit('exit', 0, null);
+  const refused = assert.rejects(rpc.request('session/new'), /closed|exited/i);
+  rpc.notify('session/cancel', {});
+  child.json({ id: 'late', method: 'session/request_permission' });
+  child.json({ method: 'session/update', params: { text: 'tail' } });
+  child.json({ id: 1, result: { stopReason: 'end_turn' } });
+  child.stdout.end();
+
+  assert.deepEqual(await pending, { stopReason: 'end_turn' });
+  await refused;
+  assert.deepEqual(updates, [{ method: 'session/update', params: { text: 'tail' } }]);
+  assert.deepEqual(outbound.map(item => item.method), ['session/prompt']);
+  assert.deepEqual(reverse, []);
+});
+
+test('ACP fails an incomplete reply when stdout ends after exit', async t => {
+  const child = new Child(), rpc = new AcpTransport(child);
+  t.after(() => rpc.close());
+  const failed = assert.rejects(rpc.request('session/prompt', {}, 0), /runtime exited \(9\)/);
+  child.emit('exit', 9, null);
+  child.stdout.write('{"jsonrpc":"2.0","id":1,"result":{}}');
+  assert.equal(rpc.pending.size, 1);
+  child.stdout.end();
+
+  await failed;
+  assert.equal(rpc.pending.size, 0);
+  assert.ok(child.stdout.destroyed && child.stderr.destroyed);
+});
+
+test('ACP releases a pending prompt when an exited runtime leaves stdout open', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const child = new Child(), rpc = new AcpTransport(child);
+  t.after(() => rpc.close());
+  const failed = assert.rejects(rpc.request('session/prompt', {}, 0), /runtime exited \(0\)/);
+  child.emit('exit', 0, null);
+
+  t.mock.timers.tick(1999);
+  assert.equal(rpc.pending.size, 1);
+  t.mock.timers.tick(1);
+  await failed;
+  assert.equal(rpc.pending.size, 0);
+  assert.ok(child.stdout.destroyed && child.stderr.destroyed);
+});
+
+test('ACP pipe errors still reject an active drain promptly', async t => {
+  const child = new Child(), rpc = new AcpTransport(child);
+  t.after(() => rpc.close());
+  const failed = assert.rejects(rpc.request('session/prompt', {}, 0), /output pipe failed: EIO/);
+  child.emit('exit', 0, null);
+  child.stdout.emit('error', Object.assign(new Error('Pipe read failed'), { code: 'EIO' }));
+
+  await failed;
+  assert.equal(rpc.pending.size, 0);
+});

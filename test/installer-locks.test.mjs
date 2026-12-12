@@ -6,8 +6,9 @@ import {mkdtemp,readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
+import {nativeInstallerQaSkip} from './support/native-installer-qa.mjs';
 
-test('actual Windows installer releases inherited cwd and handles native directory locks safely',{skip:process.platform!=='win32',timeout:60000},async()=>{
+test('actual Windows installer releases inherited cwd and handles native directory locks safely',{skip:nativeInstallerQaSkip(),timeout:60000},async()=>{
   const output=await mkdtemp(path.join(tmpdir(),'exomina-installer-locks-'));
   const env={...process.env};for(const key of Object.keys(env))if(key.toLowerCase()==='psmodulepath')delete env[key];
   await promisify(execFile)(path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),['-NoProfile','-File',fileURLToPath(new URL('../scripts/qa-installer-locks.ps1',import.meta.url)),'-Output',output],{windowsHide:true,timeout:55000,env});

@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import {sqlitePath} from './sqlite-path.mjs';
 import { chatMetadata } from './chat-management.mjs';
 import { requireProtectedSecretStorage, encryptProtectedSecret, decryptProtectedSecret } from './secret-storage.mjs';
 
@@ -58,7 +59,7 @@ export class CloudClient {
     if (this.db) return;
     await mkdir(this.dataDir, { recursive: true });
     this.file = path.join(this.dataDir, 'cloud-connection.json');
-    this.db = new DatabaseSync(path.join(this.dataDir, 'cloud-client.sqlite'));
+    this.db = new DatabaseSync(sqlitePath(path.join(this.dataDir, 'cloud-client.sqlite')));
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON;
       CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS entities(kind TEXT NOT NULL,id TEXT NOT NULL,local_id TEXT NOT NULL,revision INTEGER NOT NULL,checksum TEXT,local_hash TEXT,deleted INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(kind,id));
@@ -91,15 +92,55 @@ export class CloudClient {
       archive: this.archive.syncIndex(), assets: this.assets?.index() || [] });
   }
   status() {
-    const enabled = Boolean(this.config && this.token), paused = Boolean(this.isBusy());
+    const enabled = Boolean(this.config && this.token);
+    const paused = Boolean(this.isBusy()), syncing = Boolean(this.running);
     const pendingCount = this.db?.prepare('SELECT COUNT(*) AS n FROM pending').get().n || 0;
-    const dirty = enabled && (!this.lastFingerprint || this.lastFingerprint !== this.fingerprint());
-    const state = !enabled ? 'disabled' : this.running ? 'syncing' : paused || this.reconfiguring ? 'waiting' : this.lastError ? (/Could not reach/.test(this.lastError) ? 'offline' : 'error') : dirty || pendingCount ? 'waiting' : 'synced';
-    return { enabled, state, pendingCount, lastSyncedAt: this.lastSync, configured: enabled, connected: enabled, url: this.config?.url || '', deviceId: this.config?.deviceId || '', deviceName: this.config?.name || '', syncing: Boolean(this.running), paused, lastSync: this.lastSync, error: this.lastError };
+    let state = 'waiting';
+    if (!enabled) {
+      state = 'disabled';
+    } else if (syncing) {
+      state = 'syncing';
+    } else if (!paused && !this.reconfiguring) {
+      if (this.lastError) {
+        state = /Could not reach/.test(this.lastError) ? 'offline' : 'error';
+      } else if (!pendingCount && this.lastFingerprint &&
+          this.lastFingerprint === this.fingerprint()) {
+        // Only the idle status needs to verify that local data is still synced.
+        state = 'synced';
+      }
+    }
+    return {
+      enabled, state, pendingCount, lastSyncedAt: this.lastSync, configured: enabled,
+      connected: enabled, url: this.config?.url || '', deviceId: this.config?.deviceId || '',
+      deviceName: this.config?.name || '', syncing, paused, lastSync: this.lastSync,
+      error: this.lastError,
+    };
   }
-  guard() { if (this.closed) throw new Error('Private sync is closed.'); if (this.isBusy()) throw Object.assign(new Error('Private sync is paused while a chat is running.'), { paused: true }); }
+  guard() {
+    if (this.store.state.clientScopes?.bindings?.length) {
+      throw Error('Private sync is paused: this library contains client boundaries. ' +
+        'Use a verified library backup until client-aware sync is available.');
+    }
+    if (this.closed) {
+      throw new Error('Private sync is closed.');
+    }
+    if (this.reconfiguring) {
+      throw Object.assign(new Error('Private sync is paused during a connection change.'), {
+        paused: true,
+      });
+    }
+    if (this.isBusy()) {
+      throw Object.assign(new Error('Private sync is paused while a chat is running.'), {
+        paused: true,
+      });
+    }
+  }
   async request(route, { body, pairing = false, url = this.config?.url } = {}) {
-    if (this.closed) throw new Error('Private sync is closed.');
+    if (!pairing) {
+      this.guard();
+    } else if (this.closed) {
+      throw new Error('Private sync is closed.');
+    }
     const controller = new AbortController(); this.controllers.add(controller);
     const timer = setTimeout(() => controller.abort(), 20000);
     try {
@@ -242,6 +283,7 @@ export class CloudClient {
     return this.enqueue({ operationId: randomUUID(), expectedRevision: previous?.revision || 0, type: 'put', entity: { kind: value.kind, id: value.id, payload: value.payload } }, value.localId, hash);
   }
   async enqueue(body, localId, localHash) {
+    this.guard();
     this.db.prepare('INSERT OR REPLACE INTO pending VALUES(?,?,?,?,?)').run(body.entity.kind, body.entity.id, JSON.stringify(body), localId, localHash);
     return this.sendPending(this.db.prepare('SELECT * FROM pending WHERE kind=? AND id=?').get(body.entity.kind, body.entity.id));
   }
@@ -286,20 +328,43 @@ export class CloudClient {
     const incomingHash = payload ? (kind === 'asset' ? payload.sha256 : digest(payload)) : null;
     // A conflicting server deletion wins the original ID. Unsynced local text is
     // preserved at a new ID rather than resurrecting that tombstone.
-    if (existing && localHash !== previous?.local_hash && localHash !== incomingHash) await this.recover(kind, existing);
+    const needsRecovery = Boolean(existing) && localHash !== previous?.local_hash &&
+      localHash !== incomingHash;
+    if (needsRecovery) {
+      await this.recover(kind, existing);
+    }
     this.guard();
     let localId = previous?.local_id || remote.id, baseline = incomingHash;
     if (kind === 'asset') {
       if (!this.assets) throw new Error('Image synchronization requires an image store on this device.');
       if (remote.deleted) await this.assets.remove(remote.id); else await this.assets.import({ ...payload, id: remote.id });
     } else if (kind === 'chat') {
+      let recheckChat = needsRecovery;
       if (!remote.deleted && this.assets) {
         const available = new Set(this.assets.index().map(item => item.id));
-        for (const attachment of payload.messages.flatMap(message => message.attachments || [])) if (['image','video'].includes(attachment.kind) && !available.has(attachment.id)) {
-          const image = await this.get('asset', attachment.id); await this.applyRemote(image); available.add(attachment.id);
+        for (const attachment of payload.messages.flatMap(message => message.attachments || [])) {
+          if (!['image', 'video'].includes(attachment.kind) || available.has(attachment.id)) {
+            continue;
+          }
+          const image = await this.get('asset', attachment.id);
+          await this.applyRemote(image);
+          available.add(attachment.id);
+          recheckChat = true;
         }
       }
       const index = this.store.state.conversations.findIndex(item => item.id === remote.id);
+      if (recheckChat) {
+        this.guard();
+        const current = this.store.state.conversations[index];
+        // Leave the revision pending if a local edit landed during transfer.
+        if (current !== existing ||
+            (current && digest(portablePayload(kind, current)) !== localHash)) {
+          throw Object.assign(
+            new Error('The chat changed during Private Sync. It will be checked on the next sync.'),
+            {paused: true},
+          );
+        }
+      }
       if (remote.deleted) { if (index >= 0) this.store.state.conversations.splice(index, 1); }
       else {
         // Keep this device's upload locations when a synced edit replaces a chat.

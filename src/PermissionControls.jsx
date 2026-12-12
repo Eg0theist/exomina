@@ -30,12 +30,19 @@ export const modeInfo = (modes, id) => (modes?.length ? modes : FALLBACK_MODES).
 /** Composer chip: sets this chat's own level, or lets it follow the global
  * default. It never changes the default; only Settings does. Full access needs a second click.
  */
-export function PermissionPicker({ modes, own = null, defaultMode, onChange, disabled = false, running = false, onManage }) {
+export function PermissionPicker({ modes, own = null, defaultMode, onChange, disabled = false, running = false, onManage, openSignal = 0 }) {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [spotlight, setSpotlight] = useState(false);
   const area = useRef(null);
   const close = useCallback(() => { setOpen(false); setConfirming(false); }, []);
   useDismiss(area, open, close);
+  useEffect(() => {
+    if (!openSignal || disabled) return;
+    setOpen(true); setSpotlight(true);
+    const timer = setTimeout(() => setSpotlight(false), 1900);
+    return () => clearTimeout(timer);
+  }, [openSignal, disabled]);
   const list = modes?.length ? modes : FALLBACK_MODES;
   const fallback = modeInfo(list, defaultMode);
   const standard = useStandardView();
@@ -52,7 +59,7 @@ export function PermissionPicker({ modes, own = null, defaultMode, onChange, dis
     <button type="button" className={`composer-chip level-${current.id} ${own ? 'is-own' : ''}`} aria-label={`Permissions: ${current.label}`} aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => (open ? close() : setOpen(true))} title={`${standard ? 'Change what the AI may do. ' : ''}${scopeTitle}`}>
       <Icon size={14} /><span>{standard && current.id === 'ask' ? 'Ask before acting' : current.short || current.label}</span><ChevronDown size={12} className="chip-caret" />
     </button>
-    {open && <div className="popover permission-popover" role="dialog" aria-label="Permission level for this chat">
+    {open && <div className={`popover permission-popover${spotlight ? ' nav-spotlight' : ''}`} role="dialog" aria-label="Permission level for this chat">
       <div className="popover-label">THIS CHAT</div>
       {!confirming && <>
         <button type="button" className={`level-option level-default ${!own ? 'selected' : ''}`} onClick={() => choose(null)} aria-pressed={!own}>
@@ -88,7 +95,7 @@ export function ApprovalCard({ approval, onRespond, busy = false, chatTitle, onO
     if (event.key === 'Escape') { event.preventDefault(); respond('deny'); }
   }}>
     <header><span className="approval-kind"><KindIcon size={15} />{kind.label}</span>{chatTitle && onOpenChat ? <button type="button" className="approval-chat" onClick={onOpenChat}>in “{chatTitle}”</button> : null}{count > 1 && <span className="approval-count">+{count - 1} more waiting</span>}</header>
-    {approval.requireConfirmation && <p className="approval-reason">{approval.confirmationSource==='terminal'?'Confirm the command you entered. This approval applies once.':'Codex requires your confirmation for this action, even with Full access.'}</p>}
+    {approval.requireConfirmation && <p className="approval-reason">{approval.confirmationSource==='terminal'?'Confirm the command you entered. This approval applies once.':approval.confirmationSource==='codex'?'Codex requires your confirmation for this action, even with Full access.':'Exomina requires your confirmation for this action, even with Full access.'}</p>}
     {approval.explain ? <>
       {/* Plain language first; the exact request stays one click away. */}
       <h2 id={`approval-${approval.id}`}>{approval.explain.headline}</h2>
@@ -118,9 +125,11 @@ export function ApprovalCard({ approval, onRespond, busy = false, chatTitle, onO
 }
 
 const RULE_PRESETS = [
-  { label: 'Exomina terminal', tool: 'workspace_shell' }, { label: 'Exomina file writes', tool: 'workspace_write' },
+  { label: 'Exomina terminal', tool: 'workspace_shell' }, { label: 'Interactive terminal input', tool: 'terminal_input' }, { label: 'Exomina file writes', tool: 'workspace_write' },
   { label: 'Claude shell', tool: 'claude.Bash' }, { label: 'Claude edits', tool: 'claude.Edit' }, { label: 'Claude web', tool: 'claude.WebFetch' },
   { label: 'ChatGPT commands', tool: 'codex.command' }, { label: 'ChatGPT file changes', tool: 'codex.edit' }, { label: 'ChatGPT network', tool: 'codex.network' },
+  { label: 'Gemini file changes', tool: 'antigravity.edit' }, { label: 'Gemini web', tool: 'antigravity.fetch' },
+  { label: 'Grok commands', tool: 'grok.execute' }, { label: 'Muse Code commands', tool: 'muse-code.execute' },
   { label: 'Browser actions', tool: 'browser_*' }, { label: 'Desktop actions', tool: 'desktop_*' }, { label: 'Any tool', tool: '*' },
 ];
 
@@ -144,8 +153,8 @@ export function PermissionSettings({ modes, mode, rules = [], onMode, onRules, b
       <span className="level-card-top"><span className="level-icon"><Icon size={16} /></span>{mode === item.id && <span className="tag mint">Default</span>}</span><strong>{item.label}</strong><small>{standard ? PLAIN[item.id] || item.description : item.description}</small>
     </button>; })}</div>
     {confirmFull && <div className="level-confirm inline" role="alert"><AlertTriangle size={16} /><div><strong>Make full access the default?</strong><p>In every chat without its own level, agents can run commands, edit files anywhere your Windows account can, browse and use the desktop without routine prompts. ChatGPT runs without its sandbox and can still require your confirmation for an action. Deny rules below still apply to Exomina’s tools and runtimes that ask.</p><div><button type="button" className="secondary-button small" onClick={() => setConfirmFull(false)}>Cancel</button><button type="button" className="danger-button small" onClick={() => { onMode('full'); setConfirmFull(false); }}>Enable full access</button></div></div></div>}
-    <div className="level-notes advanced-only"><p><ShieldOff size={13} />ChatGPT follows the level with its native sandbox: Read only is a read-only sandbox, Ask and Auto-edit keep writes inside your workspace (Auto-edit lets it run sandboxed commands without asking), Full access removes the sandbox. Codex can still require confirmation for actions this level permits.</p><p><ShieldCheck size={13} />Claude, Kimi, Copilot and API models send each action to Exomina, so rules and per-chat permissions apply to them directly. Antigravity uses Exomina’s shared tools and permission controls; its native file, URL and command actions are disabled.</p></div>
-    <div className="rules-heading advanced-only"><h3>Rules</h3><span>Deny rules always win. Allow rules skip Exomina’s routine prompts. Codex-required confirmations still ask.</span></div>
+    <div className="level-notes advanced-only"><p><ShieldOff size={13} />ChatGPT follows the level with its native sandbox: Read only is a read-only sandbox, Ask and Auto-edit keep writes inside your workspace (Auto-edit lets it run sandboxed commands without asking), Full access removes the sandbox. Codex can still require confirmation for actions this level permits.</p><p><ShieldCheck size={13} />Claude, Grok, Muse Code and API models send each action to Exomina, so rules and per-chat permissions apply to them directly. Gemini (Antigravity) uses Exomina’s shared tools and runs its native file and web actions through Exomina’s approvals; its native shell is disabled on Windows.</p></div>
+    <div className="rules-heading advanced-only"><h3>Rules</h3><span>Deny rules always win. Read only blocks mutating and external actions even when an allow rule exists. Allow rules skip routine prompts in Ask and Auto-edit. Required confirmations still ask.</span></div>
     {rules.length ? <ul className="rule-list advanced-only">{rules.map(rule => <li key={rule.id}><span className={`rule-effect ${rule.effect}`}>{rule.effect === 'deny' ? 'Deny' : 'Allow'}</span><code>{rule.tool}</code><span className="rule-match">{rule.match ? <>starting with <code>{rule.match}</code></> : 'every use'}</span><button type="button" className="icon-button" aria-label={`Remove rule ${rule.effect} ${rule.tool} ${rule.match}`} disabled={busy} onClick={() => onRules(rules.filter(item => item.id !== rule.id)).catch(failure => setError(failure.message))}><Trash2 size={14} /></button></li>)}</ul> : <p className="rules-empty advanced-only">No rules yet. Choose “Always allow…” in an approval, or add one here.</p>}
     <form className="rule-form advanced-only" onSubmit={add}>
       <select aria-label="Rule effect" value={draft.effect} onChange={event => setDraft({ ...draft, effect: event.target.value })}><option value="deny">Deny</option><option value="allow">Allow</option></select>

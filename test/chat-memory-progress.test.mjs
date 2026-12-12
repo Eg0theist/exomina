@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
+import { sqlitePath } from '../desktop/sqlite-path.mjs';
+import { temporaryDirectory } from './support/temporary-directory.mjs';
 import { ChatMemoryTree } from '../desktop/chat-memory-tree.mjs';
 import { RequestGuard, RequestLimitError } from '../desktop/request-guard.mjs';
 import { backfillHourlyCap } from '../desktop/chat-memory-backfill.mjs';
@@ -66,4 +69,94 @@ test('progress counts committed summaries, pages contents, scopes chats and surv
   await tree.close(); tree = await new ChatMemoryTree(directory).init();
   view = await tree.progress(['visible'], { state: 'catchup' }); assert.equal(view.total, 1); assert.equal(view.totals.savedCatchUp, 1); assert.equal(view.entries[0].origin, 'catchup');
   await tree.removeChat('visible'); assert.equal((await tree.progress(['visible'])).totals.savedCatchUp, 0);
+});
+
+test('progress preserves exact pages with tied, absent, and out-of-scope receipts', async t => {
+  let tree;
+  const directory = await temporaryDirectory(t, 'summary-progress-', {
+    dispose: () => tree?.close(),
+  });
+  tree = await new ChatMemoryTree(directory).init();
+  const db = new DatabaseSync(sqlitePath(path.join(directory, 'chat-memory', 'tree.sqlite')));
+  const timestamp = '2026-01-02T00:00:00.000Z';
+  const earlier = '2026-01-01T00:00:00.000Z';
+  const latest = '2026-01-03T00:00:00.000Z';
+  const visible = ['scope-b', 'legacy', 'scope-a'];
+  const expected = [];
+  const addChat = db.prepare('INSERT INTO tree_chats(chat_id) VALUES (?)');
+  const addSummary = db.prepare(`
+    INSERT INTO tree_nodes(chat_id,id,count,text,source_hash,built_as)
+      VALUES (?,?,?,?, 'fixture', 'summary')
+  `);
+  const addReceipt = db.prepare('INSERT INTO tree_summary_commits VALUES (?,?,?,?,?,?,?)');
+  const insert = (chatId, id, count, savedAt, origin = 'catchup') => {
+    const text = 'Synthetic summary 🌒 ' + id + '+' + count;
+    addSummary.run(chatId, id, count, text);
+    if (savedAt !== null) {
+      addReceipt.run(chatId, id, count, origin, 'fixture', 'fixture-model', savedAt);
+    }
+    if (visible.includes(chatId)) {
+      expected.push({chatId, id, count, text, savedAt, origin: savedAt === null ? null : origin});
+    }
+  };
+  const compare = (a, b) => {
+    const date = (b.savedAt ?? '').localeCompare(a.savedAt ?? '');
+    return date || a.chatId.localeCompare(b.chatId) || b.id - a.id || b.count - a.count;
+  };
+  const scan = async ({state = 'saved', chatId = null, limit = 20} = {}) => {
+    const rows = expected.filter(row => (!chatId || row.chatId === chatId) &&
+      (state !== 'catchup' || row.origin === 'catchup')).sort(compare);
+    let offset = 0;
+    while (offset < rows.length) {
+      const page = await tree.progress(visible, {state, chatId, offset, limit});
+      const entries = page.entries.map(({chatId, id, count, text, savedAt, origin}) =>
+        ({chatId, id, count, text, savedAt, origin}));
+      assert.equal(page.total, rows.length);
+      assert.deepEqual(entries, rows.slice(offset, offset + limit));
+      assert.equal(page.nextOffset, offset + limit < rows.length ? offset + limit : null);
+      assert.equal(page.totals.saved, expected.length);
+      assert.equal(page.totals.savedCatchUp,
+        expected.filter(row => row.origin === 'catchup').length);
+      offset += limit;
+    }
+    const end = await tree.progress(visible, {state, chatId, offset, limit});
+    assert.deepEqual(end.entries, []);
+    assert.equal(end.nextOffset, null);
+  };
+
+  try {
+    db.exec('PRAGMA foreign_keys=ON; BEGIN');
+    for (const chat of [...visible, 'excluded']) {
+      addChat.run(chat);
+    }
+    for (let id = 29; id >= 0; id--) {
+      insert('scope-a', id, 1, timestamp, id % 3 ? 'catchup' : 'on-demand');
+    }
+    insert('scope-a', 0, 2, timestamp);
+    insert('scope-a', 30, 1, '');
+    insert('scope-b', 0, 1, timestamp);
+    insert('scope-b', 1, 1, earlier, 'on-demand');
+    insert('scope-b', 2, 1, null);
+    insert('legacy', 0, 1, null);
+    insert('excluded', 0, 1, latest);
+    db.exec('COMMIT');
+
+    await scan();
+    await scan({state: 'catchup'});
+    await scan({chatId: 'legacy', limit: 1});
+
+    db.exec('BEGIN');
+    // A cutoff inside this timestamp must never admit a partial tie.
+    for (let id = 30; id <= 560; id++) {
+      insert('scope-b', id, 1, latest);
+    }
+    db.exec('COMMIT');
+    await scan({limit: 50});
+    await scan({state: 'catchup', limit: 50});
+    const none = await tree.progress([], {limit: 20});
+    assert.deepEqual(none.entries, []);
+    assert.equal(none.totals.saved, 0);
+  } finally {
+    db.close();
+  }
 });

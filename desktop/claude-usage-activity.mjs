@@ -1,4 +1,5 @@
 import { NATIVE_ACTIVITY_LIMITS, nativeActivityText } from './provider-activity.mjs';
+import { ClaudeStreamObservations } from './claude-stream-observations.mjs';
 
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -14,6 +15,7 @@ export class ClaudeUsageActivity {
   constructor({ turnId, sessionId }) {
     Object.assign(this, { turnId, sessionId });
     this.raw = null; this.model = null; this.total = unknown(); this.windows = new Map();
+    this.observations = new ClaudeStreamObservations();
   }
 
   last() {
@@ -42,6 +44,7 @@ export class ClaudeUsageActivity {
     if (!object(event) || event.parent_tool_use_id != null) return null;
     const threadId = nativeActivityText(this.sessionId(), NATIVE_ACTIVITY_LIMITS.id);
     if (!threadId || (event.session_id && event.session_id !== threadId)) return null;
+    if (event.type === 'stream_event') this.observations.observe(event.event);
     if (event.type === 'stream_event' && event.event?.type === 'message_start') {
       const message = event.event.message;
       if (!object(message)) return null;
@@ -50,11 +53,14 @@ export class ClaudeUsageActivity {
     } else if (event.type === 'stream_event' && event.event?.type === 'message_delta') {
       if (!this.raw || !object(event.event.usage)) return null;
       this.raw = { ...this.raw, ...event.event.usage };
-    } else if (event.type === 'result') this.totals(event.modelUsage);
+    } else if (event.type === 'stream_event' && event.event?.type === 'message_stop') {
+      if (!this.raw) return null;
+    } else if (event.type === 'result') { this.totals(event.modelUsage); this.observations.end(); }
     // Assistant frames may represent one completed content block with partial
     // usage, and result.usage can aggregate several requests: neither is last.
     else return null;
     return { kind: 'usage', provider: 'claude', totalScope: 'providerRun', threadId,
-      turnId: this.turnId, last: this.last(), total: { ...this.total }, modelContextWindow: this.model ? this.windows.get(this.model) || null : null };
+      turnId: this.turnId, last: this.last(), total: { ...this.total }, modelContextWindow: this.model ? this.windows.get(this.model) || null : null,
+      requestObservations: this.observations.view() };
   }
 }

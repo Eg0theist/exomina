@@ -5,7 +5,6 @@ on:
       version:
         description: Exact package version to release as a manual beta
         required: true
-        default: '0.7.1'
       windows_only:
         description: Recheck Windows only without publishing a release
         type: boolean
@@ -70,7 +69,7 @@ jobs:
           foreach ($name in @('TEMP','TMP','TMPDIR')) { "$name=$env:RUNNER_TEMP" >> $env:GITHUB_ENV }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: npm
       - name: Prepare pinned runtimes, build and test
         shell: pwsh
@@ -82,7 +81,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Dependency compatibility preparation failed.' }
           npm audit --audit-level=low --registry=https://registry.npmjs.org
           if ($LASTEXITCODE) { throw 'Dependency advisories block this installer.' }
-          foreach ($entry in @('node_modules/electron/install.js','scripts/prepare-beta-vendor.mjs','scripts/prepare-grok-runtime.mjs','scripts/prepare-analysis-node.mjs','scripts/prepare-taskbar-icon.mjs','scripts/prepare-windows-interop.mjs')) {
+          foreach ($entry in @('scripts/prepare-electron.mjs','scripts/prepare-beta-vendor.mjs','scripts/prepare-grok-runtime.mjs','scripts/prepare-analysis-node.mjs','scripts/prepare-taskbar-icon.mjs','scripts/prepare-windows-interop.mjs')) {
             node $entry
             if ($LASTEXITCODE) { throw "Runtime preparation failed: $entry" }
           }
@@ -154,10 +153,10 @@ jobs:
           if ($LASTEXITCODE) { throw 'Packaged sign-in and status qualification failed.' }
           node scripts/qa-update-candidate.mjs release/win-unpacked
           if ($LASTEXITCODE) { throw 'The exact package could not reopen retained encrypted data.' }
-          # Recorded in the release receipt; a failure is published as a known issue.
+          # Recorded in the release receipt; a failure blocks publication.
           node scripts/qa-connector-forms.mjs
           $connectorExit = $LASTEXITCODE
-          if ($connectorExit) { Write-Warning 'Packaged no-HUD connector input qualification failed; recording it as a known issue.' }
+          if ($connectorExit) { Write-Warning 'Packaged no-HUD connector input qualification failed; retaining diagnostics before stopping.' }
           $global:LASTEXITCODE = 0
           $destination = New-Item -ItemType Directory -Path release/qualification
           $qaRoot = Join-Path (Split-Path $PWD -Parent) '.exomina-qa-temp'
@@ -222,7 +221,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
       - uses: actions/download-artifact@v4
         with:
           pattern: exomina-beta-*

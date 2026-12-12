@@ -70,6 +70,67 @@ test('stopping a parallel answer keeps an already delivered direction in the mai
   release({text:'Late answer'});await settle(f);assert.equal(f.run.message.followups[0].taskStatus,'pending');assert.equal(f.agent.unresolved(f.run).length,1);assert.equal(f.run.cancelled,false);
 });
 
+for (const delivery of ['delivered', 'declined', 'pending']) {
+  test(`Stop before a side answer starts while native delivery is ${delivery}`,
+    {timeout: 5000}, async () => {
+      const saveEntered = Promise.withResolvers();
+      const releaseSave = Promise.withResolvers();
+      const nativeDelivery = Promise.withResolvers();
+      const publishedDelivery = Promise.withResolvers();
+      let saves = 0, sideAnswers = 0, persisted;
+      const f = fixture({
+        steer: () => nativeDelivery.promise,
+        execute: async () => {
+          sideAnswers++;
+          return {text: 'Unexpected side answer.'};
+        },
+        save: async () => {
+          if (++saves === 2) {
+            saveEntered.resolve();
+            await releaseSave.promise;
+          }
+          if (saves === 3) {
+            persisted = structuredClone(f.run.message.followups[0]);
+          }
+        },
+        emit: ({followup}) => {
+          if (typeof followup?.deliveredToMain === 'boolean') {
+            publishedDelivery.resolve();
+          }
+        },
+      });
+      const sent = await f.send('Keep this direction with the original task.');
+      await saveEntered.promise;
+      const delivered = delivery !== 'declined';
+      try {
+        if (delivery !== 'pending') {
+          nativeDelivery.resolve(delivered);
+          await publishedDelivery.promise;
+        }
+        assert.equal(f.agent.cancelOne('chat', sent.followup), true);
+        releaseSave.resolve();
+        if (delivery === 'pending') {
+          await new Promise(resolve => setImmediate(resolve));
+          assert.equal(f.agent.busy, true, 'Wait for the native delivery receipt.');
+        }
+      } finally {
+        releaseSave.resolve();
+        nativeDelivery.resolve(delivered);
+      }
+      await settle(f);
+      assert.equal(sideAnswers, 0, 'Stop must prevent side-answer dispatch.');
+      assert.deepEqual(f.stopped, [sent.followup]);
+      assert.equal(f.run.cancelled, false);
+      assert.equal(f.agent.busy, false);
+      assert.equal(f.agent.parent(sent.followup), undefined);
+      assert.equal(persisted.status, 'failed');
+      assert.equal(persisted.error, 'Stopped.');
+      assert.equal(persisted.answer, undefined);
+      assert.equal(persisted.deliveredToMain, delivered);
+      assert.equal(persisted.taskStatus, delivered ? 'pending' : 'cancelled');
+    });
+}
+
 test('a parallel answer finishes before the original task and streams into its own record', async () => {
   let release, request;
   const f = fixture({ execute: input => { request = input; return new Promise(resolve => { release = resolve; }); } });
@@ -189,6 +250,20 @@ test('unconfirmed completion remains visible instead of being labelled handled',
   assert.match(result.text,/Follow-ups needing attention/);assert.match(result.text,/without confirming completion/);
 });
 
+test('blocked follow-up footer strips trailing next-prompt metadata even when follow-up text contains an unclosed fence',async()=>{
+  const f=fixture();await f.send('Check ```js\nconst broken = 1;');let calls=0;
+  const result=await f.agent.beforeComplete('chat',{text:'Original result.'},async()=>{
+    calls++;
+    return {text:'Packaged 0.7.157.\n<next-prompt>Verify and restart Exomina</next-prompt>'};
+  });
+  assert.equal(calls,2);
+  assert.equal(result.text.includes('<next-prompt>'),false);
+  assert.equal(result.modelText,'Packaged 0.7.157.');
+  assert.equal(result.nextPrompt,'Verify and restart Exomina');
+  assert.equal(result.hostNotices.length,1);
+  assert.match(result.text,/^Packaged 0\.7\.157\.\n\nFollow-ups needing attention:/);
+});
+
 test('failed steering is recovered through the main task and another chat cannot resolve it',async()=>{
   const f=fixture({steer:async()=>{throw Error('Turn ended.');}});const sent=await f.send('Make this extra edit.');
   await settle(f);assert.equal(f.run.message.followups[0].status,'answered');assert.match(f.run.message.followups[0].deliveryError,/Turn ended/);
@@ -216,4 +291,58 @@ test('follow-up batches retain all text while bounding combined attachments and 
 test('main-task failures keep follow-ups needing attention and release attachment inputs',async()=>{
   const f=fixture();await f.send('Additional work.');await settle(f);await f.agent.failed('chat','Provider unavailable');
   assert.equal(f.run.message.followups[0].taskStatus,'blocked');assert.match(f.run.message.followups[0].summary,/Provider unavailable/);assert.equal(f.agent.inputs.size,0);
+});
+
+test('an approved restart persists outstanding work without resuming the reply that must end',async()=>{
+  let saves=0;
+  const f=fixture({completionBoundary:()=>({kind:'update_restart',buildId:'new-build'}),save:async()=>{saves++;}});
+  const sent=await f.send('Install and verify the requested update.');await settle(f);
+  const before=saves;
+  const result=await f.agent.beforeComplete('chat',{text:'Restart approved; installation awaits reopening.'},()=>assert.fail('Restart must not resume inference.'));
+  const item=f.run.message.followups[0];
+  assert.equal(result.text,'Restart approved; installation awaits reopening.');
+  assert.equal(item.id,sent.followup);assert.equal(item.taskStatus,'working');
+  assert.equal(item.completionDeferred.kind,'update_restart');assert.equal(item.completionDeferred.buildId,'new-build');
+  assert.match(item.summary,/after reopening.*verify the running build/);assert.ok(saves>before);
+  assert.equal(f.run.acceptingFollowups,false);assert.equal(f.agent.inputs.size,0);
+  await assert.rejects(f.send('Too late for this turn.'),/finished/);
+  assert.equal(handoffContext(f.run.message).includes('Install and verify'),true);
+});
+
+test('a declined or revoked restart keeps normal follow-up completion active',async()=>{
+  let boundary={kind:'update_restart',buildId:'new-build'},resumed=0;
+  const f=fixture({completionBoundary:()=>boundary});await f.send('Complete the edit.');await settle(f);
+  boundary=null;
+  await f.agent.beforeComplete('chat',{text:'Edit pending.'},async({items})=>{
+    resumed++;await f.agent.update('chat',{id:items[0].id,status:'handled',summary:'Edit completed and checked.'});return {text:'Done.'};
+  });
+  assert.equal(resumed,1);assert.equal(f.run.message.followups[0].taskStatus,'handled');assert.equal(f.run.message.followups[0].completionDeferred,undefined);
+});
+
+test('a restart approved during a completion continuation does not cause another provider turn',async()=>{
+  let boundary=null,calls=0;
+  const f=fixture({completionBoundary:()=>boundary});await f.send('Install the update.');await settle(f);
+  await f.agent.beforeComplete('chat',{text:'Original result.'},async()=>{calls++;boundary={kind:'update_restart',buildId:'new-build'};return {text:'Approved; reopening next.'};});
+  assert.equal(calls,1);assert.equal(f.run.message.followups[0].taskStatus,'working');assert.equal(f.run.message.followups[0].completionDeferred.buildId,'new-build');
+});
+
+test('a fresh task resumes only saved restart-deferred cards in its own chat',async()=>{
+  const f=fixture({completionBoundary:()=>({kind:'update_restart',buildId:'new-build'})});
+  const sent=await f.send('Verify the installed build.');await settle(f);
+  await f.agent.beforeComplete('chat',{text:'Restart approved.'},()=>assert.fail('Must finish first.'));
+  const oldMessage=JSON.parse(JSON.stringify(f.run.message));
+  oldMessage.followups.push({id:'ordinary-old-card',text:'An unrelated earlier request.',taskStatus:'pending'});
+  const resumed=fixture();resumed.chat.messages.splice(1,0,oldMessage);
+  let calls=0;
+  await assert.rejects(resumed.agent.update('chat',{id:'ordinary-old-card',status:'handled',summary:'Must not change.'}),/does not belong/);
+  await assert.rejects(resumed.agent.update('another-chat',{id:sent.followup,status:'handled',summary:'Wrong chat.'}),/does not belong/);
+  await resumed.agent.beforeComplete('chat',{text:'Current reply.'},async({items,prompt})=>{
+    calls++;assert.equal(items.length,1);assert.equal(items[0].id,sent.followup);assert.match(prompt,/new-build/);
+    await resumed.agent.update('chat',{id:sent.followup,status:'handled',summary:'Host verified new-build installed and running.'});
+    return {text:'Installation verified.'};
+  });
+  assert.equal(calls,1);assert.equal(oldMessage.followups[0].taskStatus,'handled');assert.equal(oldMessage.followups[0].completionDeferred,undefined);
+  assert.equal(oldMessage.followups[1].taskStatus,'pending');
+  assert.equal(resumed.events.filter(event=>event.followup?.id===sent.followup).every(event=>event.messageId===oldMessage.id),true);
+  assert.equal(resumed.run.message.followups,undefined);
 });

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowRight, ArrowLeft, Check, X, CircleHelp } from 'lucide-react';
 import './tutorials.css';
+import TutorialDemo from './TutorialDemo.jsx';
 
 import {TUTORIALS} from './tutorial-catalog.mjs';
 export {TUTORIALS};
@@ -22,7 +23,7 @@ export function tipOfTheDay(date = new Date()) { return Math.floor((date.getTime
 export default function Tutorials({ completed = {}, onStart }) {
   const [showTips,setShowTips] = useState(()=>!tipsHidden()),[query,setQuery]=useState('');
   const shown=TUTORIALS.filter(t=>`${t.title} ${t.description} ${t.steps.map(step=>step.text).join(' ')}`.toLowerCase().includes(query.toLowerCase()));
-  return <div className="content-page tutorials-page"><div className="page-heading"><div><div className="eyebrow">LEARN AT YOUR PACE</div><h1>Learn Exomina</h1><p>Start with your first conversation. Explore the other guides when you need them.</p></div><label className="tutorial-tips-toggle"><input type="checkbox" checked={showTips} onChange={event=>{setShowTips(event.target.checked);setTipsHidden(!event.target.checked);}}/>Show a tip on the start screen</label></div><label className="tutorial-search">Find a guide<input type="search" placeholder="Try files, voice, memory or tools" value={query} onChange={event=>setQuery(event.target.value)}/></label><div className="tutorial-grid">{shown.map(t=><button className="tutorial-card" key={t.id} onClick={()=>onStart(t.id)}><CircleHelp size={22}/><strong>{t.title}</strong>{t.id==='first-chat'&&!completed[t.id]&&<em className="tutorial-badge">Start here</em>}<span>{t.description}</span><small>{t.steps.length} steps · {completed[t.id]?'Completed · Replay':'Start tutorial'}<ArrowRight size={14}/></small></button>)}</div></div>;
+  return <div className="content-page tutorials-page"><div className="page-heading"><div><div className="eyebrow">LEARN AT YOUR PACE</div><h1>Learn Exomina</h1><p>Start with your first conversation. Explore the other guides when you need them.</p></div><label className="tutorial-tips-toggle"><input type="checkbox" checked={showTips} onChange={event=>{setShowTips(event.target.checked);setTipsHidden(!event.target.checked);}}/>Show a tip on the start screen</label></div>{!query&&<TutorialDemo onStart={onStart}/>}<label className="tutorial-search">Find a guide<input type="search" placeholder="Try files, voice, memory or tools" value={query} onChange={event=>setQuery(event.target.value)}/></label><div className="tutorial-grid">{shown.map(t=><button className="tutorial-card" key={t.id} onClick={()=>onStart(t.id)}><CircleHelp size={22}/><strong>{t.title}</strong>{t.id==='first-chat'&&!completed[t.id]&&<em className="tutorial-badge">Start here</em>}<span>{t.description}</span><small>{t.steps.length} steps · {completed[t.id]?'Completed · Replay':'Start tutorial'}<ArrowRight size={14}/></small></button>)}</div></div>;
 }
 export function TutorialGuide({ tutorial, step, onStep, onClose, onComplete, onNavigate, onExample }) {
   const [highlight,setHighlight] = useState(0),[targetMessage,setTargetMessage]=useState('');

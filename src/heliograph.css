@@ -1,0 +1,83 @@
+/* Heliograph: one centred dial, nothing in columns. The canvas carries the hour;
+   the words in its heart and corners are plain sentences from real state. */
+[data-theme="heliograph"] .main-shell{position:relative;isolation:isolate;overflow:hidden;background:var(--t-ground)}
+[data-theme="heliograph"] .main-shell>.chat-page,[data-theme="heliograph"] .main-shell>.topbar,[data-theme="heliograph"] .main-shell>.content-page{position:relative;z-index:1}
+[data-theme="heliograph"] .chat-page{background:transparent}
+[data-theme="heliograph"] .topbar{background:color-mix(in oklab,var(--t-ground) 88%,transparent)}
+[data-theme="heliograph"] .chat-page .composer{border-radius:3px;background:color-mix(in oklab,var(--t-ground) 94%,transparent);border-color:color-mix(in oklab,var(--t-ink) 22%,transparent);caret-color:var(--t-accent)}
+[data-theme="heliograph"] .chat-page .composer:focus-within{border-color:var(--t-accent)}
+[data-theme="heliograph"] .message.assistant{background:color-mix(in oklab,var(--t-ground) 93%,transparent)}
+.helio{position:absolute;inset:0;pointer-events:none;--hx:50%;--hy:50%;--hr:200px;--ho:370px;--helio-mono:ui-monospace,"Cascadia Mono","SF Mono",Consolas,monospace}
+.helio-dial{position:absolute;inset:0;z-index:0;display:block;width:100%;height:100%;opacity:.3;transition:opacity .5s}
+[data-theme="heliograph"] [data-hud="hidden"] .main-shell{background:var(--t-ground)}
+[data-hud="hidden"] .helio[data-view="dial"] .helio-dial{opacity:1}
+[data-hud="hidden"] .helio[data-view="conversation"] .helio-dial{opacity:.16}
+[data-theme="heliograph"] [data-hud="hidden"] .feature-loop-toggle{display:none}
+[data-theme="heliograph"] [data-hud="hidden"] .main-shell:has(.helio[data-view="dial"]) .chat-scroll{overflow:hidden}
+[data-theme="heliograph"] [data-hud="hidden"] .main-shell:has(.helio[data-view="dial"]) .chat-scroll>.messages{display:none}
+
+.helio-heart{position:absolute;z-index:2;left:var(--hx);top:var(--hy);width:calc(var(--hr)*1.42);max-height:calc(var(--hr)*1.34);transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--hr)*.055);text-align:center;overflow:hidden}
+.helio-heart p{margin:0;max-width:100%}
+.helio-status{font:500 max(10px,calc(var(--hr)*.043))/1.3 var(--helio-mono);color:var(--t-accent)}
+.helio[data-mode="waiting"] .helio-status{color:var(--t-warn)}
+.helio[data-mode="idle"] .helio-heart:not([data-pointed]) .helio-status{color:var(--text-3)}
+.helio-line{font:300 calc(var(--hr)*.105)/1.22 var(--reading-font);letter-spacing:-.02em;color:var(--t-ink);text-wrap:balance;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden}
+.helio-line[data-size="m"]{font-size:calc(var(--hr)*.082);line-height:1.28}
+.helio-line[data-size="s"]{font-size:max(12px,calc(var(--hr)*.064));line-height:1.34}
+.helio[data-mode="idle"] .helio-heart:not([data-pointed]) .helio-line{color:color-mix(in oklab,var(--t-ink) 62%,transparent)}
+.helio-trace{font:max(10px,calc(var(--hr)*.04))/1.5 var(--helio-mono);color:var(--text-3);overflow:hidden}
+.helio-tally{font:max(9px,calc(var(--hr)*.034))/1.4 var(--helio-mono);color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.helio-trace code{display:block;font:inherit;color:var(--t-accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.helio-corner{position:absolute;z-index:3;pointer-events:auto;width:min(340px,21vw);font:13px/1.6 var(--reading-font);color:var(--text-3)}
+.helio-corner p{margin:0 0 9px;text-wrap:pretty}
+.helio-corner button{font:500 11px/1 var(--helio-mono);color:var(--t-ink);background:transparent;border:1px solid color-mix(in oklab,var(--t-ink) 30%,transparent);border-radius:2px;padding:9px 12px;cursor:pointer}
+.helio-corner button:hover:not(:disabled){border-color:var(--t-accent);color:var(--t-accent)}
+.helio-corner button:disabled{opacity:.45;cursor:default}
+.helio-corner button:focus-visible{outline:2px solid var(--t-accent);outline-offset:3px}
+.helio-legend{left:3vw;top:6vh}
+.helio-name{font:italic 300 22px/1.2 var(--reading-font);letter-spacing:-.01em;color:var(--t-ink)}
+.helio-key{display:flex;align-items:center;gap:7px;font:11px/1.5 var(--helio-mono)}
+.helio-key i{width:14px;height:2px;margin-left:9px;background:var(--t-ink)}
+.helio-key i:first-child{margin-left:0}
+.helio-key i[data-tone="rnd"]{background:var(--t-accent)}
+.helio-key i[data-tone="fail"]{background:var(--t-danger)}
+.helio-rnd{right:3vw;top:6vh;text-align:right}
+.helio-kicker{font:11px/1.5 var(--helio-mono);color:var(--t-accent)}
+.helio-rnd h2{font:300 21px/1.3 var(--reading-font);letter-spacing:-.015em;color:var(--t-ink);margin:0 0 9px;text-wrap:balance}
+.helio-sum{color:var(--text-2)}
+.helio-rnd button{margin-top:5px}
+.helio-controls{right:3vw;bottom:4.5vh;display:flex;flex-direction:column;align-items:flex-end;gap:9px;text-align:right;font:11px/1.5 var(--helio-mono)}
+
+@media(min-width:1100px){
+  /* The composer waits in a corner, dim until it is wanted. */
+  [data-theme="heliograph"] [data-hud="hidden"].app-frame .main-shell:has(.helio[data-view="dial"]) .composer-region{position:absolute;left:3vw;bottom:4.5vh;width:min(340px,21vw);max-width:none;margin:0;padding:0;opacity:.5;transition:opacity .25s}
+  [data-theme="heliograph"] [data-hud="hidden"].app-frame .main-shell:has(.helio[data-view="dial"]) .composer-region:is(:hover,:focus-within){opacity:1}
+}
+@media(max-width:1099px){
+  .helio-legend,.helio-rnd{display:none}
+  .helio-controls{bottom:auto;top:14px;right:14px;width:auto}
+  .helio-controls>span{display:none}
+  .helio-controls button{padding:7px 9px;background:color-mix(in oklab,var(--t-ground) 80%,transparent)}
+}
+@media(max-height:620px) and (min-width:1100px){.helio-legend p:not(.helio-name):not(.helio-key),.helio-rnd p:not(.helio-kicker){display:none}}
+@media(prefers-reduced-motion:reduce){.helio-dial{transition:none}}
+
+.tp-heliograph{position:relative;background:var(--g)}
+.tp-heliograph::before{content:"";position:absolute;right:12px;top:50%;width:68px;height:68px;translate:0 -50%;border-radius:50%;background:repeating-conic-gradient(from -90deg,var(--a) 0 1.3deg,transparent 1.3deg 7.5deg);-webkit-mask:radial-gradient(circle,transparent 0 15px,#000 16px 26px,rgba(0,0,0,.35) 34px);mask:radial-gradient(circle,transparent 0 15px,#000 16px 26px,rgba(0,0,0,.35) 34px)}
+.tp-heliograph::after{content:"";position:absolute;right:31px;top:50%;width:30px;height:30px;translate:0 -50%;box-sizing:border-box;border:1px solid var(--i);border-radius:50%;opacity:.7}
+/* Tasks on the dial: one row per orbit, in its colour. Clicking one dims the rest. */
+.helio-tasks{list-style:none;margin:2px 0 14px;padding:0;display:grid;gap:4px}
+.helio-tasks button{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:9px;width:100%;padding:7px 9px!important;text-align:left;font:12px/1.35 var(--reading-font)!important;color:var(--t-ink)!important;border:1px solid color-mix(in oklab,var(--lane) 26%,transparent)!important;border-radius:6px!important;background:linear-gradient(90deg,color-mix(in oklab,var(--lane) 12%,transparent),transparent 80%)!important;transition:opacity .2s,border-color .2s}
+.helio-tasks button:hover{border-color:var(--lane)!important}
+.helio-tasks button[aria-pressed="true"]{border-color:var(--lane)!important;box-shadow:0 0 18px color-mix(in oklab,var(--lane) 24%,transparent)}
+.helio-tasks[data-focus] button[aria-pressed="false"]{opacity:.45}
+.helio-tasks i{width:16px;height:3px;border-radius:2px;background:var(--lane);box-shadow:0 0 8px var(--lane)}
+.helio-tasks button[data-state="done"] i{height:7px;width:7px;border-radius:50%;background:transparent;border:1.5px solid var(--lane);box-shadow:none;justify-self:center}
+.helio-tasks button[data-state="failed"]{--lane:var(--t-danger)}
+.helio-tasks span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.helio-tasks small{font:10px/1 var(--helio-mono);color:color-mix(in oklab,var(--lane) 70%,var(--text-3));font-variant-numeric:tabular-nums}
+.helio-tasks button[data-state="running"] i{animation:helio-task-breathe 2.4s ease-in-out infinite}
+@keyframes helio-task-breathe{50%{opacity:.45}}
+@media(prefers-reduced-motion:reduce){.helio-tasks i{animation:none!important}}
+[data-motion="reduced"] .helio-tasks i{animation:none!important}

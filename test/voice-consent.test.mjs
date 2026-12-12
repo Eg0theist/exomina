@@ -33,8 +33,14 @@ test('pending acknowledgment cannot authorize a second start and failed persiste
  const save=new Promise((_,reject)=>rejectSave=reject);
  const gate=new AiVoiceConsent({read:()=>settings.voice,confirm:async()=>true,save:version=>persistAiVoiceAcknowledgment({settings,version,persist:async()=>{calls++;if(calls===1)await save;saved.push(structuredClone(settings));}})});
  const first=gate.ensure();await new Promise(resolve=>setImmediate(resolve));assert.equal(settings.voice.aiVoiceAcknowledged,1);assert.equal(await gate.ensure(),false);
- const other=beginSettingsTransaction(settings,{voicePatch:{companionMode:'device'}});settings.voice=patchVoice(settings.voice,{companionMode:'device'});other.commit();
- rejectSave(Error('Synthetic disk failure'));await assert.rejects(first,/disk failure/);
+ const voicePatch = {companionMode: 'device'};
+ const other = beginSettingsTransaction(settings, {voicePatch}).then(transaction => {
+  assert.equal(settings.voice.aiVoiceAcknowledged, undefined);
+  settings.voice = patchVoice(settings.voice, voicePatch);
+  transaction.commit();
+ });
+ rejectSave(Error('Synthetic disk failure'));
+ await Promise.all([assert.rejects(first, /disk failure/), other]);
  assert.equal(settings.voice.aiVoiceAcknowledged,undefined);assert.equal(settings.voice.companionMode,'device');assert.equal(settings.voice.realtimeVoice,'vale');assert.equal(saved[0].voice.aiVoiceAcknowledged,undefined);
 });
 test('voice context cannot cross a memory-sharing, project, private-chat, deletion or Stop change during asynchronous reads',async()=>{

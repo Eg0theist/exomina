@@ -13,6 +13,8 @@ export const PERMISSION_MODES = [
 export const DEFAULT_PERMISSION_MODE = 'ask';
 export const ACTION_KINDS = ['read', 'write', 'execute', 'network', 'browser', 'desktop', 'external', 'image', 'elevate', 'memory', 'restart', 'other'];
 const MODE_IDS = new Set(PERMISSION_MODES.map(mode => mode.id));
+const MODE_RANK = { 'read-only': 0, ask: 1, 'auto-edit': 2, full: 3 };
+export const permissionRank = mode => MODE_RANK[permissionMode(mode)] ?? 1;
 const MATRIX = {
   'read-only': { read: 'allow', write: 'deny', execute: 'deny', network: 'deny', browser: 'deny', desktop: 'deny', external: 'deny', image: 'deny', elevate: 'deny', other: 'deny' },
   ask: { read: 'allow' },
@@ -21,7 +23,19 @@ const MATRIX = {
 };
 const MAX_RULES = 200;
 
+// Inspect the whole submission, since a script may assign the key to a
+// variable before writing. This is a guard for common direct commands,
+// not a sandbox for arbitrary programs or interactive sessions.
+function writesLogonKey(command) {
+  const key = /\bsoftware[\\/]+(?:wow6432node[\\/]+)?microsoft[\\/]+windows[\\/]+currentversion[\\/]+(?:policies[\\/]+explorer[\\/]+)?run(?:once(?:ex)?)?\b/i;
+  const propertyWrite = /\b(?:set|new|copy|move|rename)-item(?:property)?\b/i;
+  const otherWrite = /\b(?:reg(?:\.exe)?["']?\s+(?:add|copy|restore)\b|(?:setvalue(?:ex)?|createsubkey)\s*\()/i;
+  return key.test(command) && (propertyWrite.test(command) || otherWrite.test(command));
+}
+
 export const isPermissionMode = value => MODE_IDS.has(value);
+/** What a permission level decides for an action kind on its own, before rules and grants. */
+export const modeDecision = (mode, kind) => MATRIX[mode]?.[ACTION_KINDS.includes(kind) ? kind : 'other'] || 'ask';
 export const permissionMode = value => isPermissionMode(value) ? value : DEFAULT_PERMISSION_MODE;
 
 function wildcard(pattern, value) {
@@ -108,9 +122,12 @@ export function suggestRule(action = {}) {
 
 export class PermissionPolicy {
   /** `getChatMode(conversationId)` returns a chat's own level, or nothing to follow the global default. */
-  constructor({ getSettings, getChatMode = () => null }) {
+  /** `guardFor(action, conversationId)` returns a deny verdict for an instruction the
+   * user gave in that chat (follow-up guards), or nothing. It can only deny. */
+  constructor({ getSettings, getChatMode = () => null, guardFor = () => null }) {
     this.getSettings = getSettings;
     this.getChatMode = getChatMode;
+    this.guardFor = guardFor;
     this.grants = new Map();
   }
   /** The global default level, changed only from Settings. */
@@ -134,20 +151,29 @@ export class PermissionPolicy {
   }
   #evaluate(action, conversationId) {
     const kind = ACTION_KINDS.includes(action.kind) ? action.kind : 'other';
+    // A chat guard outranks every level, rule and grant, and only ever denies.
+    const guarded = conversationId ? this.guardFor(action, conversationId) : null;
+    if (guarded?.decision === 'deny') return { decision: 'deny', reason: guarded.reason, guard: guarded.guard };
     const deny = this.rules.find(rule => rule.effect === 'deny' && matches(rule, action));
     if (deny) return { decision: 'deny', reason: `Blocked by your rule: ${deny.tool}${deny.match ? ` ${deny.match}` : ''}`, rule: deny };
+    if (kind === 'execute' && writesLogonKey(String(action.target || ''))) {
+      return { decision: 'deny', reason: 'Exomina blocks shell commands that register Windows startup programs. Use the application’s own startup setting. Do not retry with another shell.' };
+    }
     // An explicit "ask me" preference (memory review) is never upgraded.
     if (kind === 'memory') return { decision: 'ask', reason: 'Memory review is on.' };
     // Restarting ends every chat's run and installs a new program, so it is never automatic.
     if (kind === 'restart') return { decision: 'ask', reason: 'Restarting Exomina always asks.' };
-    const allow = this.rules.find(rule => rule.effect === 'allow' && matches(rule, action));
-    if (allow) return { decision: 'allow', reason: `Allowed by your rule: ${allow.tool}${allow.match ? ` ${allow.match}` : ''}`, rule: allow };
-    if (conversationId && (this.grants.get(conversationId) || []).some(grant => matches(grant, action))) return { decision: 'allow', reason: 'Allowed for this chat.' };
     const mode = this.modeFor(conversationId);
     const decision = MATRIX[mode][kind] || 'ask';
     const label = PERMISSION_MODES.find(item => item.id === mode).label;
     const scope = mode === this.mode ? '' : ' for this chat';
-    return { decision, mode, reason: decision === 'deny' ? `${label} mode${scope} blocks this action.` : decision === 'allow' ? `${label} mode${scope} allows this action.` : `${label} mode${scope} asks first.` };
+    // Read only is a hard ceiling: neither saved allow rules nor stale chat grants
+    // may authorize mutating, shell, browser, desktop, or external actions.
+    if (decision === 'deny') return { decision: 'deny', mode, reason: `${label} mode${scope} blocks this action.` };
+    const allow = this.rules.find(rule => rule.effect === 'allow' && matches(rule, action));
+    if (allow) return { decision: 'allow', reason: `Allowed by your rule: ${allow.tool}${allow.match ? ` ${allow.match}` : ''}`, rule: allow };
+    if (conversationId && (this.grants.get(conversationId) || []).some(grant => matches(grant, action))) return { decision: 'allow', reason: 'Allowed for this chat.' };
+    return { decision, mode, reason: decision === 'allow' ? `${label} mode${scope} allows this action.` : `${label} mode${scope} asks first.` };
   }
   grant(conversationId, rule) {
     if (!conversationId) return;
@@ -162,33 +188,46 @@ export class PermissionPolicy {
 /** Classification for the tools Exomina itself hosts. */
 export function hostAction(name, args = {}) {
   const tool = String(name || '');
-  if(tool==='skill_library')return {kind:['catalog','read'].includes(args.action)?'read':'write',tool,target:String(args.id||args.scope||'chat')};
+  if(tool==='tool_discover'||tool==='tool_details'||tool==='tool_pack')return {kind:'read',tool,target:String(args.query||args.ref||args.pack||(Array.isArray(args.packs)?args.packs.join(','):'')||'')};
+  if(tool==='exomina_call'&&typeof args.name==='string'&&args.name&&args.name!=='exomina_call')return hostAction(args.name,args.arguments&&typeof args.arguments==='object'?args.arguments:{});
+  if(tool==='verification_journeys')return {kind:'read',tool,target:String(args.id||args.action||'')};
+  if(tool==='feature_package')return {kind:['list','preview','prepare','source','discard'].includes(args.action)?'read':'execute',tool,target:String(args.path||args.id||args.previewId||'')};
+  if(tool==='task_workspace')return {kind:['status','diff'].includes(args.action)?'read':'execute',tool,target:'current chat coding workspace'};
+  if(tool==='skill_library')return {kind:['catalog','read','prepare','inspect','dependencies','scan_folder'].includes(args.action)?'read':'write',tool,target:String(args.id||args.scope||'chat')};
   if(tool==='worker_run')return {kind:args.action==='list'?'read':'execute',tool,target:String(args.id||'')};
   if(tool==='tool_pipeline')return {kind:'read',tool,target:String(args.action||'run')};
   if(tool==='spending_preview')return {kind:'read',tool,target:String(args.merchant||'')};
   if (tool === 'app_inspect') return { kind: 'read', tool, target: String(args.section || 'overview') };
   if (tool === 'app_control') return { kind: args.action === 'apply' ? 'write' : 'read', tool, target: String(args.operation || args.action || '') };
+  if (tool === 'discord_message') return {kind:args.action==='send'?'external':'read',tool,target:args.recipient?`discord:${args.recipient}`:'discord'};
   if (tool === 'model_available') return { kind: 'read', tool, target: '' };
   if (tool === 'outcome_verify') return { kind: 'read', tool, target: String(args.path || args.repo || args.buildId || args.pid || args.action || '') }; // Observes state only; a mark is chat bookkeeping.
   if (tool === 'task_refine') return {kind:'read',tool,target:String(args.action||'view')}; // Chat bookkeeping only; probes keep their own permissions.
   if (tool === 'model_consult') return { kind: 'other', tool, target: String(args.provider || '') };
+  if (tool === 'research_search') return { kind: 'read', tool, target: String(args.source || '') };
+  if (tool === 'terminal_read' || tool === 'terminal_close') return { kind: 'read', tool, target: String(args.id || '') };
+  if (tool === 'terminal_open' || tool === 'terminal_input' || tool === 'terminal_resize') return { kind: 'execute', tool, target: String(args.text || args.title || args.id || '').slice(0, 500) };
   if (tool === 'workspace_list' || tool === 'workspace_read') return { kind: 'read', tool, target: String(args.path || '.') };
   if (tool === 'audio_inspect') return { kind: 'read', tool, target: String(args.path || '') };
   if (tool.startsWith('ghidra_')) return { kind: tool === 'ghidra_edit' ? 'write' : 'read', tool, target: '' };
   if (tool.startsWith('analysis_')) return { kind: 'read', tool, target: String(args.path || args.id || '') };
-  if (tool === 'workspace_write') return { kind: 'write', tool, target: String(args.path || '') };
+  if (tool === 'workspace_write' || tool === 'workspace_edit') return { kind: 'write', tool, target: String(args.path || '') };
   if (tool === 'notes_remove_completed' || tool === 'notes_resolve' || tool === 'notes_annotate') return { kind: 'write', tool, target: String(args.id || '') };
   if (tool === 'notes_overview_cleanup') return { kind: 'write', tool, target: 'applied notebook overview' };
   if (tool === 'notes_overview') return { kind: 'read', tool, target: 'notebook overview' };
   if (tool === 'notes_list' || tool === 'notes_read') return { kind: 'read', tool, target: String(args.id || '') };
   if (tool === 'workspace_shell') return { kind: 'execute', tool, target: String(args.command || '') };
+  if (tool === 'browser_download') return { kind: args.action === 'status' ? 'read' : 'write', tool, target: String(args.path || args.downloadId || '') };
   if (tool.startsWith('browser_')) return { kind: 'browser', tool, target: String(args.url || args.selector || args.key || '') };
   if (tool.startsWith('desktop_')) return { kind: 'desktop', tool, target: '' };
   if (tool.startsWith('external_')) return { kind: 'external', tool, target: '' };
   if (tool === 'image_generate') return { kind: 'image', tool, target: '' };
+  if (tool === 'image_inspect') return { kind: 'read', tool, target: String(args.path || args.id || 'latest') };
+  if (tool === 'image_export') return { kind: 'write', tool, target: String(args.path || '') };
   if (tool === 'memory_note') return { kind: 'memory', tool, target: '' };
   if (tool === 'soul_reflect') return { kind: args.action === 'inspect' ? 'read' : 'memory', tool, target: String(args.action || '') };
-  if (['conversation_zoom','conversation_date','conversation_find'].includes(tool)) return { kind: 'read', tool, target: String(args.conversationId || '') };
+  if (['conversation_zoom','conversation_date','conversation_find','conversation_reopen'].includes(tool)) return { kind: 'read', tool, target: String(args.conversationId || '') };
+  if (tool.startsWith('ft_')) return { kind: 'external', tool, target: '' }; // Sandboxed feature tools: treated like other added tools.
   if (tool === 'extension_add') return { kind: 'execute', tool, target: [args.command, ...(Array.isArray(args.args) ? args.args : [])].map(String).join(' ') };
   if (tool === 'github_write') return { kind: 'network', tool, target: `${args.repo || ''}${args.number ? '#' + args.number : ''}` };
   if (tool.startsWith('github_')) return { kind: 'read', tool, target: String(args.repo || args.query || '') };
@@ -220,7 +259,7 @@ const ACP_KINDS = { read: 'read', search: 'read', think: 'read', edit: 'write', 
 export function acpAction(provider, call = {}) {
   const kind = ACP_KINDS[call.kind] || 'other';
   const input = call.rawInput && typeof call.rawInput === 'object' ? call.rawInput : {};
-  const target = String(input.command || input.file_path || input.path || input.url || call.locations?.[0]?.path || call.title || '').slice(0, 2000);
+  const target = String(input.command || input.CommandLine || input.file_path || input.path || input.Path || input.TargetFile || input.DirectoryPath || input.SearchPath || input.url || input.Url || call.locations?.[0]?.path || call.title || '').slice(0, 2000);
   return { kind, tool: `${provider}.${call.kind || 'tool'}`, target };
 }
 

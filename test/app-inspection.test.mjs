@@ -7,6 +7,21 @@ import {LEAN_TOOLS} from '../desktop/routing.mjs';
 
 const envelope=result=>JSON.parse(result.content[0].text);
 
+test('R&D inspection projects configuration and queued state while honoring checkpoint chat sharing and denials',async()=>{
+ const f=fixture();f.state.rndPrograms=[{id:'brief',name:'Improve fixture',objective:'Find a useful change.',sourceFolder:'C:/fixture',reservePercent:10,pendingManual:true,internal:'RND_INTERNAL_SENTINEL',steps:[{id:'own',conversationId:'chat',report:'Visible checkpoint',token:'RND_TOKEN_SENTINEL'},{id:'other',conversationId:'other',report:'RND_OTHER_REPORT_SENTINEL'},{id:'private',conversationId:'private',report:'RND_PRIVATE_REPORT_SENTINEL'}]}];
+ f.inspector.getRnd=()=>({busy:false,activeProgramId:null,internal:'RND_RUNTIME_SENTINEL'});
+ const view=await data(f.inspector,{section:'rnd'});assert.equal(view.programs[0].pendingManual,true);assert.equal(view.programs[0].steps[0].report,'Visible checkpoint');assert.equal(view.programs[0].steps[1].otherChat,true);assert.doesNotMatch(JSON.stringify(view),/RND_(?:INTERNAL|TOKEN|OTHER|PRIVATE|RUNTIME)/);
+ f.state.settings.memoryEnabled=true;const shared=await data(f.inspector,{section:'rnd'});assert.equal(shared.programs[0].steps[1].report,'RND_OTHER_REPORT_SENTINEL');assert.doesNotMatch(JSON.stringify(shared),/RND_PRIVATE/);
+ f.state.settings.permissionRules=[{effect:'deny',tool:'conversation_read',match:'other'}];await assert.rejects(data(f.inspector,{section:'rnd'}),/Blocked by your rule/);
+});
+test('R&D cached report pages recheck original checkpoint sharing and exact history deny rules',async()=>{
+ for(const revoke of [f=>f.state.settings.memoryEnabled=false,f=>f.state.settings.permissionRules=[{effect:'deny',tool:'conversation_read',match:'other'}]]){
+   const f=fixture();f.state.settings.memoryEnabled=true;f.state.rndPrograms=[{id:'brief',steps:[{id:'step',conversationId:'other',report:'Fixture checkpoint.'}]}];
+   const first=envelope(await f.inspector.call({section:'rnd',limit:10},'chat'));revoke(f);
+   await assert.rejects(f.inspector.call({section:'rnd',snapshot:first.snapshot,offset:first.nextOffset},'chat'),/sharing changed|Blocked by your rule/);
+ }
+});
+
 test('settings exposes aggregate safety counters and the specific memory pause without private guard payloads', async () => {
   const f = fixture();
   f.inspector.getGuard = () => ({ limits: { background: { hour: 30, day: 150 } }, used: { codex: { background: { hour: 30, day: 65 } } }, error: '', internal: 'PRIVATE_GUARD_SENTINEL' });
@@ -104,7 +119,7 @@ test('cached pages recheck revoked sharing, deleted chats and scoped note tasks'
 test('snapshots expire, bind every selector and reject unscoped offsets',async()=>{
   const f=fixture(),first=envelope(await f.inspector.call({section:'settings',limit:1},'chat'));
   await assert.rejects(f.inspector.call({section:'activity',snapshot:first.snapshot,offset:1},'chat'),/another read/);
-  await assert.rejects(f.inspector.call({section:'settings',offset:1},'chat'),/snapshot/);f.setTime(122000);
+  await assert.rejects(f.inspector.call({section:'settings',offset:1},'chat'),/snapshot/);f.setTime(602000);
   await assert.rejects(f.inspector.call({section:'settings',snapshot:first.snapshot,offset:1},'chat'),/expired/);
 });
 
@@ -197,9 +212,9 @@ test('alias denies use the requested chat and exact terminal rather than only th
 
 test('nested settings and cached models are projected rather than blindly copied',async()=>{
   const f=fixture();f.state.settings.appearance={theme:'ink-wash',unexpected:'APPEARANCE_SENTINEL'};f.state.settings.voice.extra='VOICE_SETTING_SENTINEL';f.state.settings.modelPreferences={unexpected:'MODEL_SETTING_SENTINEL'};
-  f.inspector.getModels=()=>({models:{codex:[{id:'model',unknown:'MODEL_PAYLOAD_SENTINEL',sessionInfo:{data:'MODEL_SESSION_SENTINEL'}}]},usage:{codex:{unknown:'USAGE_PAYLOAD_SENTINEL',windows:[{id:'window',usedPercent:10,unknown:'USAGE_WINDOW_SENTINEL'}]}}});
+  f.inspector.getModels=()=>({models:{codex:[{id:'model',unknown:'MODEL_PAYLOAD_SENTINEL',sessionInfo:{data:'MODEL_SESSION_SENTINEL'}}],claude:[{id:'claude-fable-5-2',resolvedModel:'claude-fable-5-2',requiresExplicitSelection:true}]},diagnostics:{claude:{runtimeVersion:'2.1.321',explicitReleaseCheck:'advertised',account:'MODEL_ACCOUNT_SENTINEL'}},usage:{codex:{unknown:'USAGE_PAYLOAD_SENTINEL',windows:[{id:'window',usedPercent:10,unknown:'USAGE_WINDOW_SENTINEL'}]}}});
   assert.doesNotMatch(JSON.stringify(await data(f.inspector,{section:'settings'})),/APPEARANCE_SENTINEL|VOICE_SETTING_SENTINEL|MODEL_SETTING_SENTINEL/);
-  const models=await data(f.inspector,{section:'models'});assert.equal(models.usage.codex.windows[0].usedPercent,10);assert.doesNotMatch(JSON.stringify(models),/MODEL_PAYLOAD|MODEL_SESSION|USAGE_PAYLOAD|USAGE_WINDOW/);
+  const models=await data(f.inspector,{section:'models'});assert.equal(models.usage.codex.windows[0].usedPercent,10);assert.equal(models.models.claude[0].resolvedModel,'claude-fable-5-2');assert.equal(models.diagnostics.claude.runtimeVersion,'2.1.321');assert.doesNotMatch(JSON.stringify(models),/MODEL_PAYLOAD|MODEL_SESSION|MODEL_ACCOUNT|USAGE_PAYLOAD|USAGE_WINDOW/);
 });
 
 test('unbound voice previews disclose activity only and never arbitrary preview strings',async()=>{
@@ -216,4 +231,28 @@ test('credential redaction precedes truncation and handles ANSI, key blocks and 
 test('Ask mode treats inspection and all of its continued pages as reads without extra prompts',async()=>{
   const f=fixture();f.state.settings.permissionMode='ask';let asks=0;f.inspector.authorize=async({action,conversationId})=>{const verdict=f.policy.evaluate(action,conversationId);if(verdict.decision==='ask')asks++;return verdict.decision==='allow';};
   const first=envelope(await f.inspector.call({section:'settings',limit:10},'chat'));assert.notEqual(first.nextOffset,null);const next=envelope(await f.inspector.call({section:'settings',snapshot:first.snapshot,offset:first.nextOffset,limit:10},'chat'));assert.ok(next.text);assert.equal(asks,0);
+});
+
+test('diagnostics report provider token and cache counters without text or identifiers',async()=>{
+  const f=fixture(),reply=f.state.conversations.find(c=>c.id==='chat').messages.find(m=>m.id==='reply');
+  const row=(sequence,input,cached,written)=>({sequence,inputTokens:input,cachedInputTokens:cached,cacheWriteInputTokens:written,outputTokens:9,stopObserved:true,deltaObserved:true});
+  reply.activity=[...(reply.activity||[]),{id:'native:t:u:usage',kind:'native',title:'Tokens and context',status:'done',native:{kind:'usage',provider:'claude',threadId:'THREAD_SENTINEL',turnId:'u',
+    last:{inputTokens:52000,cachedInputTokens:51000,cacheWriteInputTokens:800,outputTokens:40,totalTokens:null},total:{inputTokens:160000,cachedInputTokens:110000,cacheWriteInputTokens:48000,outputTokens:900},
+    requestObservations:{format:1,observed:2,limitReached:false,unidentifiedStartObserved:false,rows:[row(1,50000,2000,47800),row(2,52000,51000,800)]}}}];
+  const event=(await data(f.inspector,{section:'diagnostics',messageId:'reply',query:'Tokens and context'})).messages[0].events.find(item=>item.id==='native:t:u:usage');
+  assert.deepEqual(event.usage,{provider:'claude',last:{inputTokens:52000,cachedInputTokens:51000,cacheWriteInputTokens:800,outputTokens:40},total:{inputTokens:160000,cachedInputTokens:110000,cacheWriteInputTokens:48000,outputTokens:900},requests:2,firstRequest:{inputTokens:50000,cachedInputTokens:2000,cacheWriteInputTokens:47800,outputTokens:9}});
+  assert.doesNotMatch(JSON.stringify(event),/THREAD_SENTINEL/);
+});
+
+test('default app_inspect page size stays within the 8 KiB inline cap and paginates large sections', async () => {
+  const f = fixture();
+  f.inspector.getModels = () => ({connections: Array.from({length: 40}, (_, i) => ({
+    id: 'provider-' + i, name: 'Provider ' + i + ' ' + 'x'.repeat(240), connected: true, installed: true, available: true, checking: false,
+  })), models: {}, usage: {}});
+  const res = await f.inspector.call({section: 'models'}, 'chat');
+  const raw = res.content[0].text;
+  assert.ok(Buffer.byteLength(raw) <= 8192, 'default app_inspect page exceeded 8 KiB: ' + Buffer.byteLength(raw));
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.offset, 0);
+  assert.ok(parsed.nextOffset > 0 && parsed.nextOffset < parsed.totalCharacters, 'expected nextOffset for continuation');
 });

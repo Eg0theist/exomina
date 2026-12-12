@@ -9,7 +9,26 @@ import {repeatsUserRequest} from './next-prompt.mjs';
 export const NEXT_PROMPT_GATE = {gate: 'next-prompt.useful', kind: 'choice', options: ['used', 'ignored']};
 const HIDE_THRESHOLD = 0.9;
 
-const tail = (value, length) => { const text = String(value || '').replace(/\s+/g, ' ').trim(); return text.length > length ? '…' + text.slice(-length) : text; };
+function tail(value, length) {
+  const text = String(value || '');
+  let suffix = '';
+  let width = 2 * length;
+  for (let end = text.length; end > 0;) {
+    const start = Math.max(0, end - width);
+    let part = text.slice(start, end).replace(/\s+/g, ' ');
+    // Collapse a space shared by two blocks, or trim it at the end of the text.
+    if (!suffix || suffix.startsWith(' ')) {
+      part = part.trimEnd();
+    }
+    suffix = part + suffix;
+    if (suffix.trimStart().length > length) {
+      return '…' + suffix.slice(-length);
+    }
+    end = start;
+    width = 16_384;
+  }
+  return suffix.trimStart();
+}
 
 /** The text the gate sees: the suggestion plus the request and reply it follows. */
 export function nextPromptGateInput({suggestion, request, reply}) {

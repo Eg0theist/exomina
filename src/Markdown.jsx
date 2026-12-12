@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { parseChatLink } from '../desktop/chat-links.mjs';
 import SelectableText from './SelectableText.jsx';
 import { parseBlocks } from '../desktop/markdown-blocks.mjs';
-import { INLINE } from '../desktop/markdown-inline.mjs';
+import { createInlinePattern } from '../desktop/markdown-inline-scan.mjs';
 export { parseBlocks } from '../desktop/markdown-blocks.mjs';
 
 /** Clipboard write that works without the (denied) clipboard permission. */
@@ -16,8 +16,16 @@ export function copyText(text, ownerDocument = document) {
 }
 
 export function CopyButton({ text, label = 'Copy', className = '' }) {
-  const [done, setDone] = useState(false);
-  return <button type="button" className={`copy-button ${className}`} aria-label={done ? 'Copied' : label} title={done ? 'Copied' : label} onClick={event => { if (copyText(text,event.currentTarget.ownerDocument)) { setDone(true); setTimeout(() => setDone(false), 1400); } }}>{done ? <Check size={13} /> : <Copy size={13} />}{className.includes('labelled') && <span>{done ? 'Copied' : label}</span>}</button>;
+  const [status, setStatus] = useState('idle'), reset = useRef(null);
+  useEffect(() => { setStatus('idle'); return () => clearTimeout(reset.current); }, [text]);
+  const done = status === 'copied', failed = status === 'failed';
+  const caption = done ? 'Copied' : label, failure = 'Copy failed. Select the text and copy it.';
+  return <span className="copy-control"><button type="button" className={`copy-button ${className}`} aria-label={caption} title={failed ? failure : caption} onClick={event => {
+    clearTimeout(reset.current);
+    const copied = copyText(text, event.currentTarget.ownerDocument);
+    setStatus(copied ? 'copied' : 'failed');
+    if (copied) reset.current = setTimeout(() => setStatus('idle'), 1400);
+  }}>{done ? <Check size={13} /> : <Copy size={13} />}{className.includes('labelled') && <span>{caption}</span>}</button>{failed && <span className="copy-error" role="alert">{failure}</span>}</span>;
 }
 
 
@@ -25,18 +33,27 @@ export function CopyButton({ text, label = 'Copy', className = '' }) {
 function inline(source, start, mark, onLink, keyBase = '') {
   const output = []; let cursor = 0, index = 0, match;
   const text = source;
-  const pattern = new RegExp(INLINE.source, INLINE.flags);
+  const pattern = createInlinePattern();
   while ((match = pattern.exec(text))) {
     if (match.index > cursor) output.push(<React.Fragment key={`${keyBase}t${index++}`}>{mark(text.slice(cursor, match.index), start + cursor)}</React.Fragment>);
     const at = start + match.index, key = `${keyBase}i${index++}`;
-    if (match[1]) { const offset = match[1].length, url = match[2], body = mark(url, at + offset), link = parseChatLink(url); output.push(<code key={key}>{link ? <a href={url} onClick={event => { if (onLink) { event.preventDefault(); onLink(url); } }} title={url}>{body}</a> : body}</code>); }
+    if (match[1]) {
+      const offset = match[1].length, url = match[2], body = mark(url, at + offset), link = parseChatLink(url);
+      const isApp = link?.kind === 'app';
+      output.push(<code key={key}>{link ? <a className={isApp ? 'app-nav-link' : undefined} href={url} onClick={event => { if (onLink) { event.preventDefault(); onLink(url); } }} title={isApp ? `Go to ${link.label}` : url}>{body}</a> : body}</code>);
+    }
     else if (match[3] !== undefined || match[4] !== undefined) { const body = match[3] ?? match[4]; output.push(<strong key={key}>{inline(body, at + 2, mark, onLink, key)}</strong>); }
     else if (match[5] !== undefined) output.push(<del key={key}>{inline(match[5], at + 2, mark, onLink, key)}</del>);
     else if (match[6] !== undefined || match[7] !== undefined) output.push(<em key={key}>{inline(match[6] ?? match[7], at + 1, mark, onLink, key)}</em>);
     else if (match[8] !== undefined) {
       const url = match[9].trim().replace(/^<(.*)>$/, '$1');
-      output.push(parseChatLink(url) ? <a key={key} href={url} onClick={event => { if (onLink) { event.preventDefault(); onLink(url); } }} title={url}>{inline(match[8], at + 1, mark, onLink, key)}</a> : <React.Fragment key={key}>{mark(match[0], at)}</React.Fragment>);
-    } else if (match[10]) { const url = match[10]; output.push(<a key={key} href={url} onClick={event => { if (onLink) { event.preventDefault(); onLink(url); } }}>{mark(url, at)}</a>); }
+      const link = parseChatLink(url);
+      const isApp = link?.kind === 'app';
+      output.push(link ? <a key={key} className={isApp ? 'app-nav-link' : undefined} href={url} onClick={event => { if (onLink) { event.preventDefault(); onLink(url); } }} title={isApp ? `Go to ${link.label}` : url}>{inline(match[8], at + 1, mark, onLink, key)}</a> : <React.Fragment key={key}>{mark(match[0], at)}</React.Fragment>);
+    } else if (match[10]) {
+      const url = match[10], link = parseChatLink(url), isApp = link?.kind === 'app';
+      output.push(link ? <a key={key} className={isApp ? 'app-nav-link' : undefined} href={url} onClick={event => { if (onLink) { event.preventDefault(); onLink(url); } }} title={isApp ? `Go to ${link.label}` : undefined}>{mark(url, at)}</a> : <React.Fragment key={key}>{mark(url, at)}</React.Fragment>);
+    }
     cursor = match.index + match[0].length;
   }
   if (cursor < text.length) output.push(<React.Fragment key={`${keyBase}t${index++}`}>{mark(text.slice(cursor), start + cursor)}</React.Fragment>);

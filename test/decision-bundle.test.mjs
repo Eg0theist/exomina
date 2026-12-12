@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, readFile, writeFile} from 'node:fs/promises';
+import {readFile, writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import os from 'node:os';
+import {temporaryDirectory} from './support/temporary-directory.mjs';
 import path from 'node:path';
 import {MemoryStore} from '../desktop/memory.mjs';
 import {DecisionLayer} from '../desktop/decision-layer.mjs';
@@ -13,8 +13,8 @@ import {createAttentionNotifier} from '../desktop/attention-notify.mjs';
 import {assessBusy, BUSY_PROBE} from '../desktop/decision-busy.mjs';
 import {NLI_MODELS, NliRuntime, downloadNliModel, nliScores, nliProbabilities} from '../desktop/decision-nli.mjs';
 
-test('Mark all as viewed covers notes beyond a 500-note listing and preserves content', async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(),'exomina-view-all-'));
+test('Mark all as viewed covers notes beyond a 500-note listing and preserves content', async t => {
+  const directory = await temporaryDirectory(t, 'exomina-view-all-');
   const memory = new MemoryStore(directory);
   try {
     for(let i=0;i<515;i++)await memory.note('Synthetic note '+i);
@@ -28,8 +28,8 @@ test('Mark all as viewed covers notes beyond a 500-note listing and preserves co
   } finally { memory.close(); }
 });
 
-test('deleting a source erases its excerpts and invalidates its trained classifier durably', async () => {
-  const directory=await mkdtemp(path.join(os.tmpdir(),'exomina-decision-cleanup-')),file=path.join(directory,'decisions.json');
+test('deleting a source erases its excerpts and invalidates its trained classifier durably', async t => {
+  const directory=await temporaryDirectory(t, 'exomina-decision-cleanup-'),file=path.join(directory,'decisions.json');
   const layer=new DecisionLayer({file});
   for(let i=0;i<50;i++)await layer.record({gate:'test',kind:'noul',input:'deleted secret '+i,answer:i%2===0,source:'chat-a'});
   await layer.record({gate:'test',kind:'noul',input:'keep this',answer:true,source:'chat-b'});
@@ -123,8 +123,8 @@ test('quiet time suppresses audio; GPU render and video-encode engines are sampl
   assert.equal(assessBusy(JSON.stringify({gpu:[{pid:99999,name:'blender',load:95}]})).busy,true);
 });
 
-test('Tier 2 verifies files, uses paired token types and serializes release behind inference', async () => {
-  const root=await mkdtemp(path.join(os.tmpdir(),'exomina-nli-'));
+test('Tier 2 verifies files, uses paired token types and serializes release behind inference', async t => {
+  const root=await temporaryDirectory(t, 'exomina-nli-');
   const bytes=new Map([['config.json',Buffer.from(JSON.stringify({id2label:{0:'contradiction',1:'entailment'}}))],['tokenizer_config.json',Buffer.from('{}')],['tokenizer.json',Buffer.from('{}')],['onnx/model_quantized.onnx',Buffer.from('synthetic-model')]]);
   NLI_MODELS.fixture={id:'fixture',revision:'pinned',repo:'synthetic',files:[...bytes].map(([name,value])=>({name,size:value.length,sha256:createHash('sha256').update(value).digest('hex')}))};
   let released=false,feeds;
@@ -191,13 +191,15 @@ test('a failed notification attempt is retried without consuming a reminder', as
   notify(question);await timer.fire();assert.equal(notes.length,0);assert.equal(await timer.fire(),30000);assert.equal(notes[0].reminder,false);notify.close();
 });
 
-test('real folder notifications run a saved task locally without an AI service', async () => {
-  const directory=await mkdtemp(path.join(os.tmpdir(),'exomina-folder-trigger-'));
+test('real folder notifications run a saved task locally without an AI service', async t => {
+  const directory=await temporaryDirectory(t, 'exomina-folder-trigger-');
   const store={state:{settings:{agent:{enabled:true,dailyBudget:1}},schedules:[{id:'task'}]},save:async()=>{}};
   let result;
   const agent=new AgentTriggers({store,runTask:async(id,extra)=>{result={id,extra};return {status:'complete'};},setTimer:(fn,ms)=>setTimeout(fn,Math.min(ms,20))});
   try {
     await agent.saveTrigger({...triggerInput('actual folder'),folder:directory,filter:'*.txt'});
+    // The watcher binds and verifies the folder asynchronously; a file written earlier is never observed.
+    await Promise.all([...agent.watchers.values()].map(entry=>entry.watcher.ready));
     await writeFile(path.join(directory,'report.txt'),'Synthetic event, no private data.','utf8');
     for(let i=0;i<100&&!result;i++)await new Promise(resolve=>setTimeout(resolve,20));
     assert.equal(result?.id,'task');assert.match(result.extra,/report.txt/);assert.equal(agent.runsToday(),1);

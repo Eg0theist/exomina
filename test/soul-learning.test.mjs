@@ -184,3 +184,112 @@ test('speech applies both the current topic and voice patterns, without leaking 
   assert.match(prefs, /PATTERN_technical/); assert.match(prefs, /PATTERN_voice/); assert.doesNotMatch(prefs, /PATTERN_creative/);
   assert.match(prefs, /spoken technical/);
 });
+
+test('reflection runs across all subscription providers while excluding local, API and explicit-only models', () => {
+  const all = [
+    { provider: 'antigravity', model: 'gemini-4-neon', available: true, efforts: ['low', 'high'] },
+    { provider: 'antigravity', model: 'gemini-3.8-flash', available: true, efforts: ['low', 'high'] },
+    { provider: 'grok', model: 'grok-fast', available: true, efforts: [] },
+    { provider: 'claude', model: 'claude-fable-5-2', available: true, requiresExplicitSelection: true, efforts: ['low'] },
+  ];
+  assert.equal(chooseSoulModel(all, {}, 'antigravity')?.model, 'gemini-3.8-flash');
+  assert.equal(chooseSoulModel(all, {}, 'antigravity')?.effort, 'low');
+  assert.equal(chooseSoulModel([all[2]], {}, 'grok')?.provider, 'grok');
+  assert.equal(chooseSoulModel([all[3]], {}, 'claude'), null, 'explicit-only model is skipped automatically');
+  assert.equal(chooseSoulModel([all[3]], { provider: 'claude', model: 'claude-fable-5-2' }, 'claude')?.model, 'claude-fable-5-2');
+});
+
+test('reflection captures live follow-ups, tolerates trivial punctuation drift, and accepts natural voice praise', () => {
+  const chat = {
+    id: 'fu-chat',
+    provider: 'antigravity',
+    messages: [
+      { id: 'u0', role: 'user', content: 'Run the sweep.' },
+      {
+        id: 'a0',
+        role: 'assistant',
+        content: 'Sweep ran in 4 minutes with 0 spills and clean prose.',
+        followups: [
+          { id: 'f1', question: 'Make technical summaries way more digestible so I can follow without decoding jargon.', answer: 'Fair catch, I will keep technical explanations plain and conceptual.' },
+          { id: 'f2', question: 'Your answers to:\nPick a mode?\nUser answer: Fast', answer: 'Recorded.' },
+          { id: 'f3', question: 'Way better, not a wall of jargon this time! Spot on.', answer: 'Glad that landed.' },
+        ],
+      },
+      { id: 'u1', role: 'user', content: 'Keep that readable voice when we debug next.' },
+      { id: 'a1', role: 'assistant', content: 'Will do: plain explanation first, plumbing second, and zero commit-log dumps.' },
+    ],
+  };
+  const window = soulLearningWindow(chat, normalizeSoulLearning());
+  assert.ok(window, 'completed follow-ups count toward learning window');
+  assert.ok(window.turns.some(t => t.id === 'followup:f1' && /digestible/.test(t.user)));
+  assert.ok(!window.turns.some(t => /Pick a mode/.test(t.user)), 'question-card echoes stay excluded');
+
+  // Natural contrastive praise + excerpt with digits passes; negated praise still throws.
+  const naturalExample = {
+    messageId: 'followup-reply:f1',
+    feedbackMessageId: 'followup:f3',
+    quote: 'Way better, not a wall of jargon this time! Spot on.',
+    excerpt: 'Fair catch, I will keep technical explanations plain and conceptual.',
+    reason: 'Direct, readable tone landed well.',
+    scope: 'technical',
+  };
+  const withEx = applySoulReflection({}, { observations: [], examples: [naturalExample] }, window);
+  assert.equal(withEx.examples.length, 1);
+
+  // Excerpt containing digits and inline code passes when nonpersonal and safe.
+  const digitChat = makeChat('d', ['Check the build.', 'Spot on, super clear breakdown!', 'Next task please.']);
+  digitChat.messages[1].content = 'The 3 checks passed in `antigravity-acp.mjs` without spawning a window.';
+  const digitWin = soulLearningWindow(digitChat, normalizeSoulLearning());
+  const digitState = applySoulReflection({}, {
+    observations: [],
+    examples: [{ messageId: 'd-a0', feedbackMessageId: 'd-u1', quote: 'Spot on, super clear breakdown!', excerpt: digitChat.messages[1].content, reason: 'Clear technical summary.', scope: 'technical' }],
+  }, digitWin);
+  assert.equal(digitState.examples.length, 1);
+
+  // Trivial whitespace/smart-quote/trailing-period differences confirm existing observation cleanly.
+  const w1 = soulLearningWindow(makeChat('p1'), normalizeSoulLearning());
+  let st = applySoulReflection({}, proposal(w1, ['p1-u0']), w1);
+  const w2 = soulLearningWindow(makeChat('p2', ['Keep technical updates plain and readable.', 'Second message here.', 'Third message here.']), normalizeSoulLearning());
+  st = applySoulReflection(st, {
+    observations: [{
+      key: 'plain-technical',
+      text: 'Give plain technical updates   that make the reasoning visible',
+      scope: 'technical',
+      dimension: 'register',
+      stance: 'support',
+      evidence: [{ messageId: 'p2-u0', quote: 'Keep technical updates plain and readable.' }],
+      conflicts: [],
+    }],
+    examples: [],
+  }, w2);
+  assert.equal(st.observations[0].status, 'learned');
+  assert.equal(st.observations[0].text, 'Give plain technical updates that make the reasoning visible.');
+});
+
+test('background reflection can grow own continuity from verified replies and salvage valid items when one fails', async () => {
+  const chat = makeChat('self1', ['Why did we test against the old code?', 'Nice, that actually makes total sense.', 'Let us keep going with the next step.']);
+  chat.messages[1].content = 'A check that cannot fail proves nothing to me, so I run new tests against the unpatched code first.';
+  const f = fixture({
+    chat,
+    execute: async () => ({
+      text: JSON.stringify({
+        observations: [
+          { key: 'digestible-briefings', text: 'Explain technical fixes conceptually before naming files.', scope: 'technical', dimension: 'register', stance: 'support', evidence: [{ messageId: 'self1-u0', quote: 'Why did we test against the old code?' }], conflicts: [] },
+        ],
+        examples: [
+          { messageId: 'self1-a0', feedbackMessageId: 'self1-u2', quote: 'Let us keep going with the next step.', excerpt: chat.messages[1].content, reason: 'Invalid mere continuation should be salvaged past.', scope: 'technical' },
+        ],
+        self: [
+          { action: 'self_add', kind: 'manner', text: 'I run new checks against broken code first so I know they actually catch the fault.', messageId: 'self1-a0', quote: 'A check that cannot fail proves nothing to me, so I run new tests against the unpatched code first.' },
+        ],
+      }),
+    }),
+  });
+  await f.service.run('self1');
+  assert.equal(f.value.soul.learning.observations.length, 1, 'valid observation saved despite bad example');
+  assert.equal(f.value.soul.learning.examples.length, 0, 'invalid continuation example rejected');
+  assert.equal(f.value.soul.self.entries.length, 1, 'host-verified own-continuity entry added');
+  assert.equal(f.value.soul.self.entries[0].kind, 'manner');
+  assert.equal(f.value.soul.learning.reviews.at(-1).status, 'complete');
+  f.service.close();
+});

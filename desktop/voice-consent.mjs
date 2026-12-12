@@ -8,10 +8,22 @@ export const AI_VOICE_DISCLOSURE=Object.freeze({
 });
 
 export async function persistAiVoiceAcknowledgment({settings,version,persist,onChange=()=>{}}){
- const transaction=beginSettingsTransaction(settings,{voicePatch:{aiVoiceAcknowledged:version}});
- settings.voice=patchVoice(settings.voice,{aiVoiceAcknowledged:version});
- try{await persist();transaction.commit();onChange();}
- catch(error){try{await transaction.rollback({persist,onRestore:onChange});}catch(rollback){throw new Error(`${error.message} Restoring the previous voice acknowledgment also failed: ${rollback.message}`,{cause:error});}throw error;}
+ const voicePatch = {aiVoiceAcknowledged: version};
+ const transaction = await beginSettingsTransaction(settings, {voicePatch});
+ try {
+  settings.voice = patchVoice(settings.voice, voicePatch);
+  await persist();
+  transaction.commit();
+  onChange();
+ } catch (error) {
+  try {
+   await transaction.rollback({persist, onRestore: onChange});
+  } catch (rollback) {
+   const message = 'Restoring the previous voice acknowledgment also failed:';
+   throw Error(`${error.message} ${message} ${rollback.message}`, {cause: error});
+  }
+  throw error;
+ }
 }
 
 /** Reject a context prepared across a chat, permission or sharing change. */

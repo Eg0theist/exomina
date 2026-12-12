@@ -18,7 +18,7 @@ const available = process.platform === 'win32' && fs.existsSync(nativeRuntime) &
 const registryCommand = '%windir%\\System32\\REG.exe QUERY HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography /v MachineGuid';
 const bunPath = value => value.replaceAll('\\', '/').replace(/([\s"'\\])/g, '\\$1');
 
-function mockPreload(platform = 'win32') {
+function mockPreload(platform = 'win32', ErrorImpl = Error) {
   const calls = [], child = { fixture: 'original-child' }, result = Buffer.from('original-sync-result');
   const cp = {};
   for (const name of ['exec', 'execFile', 'spawn', 'execSync', 'execFileSync', 'spawnSync', 'fork']) {
@@ -45,7 +45,7 @@ function mockPreload(platform = 'win32') {
       if (name === 'node:module') return { syncBuiltinESMExports() { esmSyncs++; } };
       throw new Error(`Unexpected preload dependency: ${name}`);
     },
-    process: { platform, versions: {} }, Error, Reflect, Promise,
+    process: { platform, versions: {} }, Error: ErrorImpl, Reflect, Promise,
   };
   vm.runInNewContext(fs.readFileSync(path.join(providerDir, 'provider-diagnostics.cjs'), 'utf8'), sandbox, { filename: 'trusted-provider-preload.cjs' });
   return { cp, calls, child, result, esmSyncs };
@@ -115,7 +115,24 @@ test('provider promisified exec and execFile retain streams, child handles and h
   }
 });
 
-test('native Claude suppresses only its optional MachineGuid detector and keeps ordinary shell calls', { skip: !available, timeout: 25000 }, async () => {
+test('provider preload never intercepts or answers a provider command, whatever its caller', async () => {
+  // Earlier versions answered one registry query themselves when its stack
+  // matched a pinned Claude file. Emulate that exact caller: the command must
+  // still reach the original exec, hidden, and return the original output.
+  // V8 stores `stack` on each instance, so it must be replaced per instance.
+  class CallerError extends Error {
+    constructor(...args) { super(...args); Object.defineProperty(this, 'stack', { value: ['Error', '    at o (B:/~BUN/root/chunk-8enjdnr4.js:1:1)'].join('\n') }); }
+  }
+  const { cp, calls } = mockPreload('win32', CallerError);
+  const output = await promisify(cp.exec)(registryCommand);
+  assert.deepEqual(output, { stdout: 'original-stdout', stderr: 'original-stderr' });
+  const call = calls.at(-1);
+  assert.equal(call.name, 'exec:promise');
+  assert.equal(call.args[0], registryCommand);
+  assert.equal(call.args[1].windowsHide, true);
+});
+
+test('native Claude runs its own commands unchanged under the preload, including its MachineGuid lookup', { skip: !available, timeout: 25000 }, async () => {
   const knownWorkspace = 'C:/Program Files/Exomina/Workspace';
   const base = process.env.EXOMINA_DIAGNOSTIC_PROBE_DIR || (fs.existsSync(knownWorkspace) ? knownWorkspace : path.join(root, '.verification'));
   const probeRoot = path.join(base, `provider-diagnostics-native-${randomUUID()}`);
@@ -198,10 +215,12 @@ test('native Claude suppresses only its optional MachineGuid detector and keeps 
   }
   const baseline = await initialize('flags-only-baseline', true);
   assert.equal(baseline.code, 0); assert.equal(baseline.success, true);
-  assert.equal(baseline.registryCommands, 1, 'The real native detector must reproduce through the fake shell');
+  // 2.1.321 no longer starts this diagnostic with the supported disable flags.
+  // Older bundled runtimes started it once; neither may start more than once.
+  assert.ok(baseline.registryCommands <= 1, 'The flags-only runtime may omit its optional registry detector');
   const patched = await initialize('final-host-preload');
   assert.equal(patched.code, 0); assert.equal(patched.success, true);
-  assert.equal(patched.registryCommands, 0, 'The optional detector must not start its registry shell');
+  assert.equal(patched.registryCommands, baseline.registryCommands, 'The preload must not suppress or add provider commands');
   const forwarding = await initialize('ordinary-command-forwarding', false, true);
   assert.equal(forwarding.code, 0); assert.equal(forwarding.success, true);
   assert.equal(forwarding.registryCommands, 2, 'Both ordinary identical commands must execute through the fake shell');

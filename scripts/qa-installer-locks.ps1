@@ -1,4 +1,5 @@
 param([string]$Output = (Join-Path $PSScriptRoot '..\.verification\installer-locks'))
+if ($env:EXOMINA_RND_STEP -eq '1') { throw 'Installer QA runs in owner adoption and packaging, not in R&D steps.' }
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security') -ErrorAction Stop
 $source=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'install-windows.ps1'))
@@ -25,7 +26,7 @@ try{
  [IO.File]::WriteAllText((Join-Path $build 'resources\app.asar'),'synthetic only')
  [IO.File]::WriteAllText((Join-Path $build 'exomina.build.json'),'{"id":"test-activation-build"}')
  Set-Location -LiteralPath $app;[Environment]::CurrentDirectory=$app
- $program=Install-Program $build $fixtureHome
+ $program=Install-Program $build $fixtureHome $BuildId $ExpectedManifest $ExpectedManifestHash $UpdateLauncherPid
  Assert ([IO.File]::Exists((Join-Path $app 'Exomina.exe'))) 'New program missing'
  Assert ([IO.File]::ReadAllText((Join-Path $program.previous 'old.txt')) -eq 'old') 'Previous program changed'
  Assert ([Environment]::CurrentDirectory -eq $fixtureHome) 'Native cwd was not released'

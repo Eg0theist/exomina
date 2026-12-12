@@ -1,0 +1,850 @@
+/* Rapture Derelict: a flooded, abandoned Art Deco picture house. Theme tokens only.
+   The room is one wide plate; everything the interface needs is an object in that room:
+   the conversation is thrown onto a tarpaulin hung on chains, the message box is a cast-iron
+   console bolted to the mezzanine rail, the sidebar and bars are the same corroded bulkhead plating. */
+
+/* ---------- Shared material: corroded riveted steel ---------- */
+[data-theme="rapture"] :is(.sidebar,.topbar,.composer,.content-page,.window-header){
+  background-color:var(--t-ground);
+  background-image:
+    linear-gradient(180deg,color-mix(in oklab,var(--t-ground) 30%,transparent),color-mix(in oklab,var(--t-ground) 52%,transparent)),
+    var(--rap-steel,none);
+  background-size:auto,460px auto;
+  background-position:0 0,0 0;
+}
+[data-theme="rapture"] .main-shell{position:relative;isolation:isolate;overflow:hidden;background:var(--t-ground)}
+[data-theme="rapture"] .main-shell>:is(.chat-page,.topbar,.content-page){position:relative;z-index:1}
+[data-theme="rapture"] .chat-page{background:transparent}
+[data-theme="rapture"] .chat-page .chat-scroll{-webkit-mask-image:linear-gradient(to bottom,transparent calc(var(--rap-sheet-s,.6)*70px),var(--t-shadow) calc(var(--rap-sheet-s,.6)*190px),var(--t-shadow) calc(100% - var(--rap-sheet-s,.6)*90px),transparent calc(100% - 14px));mask-image:linear-gradient(to bottom,transparent calc(var(--rap-sheet-s,.6)*70px),var(--t-shadow) calc(var(--rap-sheet-s,.6)*190px),var(--t-shadow) calc(100% - var(--rap-sheet-s,.6)*90px),transparent calc(100% - 14px))}
+[data-theme="rapture"] .chat-page .messages{padding-top:calc(var(--rap-sheet-s,.6)*185px)}
+
+/* Sidebar: a wall of bulkhead plate with a weeping seam; chats are brass label holders. */
+[data-theme="rapture"] .sidebar{
+  border-right:0;
+  box-shadow:
+    inset -1px 0 color-mix(in oklab,var(--t-shadow) 80%,transparent),
+    inset -3px 0 color-mix(in oklab,var(--t-warm) 22%,transparent),
+    inset -4px 0 color-mix(in oklab,var(--t-shadow) 70%,transparent),
+    8px 0 34px color-mix(in oklab,var(--t-shadow) 70%,transparent);
+}
+[data-theme="rapture"] .sidebar{
+  background-image:
+    radial-gradient(circle,color-mix(in oklab,var(--t-accent) 34%,var(--t-ground)) 0 2px,color-mix(in oklab,var(--t-shadow) 80%,transparent) 2.6px 3.6px,transparent 4px),
+    linear-gradient(180deg,color-mix(in oklab,var(--t-ground) 30%,transparent),color-mix(in oklab,var(--t-ground) 52%,transparent)),
+    var(--rap-steel,none);
+  background-size:8px 46px,auto,460px auto;
+  background-position:calc(100% - 8px) 14px,0 0,0 0;
+  background-repeat:repeat-y,repeat,repeat;
+}
+[data-theme="rapture"] :is(.nav-item.active,.chat-item.selected){
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-accent) 22%,var(--t-ground)),color-mix(in oklab,var(--t-warm) 12%,var(--t-ground)));
+  border-radius:3px;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab,var(--t-accent) 40%,transparent),
+    inset 0 1px color-mix(in oklab,var(--t-ink) 16%,transparent),
+    0 2px 6px color-mix(in oklab,var(--t-shadow) 70%,transparent);
+}
+[data-theme="rapture"] :is(.nav-item,.chat-item){border-radius:3px}
+[data-theme="rapture"] :is(.nav-item,.chat-item):hover{background:color-mix(in oklab,var(--t-accent) 9%,transparent)}
+
+/* Top bar: a girder with a rust-stained lower flange. */
+[data-theme="rapture"] .topbar{
+  border-bottom:0;
+  box-shadow:
+    inset 0 -1px color-mix(in oklab,var(--t-shadow) 85%,transparent),
+    inset 0 -4px color-mix(in oklab,var(--t-warm) 20%,transparent),
+    inset 0 -5px color-mix(in oklab,var(--t-shadow) 60%,transparent),
+    0 10px 26px color-mix(in oklab,var(--t-shadow) 62%,transparent);
+}
+[data-theme="rapture"] .topbar-heading{letter-spacing:.14em;text-transform:uppercase;font-size:11.5px;color:color-mix(in oklab,var(--t-accent) 70%,var(--t-ink))}
+
+/* Conversation: pinned physical paper artifacts on the tarpaulin.
+   Your messages are compact warm-manila typed notes held by a single tack; replies are matching
+   weathered antique rag-paper dispatch sheets pinned plumb by two rusted brass corner tacks. */
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant:not(.message-placeholder),
+html[data-theme="rapture"] .app-frame[data-hud="hidden"] .chat-page .messages .message.assistant:not(.message-placeholder){
+  --rap-paper:color-mix(in oklab,color-mix(in oklab,var(--t-ink) 88%,var(--t-accent)) 76%,var(--t-ground));
+  --rap-paper-slip:color-mix(in oklab,color-mix(in oklab,var(--t-ink) 82%,var(--t-accent)) 68%,var(--t-ground));
+  --rap-paper-deep:color-mix(in oklab,color-mix(in oklab,var(--t-ink) 74%,var(--t-warm)) 60%,var(--t-ground));
+  --rap-ink:color-mix(in oklab,var(--t-shadow) 90%,var(--t-warm));
+  --rap-ink-2:color-mix(in oklab,var(--t-shadow) 76%,var(--t-warm));
+  --rap-ink-3:color-mix(in oklab,var(--t-shadow) 62%,var(--t-warm));
+  --rap-ink-rust:color-mix(in oklab,var(--t-shadow) 48%,var(--t-danger));
+  --rap-ink-rule:color-mix(in oklab,var(--t-shadow) 24%,transparent);
+  --rap-ink-rule-strong:color-mix(in oklab,var(--t-shadow) 42%,transparent);
+  --bg:var(--rap-paper-deep);
+  --surface:var(--rap-paper-slip);
+  --surface-2:var(--rap-paper-deep);
+  --surface-3:color-mix(in oklab,var(--rap-paper-deep) 86%,var(--t-shadow));
+  --panel:var(--rap-paper-slip);
+  --raised:var(--rap-paper-deep);
+  --line:var(--rap-ink-rule);
+  --line-strong:var(--rap-ink-rule-strong);
+  --border:var(--rap-ink-rule-strong);
+  --text:var(--rap-ink);
+  --text-2:var(--rap-ink-2);
+  --text-3:var(--rap-ink-3);
+  --muted:var(--rap-ink-3);
+  --dim:var(--rap-ink-3);
+  --accent:var(--rap-ink-rust);
+  --accent-soft:color-mix(in oklab,var(--t-danger) 14%,transparent);
+  --warn:color-mix(in oklab,var(--t-shadow) 56%,var(--t-warm));
+  --warn-soft:color-mix(in oklab,var(--t-warm) 18%,transparent);
+  --danger:color-mix(in oklab,var(--t-shadow) 42%,var(--t-danger));
+  --danger-soft:color-mix(in oklab,var(--t-danger) 16%,transparent);
+  --chat-prose:var(--rap-ink);
+  --chat-title:var(--rap-ink);
+  --chat-emphasis:var(--rap-ink);
+  --chat-code:var(--rap-ink);
+  --chat-quote:var(--rap-ink-2);
+  position:relative;
+  margin:0 0 24px;
+  padding:22px 28px 18px;
+  border-radius:1px;
+  color:var(--rap-ink);
+  background-color:var(--rap-paper);
+  background-image:
+    radial-gradient(ellipse 88% 70% at 22% 10%,color-mix(in oklab,var(--t-ink) 18%,transparent),transparent 64%),
+    linear-gradient(166deg,transparent 0 54%,color-mix(in oklab,var(--t-warm) 24%,transparent) 84%,color-mix(in oklab,var(--t-shadow) 24%,transparent) 100%),
+    linear-gradient(0deg,color-mix(in oklab,var(--t-shadow) 10%,transparent) 0%,transparent 16%),
+    var(--rap-cloth,none);
+  background-size:100% 100%,100% 100%,100% 100%,340px auto;
+  background-blend-mode:normal,normal,normal,soft-light;
+  border:0;
+  box-shadow:
+    inset 0 0 28px color-mix(in oklab,var(--t-warm) 28%,transparent),
+    inset 0 0 0 1px color-mix(in oklab,var(--t-shadow) 24%,transparent),
+    inset 0 1px 0 color-mix(in oklab,var(--t-ink) 34%,transparent),
+    0 1px 0 color-mix(in oklab,var(--t-shadow) 92%,transparent),
+    3px 10px 22px color-mix(in oklab,var(--t-shadow) 84%,transparent);
+  backdrop-filter:none;
+}
+html[data-theme="rapture"] .app-frame[data-hud="hidden"] .chat-page .messages .message.assistant:not(.message-placeholder){
+  margin:0 0 30px;
+  padding:24px 30px 20px;
+}
+/* Two rusted brass tacks pinning the paper sheet straight to the tarpaulin (matching the user note's tack). */
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant:not(.message-placeholder)::before,
+html[data-theme="rapture"] .app-frame[data-hud="hidden"] .chat-page .messages .message.assistant:not(.message-placeholder)::before{
+  content:"";
+  position:absolute;
+  left:20px;right:20px;top:-5px;bottom:auto;
+  width:auto;height:12px;
+  border-radius:0;
+  pointer-events:none;
+  z-index:2;
+  opacity:1;
+  transform:none;
+  animation:none;
+  box-shadow:none;
+  background:
+    radial-gradient(circle at 36% 32%,color-mix(in oklab,var(--t-accent) 72%,var(--t-ink)),color-mix(in oklab,var(--t-warm) 40%,var(--t-shadow)) 52%,color-mix(in oklab,var(--t-shadow) 92%,transparent) 74%,transparent 76%) left top / 12px 12px no-repeat,
+    radial-gradient(circle at 36% 32%,color-mix(in oklab,var(--t-accent) 72%,var(--t-ink)),color-mix(in oklab,var(--t-warm) 40%,var(--t-shadow)) 52%,color-mix(in oklab,var(--t-shadow) 92%,transparent) 74%,transparent 76%) right top / 12px 12px no-repeat;
+  filter:drop-shadow(1px 3px 2px color-mix(in oklab,var(--t-shadow) 76%,transparent));
+}
+/* Fine Art Deco printed inner hairline frame with dark sepia corner brackets. */
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant:not(.message-placeholder)::after,
+html[data-theme="rapture"] .app-frame[data-hud="hidden"] .chat-page .messages .message.assistant:not(.message-placeholder)::after{
+  content:"";
+  position:absolute;
+  inset:7px;
+  width:auto;height:auto;margin:0;
+  border-radius:0;
+  pointer-events:none;
+  z-index:0;
+  opacity:1;
+  transform:none;
+  animation:none;
+  border:1px solid color-mix(in oklab,var(--t-shadow) 16%,transparent);
+  background:
+    linear-gradient(var(--rap-ink-2),var(--rap-ink-2)) left top / 12px 1px no-repeat,
+    linear-gradient(var(--rap-ink-2),var(--rap-ink-2)) left top / 1px 12px no-repeat,
+    linear-gradient(var(--rap-ink-2),var(--rap-ink-2)) right top / 12px 1px no-repeat,
+    linear-gradient(var(--rap-ink-2),var(--rap-ink-2)) right top / 1px 12px no-repeat,
+    linear-gradient(var(--rap-ink-2),var(--rap-ink-2)) left bottom / 12px 1px no-repeat,
+    linear-gradient(var(--rap-ink-2),var(--rap-ink-2)) left bottom / 1px 12px no-repeat,
+    linear-gradient(var(--rap-ink-2),var(--rap-ink-2)) right bottom / 12px 1px no-repeat,
+    linear-gradient(var(--rap-ink-2),var(--rap-ink-2)) right bottom / 1px 12px no-repeat;
+  box-shadow:none;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant:not(.message-placeholder)>*{position:relative;z-index:1}
+/* While a reply streams, the inner printed border pulses softly like a warm work lamp. */
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant.is-streaming:not(.message-placeholder)::after,
+html[data-theme="rapture"] .app-frame[data-hud="hidden"] .chat-page .messages .message.assistant.is-streaming:not(.message-placeholder)::after{
+  border-color:color-mix(in oklab,var(--rap-ink-rust) 56%,transparent);
+  box-shadow:inset 0 0 18px color-mix(in oklab,var(--t-warm) 22%,transparent);
+  animation:rapture-folio-live 2.2s ease-in-out infinite;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant.has-error:not(.message-placeholder){
+  box-shadow:
+    inset 4px 0 0 var(--rap-ink-rust),
+    inset 0 0 28px color-mix(in oklab,var(--t-danger) 18%,transparent),
+    inset 0 0 0 1px color-mix(in oklab,var(--t-shadow) 26%,transparent),
+    3px 10px 22px color-mix(in oklab,var(--t-shadow) 84%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant.has-error .message-content{
+  color:var(--rap-ink-rust);
+}
+
+/* Printed dispatch letterhead: engraved dark-ink rule, tracked nameplate, rubber-stamped lane marks. */
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-meta{
+  display:flex;align-items:center;gap:9px;
+  margin:0 0 14px;padding:0 0 10px;
+  border-bottom:1px solid color-mix(in oklab,var(--t-shadow) 32%,transparent);
+  box-shadow:0 3px 0 -2px color-mix(in oklab,var(--t-shadow) 16%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-meta .provider-mark{
+  border-radius:2px;
+  color:color-mix(in oklab,var(--t-ink) 92%,var(--t-warm));
+  background:color-mix(in oklab,var(--t-shadow) 78%,var(--t-ground));
+  box-shadow:0 0 0 1px color-mix(in oklab,var(--t-shadow) 55%,transparent),inset 0 1px 0 color-mix(in oklab,var(--t-accent) 32%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-meta strong{
+  font-family:"Copperplate Gothic Light","Franklin Gothic Medium","Gill Sans MT",Georgia,serif;
+  font-size:11.5px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--rap-ink);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-meta>span:not(.lane-tag):not(.provider-mark){
+  font-family:"Courier Prime","Courier New",ui-monospace,monospace;
+  font-size:11px;font-weight:600;letter-spacing:.03em;
+  color:var(--rap-ink-3);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-meta .lane-tag{
+  margin-left:auto;padding:2px 7px;border-radius:1px;
+  font-family:"Courier Prime","Courier New",ui-monospace,monospace;
+  font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--rap-ink-2);
+  background:color-mix(in oklab,var(--t-shadow) 6%,transparent);
+  border:1.5px solid color-mix(in oklab,var(--t-shadow) 42%,transparent);
+  transform:rotate(-1.2deg);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-meta .lane-tag+.lane-tag{margin-left:5px}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-meta .lane-tag.tools{
+  color:var(--rap-ink-rust);
+  background:color-mix(in oklab,var(--t-danger) 8%,transparent);
+  border-color:color-mix(in oklab,var(--rap-ink-rust) 72%,transparent);
+}
+
+/* Archival ink typography on aged paper: warm printed serif pairing with the typewritten pinned notes. */
+html[data-theme="rapture"]:not([data-reading-font="mono"]) .app-frame .chat-page .messages .message.assistant .message-content{
+  font-family:"Sitka Text","Palatino Linotype","Book Antiqua",Georgia,serif;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content,
+html[data-theme="rapture"] .app-frame[data-hud="hidden"] .chat-page .messages .message.assistant .message-content{
+  font-weight:500;line-height:1.74;letter-spacing:.004em;
+  color:var(--rap-ink);
+  text-shadow:none;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content .md-heading{
+  font-family:"Sitka Heading","Palatino Linotype","Book Antiqua",Georgia,serif;
+  font-weight:700;letter-spacing:.03em;line-height:1.25;
+  color:var(--rap-ink);
+  text-shadow:none;
+  margin:1.3em 0 .58em;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content>.md-heading:first-child{margin-top:0}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content .md-heading::after{
+  content:"";display:block;width:min(190px,100%);height:4px;margin-top:6px;border-radius:0;
+  background:
+    linear-gradient(90deg,var(--rap-ink-2) 0 18px,color-mix(in oklab,var(--t-shadow) 42%,transparent) 18px 78%,transparent 100%) 0 0 / 100% 1px no-repeat,
+    linear-gradient(90deg,color-mix(in oklab,var(--t-shadow) 24%,transparent) 0 58%,transparent 100%) 0 3px / 100% 1px no-repeat;
+  box-shadow:none;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content strong{
+  color:color-mix(in oklab,var(--t-shadow) 96%,var(--t-warm));
+  font-weight:700;background:none;padding:0;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content em{
+  color:var(--rap-ink-2);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content a{
+  color:var(--rap-ink-rust);
+  text-decoration-color:color-mix(in oklab,var(--rap-ink-rust) 56%,transparent);
+  text-underline-offset:.22em;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content a:hover{
+  color:var(--rap-ink);
+  text-decoration-color:var(--rap-ink);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content ul{
+  list-style:none;padding-left:1.45em;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content ul>li{
+  position:relative;margin-bottom:.35em;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content ul>li::before{
+  content:"";position:absolute;left:-1.18em;top:.76em;width:5px;height:5px;
+  transform:rotate(45deg);border-radius:0;
+  background:var(--rap-ink-2);
+  box-shadow:none;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content ol>li::marker{
+  color:var(--rap-ink-rust);font-family:"Courier Prime","Courier New",ui-monospace,monospace;font-weight:700;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content blockquote{
+  font-family:"Sitka Text","Palatino Linotype","Book Antiqua",Georgia,serif;
+  font-style:italic;font-size:1.04em;line-height:1.66;opacity:1;
+  margin:1.15em 0;padding:11px 17px;
+  border-left:3px double color-mix(in oklab,var(--rap-ink-rust) 78%,var(--rap-ink));
+  border-radius:1px;
+  color:var(--rap-ink-2);
+  background:linear-gradient(90deg,color-mix(in oklab,var(--t-shadow) 10%,transparent),color-mix(in oklab,var(--t-shadow) 4%,transparent));
+  box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--t-shadow) 12%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content hr{
+  border:0;width:100%;height:3px;margin:1.55em 0;
+  background:linear-gradient(90deg,transparent,color-mix(in oklab,var(--t-shadow) 34%,transparent) 18%,color-mix(in oklab,var(--t-shadow) 54%,transparent) 50%,color-mix(in oklab,var(--t-shadow) 34%,transparent) 82%,transparent) 0 1px / 100% 1px no-repeat;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content :not(pre)>code{
+  font-family:"Courier Prime","Courier New",Consolas,monospace;font-size:.87em;font-weight:600;
+  color:var(--rap-ink);
+  background:color-mix(in oklab,var(--t-shadow) 10%,transparent);
+  border:1px solid color-mix(in oklab,var(--t-shadow) 22%,transparent);
+  border-radius:2px;padding:1px 5px;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content mark.chat-match{
+  background:color-mix(in oklab,var(--t-warn) 46%,transparent);
+  color:var(--rap-ink);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content mark.chat-match.current{
+  background:color-mix(in oklab,var(--t-warm) 74%,var(--t-warn));
+  color:var(--rap-ink);
+}
+
+/* Your own lines are typed notes pinned to the sheet: stained paper, a rusted tack, a slight tilt. */
+html[data-theme="rapture"] .app-frame .user-bubble,
+html[data-theme="rapture"] .app-frame[data-hud="hidden"] .user-bubble{
+  position:relative;
+  background-color:color-mix(in oklab,color-mix(in oklab,var(--t-ink) 74%,var(--t-warm)) 84%,var(--t-ground));
+  background-image:
+    linear-gradient(172deg,transparent 0 62%,color-mix(in oklab,var(--t-warm) 30%,transparent) 88%,color-mix(in oklab,var(--t-shadow) 26%,transparent)),
+    var(--rap-cloth,none);
+  background-size:100% 100%,340px auto;background-blend-mode:normal,soft-light;
+  border:0!important;outline:0;border-radius:1px!important;
+  padding:15px 18px 12px;
+  text-align:left;
+  transform:rotate(-.45deg);
+  box-shadow:
+    inset 0 0 18px color-mix(in oklab,var(--t-warm) 30%,transparent),
+    2px 7px 14px color-mix(in oklab,var(--t-shadow) 78%,transparent),
+    0 1px 0 color-mix(in oklab,var(--t-shadow) 90%,transparent);
+}
+[data-theme="rapture"] .message.user{margin-bottom:18px}
+[data-theme="rapture"] .message.user:nth-of-type(even) .user-bubble{transform:rotate(.35deg)}
+[data-theme="rapture"] .user-bubble::after{
+  content:"";position:absolute;left:50%;top:-5px;width:11px;height:11px;margin-left:-5px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle at 36% 32%,color-mix(in oklab,var(--t-accent) 70%,var(--t-ink)),color-mix(in oklab,var(--t-warm) 40%,var(--t-shadow)) 52%,color-mix(in oklab,var(--t-shadow) 92%,transparent) 74%);
+  box-shadow:1px 3px 3px color-mix(in oklab,var(--t-shadow) 80%,transparent);
+}
+[data-theme="rapture"] .user-bubble,
+[data-theme="rapture"] .user-bubble .message-content,
+[data-theme="rapture"] .user-bubble .message-content :is(p,li,span,strong,em,summary,a,code,h1,h2,h3,h4,blockquote),
+[data-theme="rapture"] [data-hud="hidden"] .user-bubble .message-content{
+  font-family:"Courier Prime","Courier New",ui-monospace,monospace;font-style:normal;font-weight:600;
+  color:color-mix(in oklab,var(--t-shadow) 86%,var(--t-danger));
+  text-shadow:none;
+}
+[data-theme="rapture"] .user-bubble .message-content code{background:none;border:0;padding:0}
+[data-theme="rapture"] [data-hud="hidden"] .user-bubble .message-content>:first-child::before{content:none}
+
+/* Clipped dark-iron specimen plates for code, and printed archival ledger grids for tables. */
+html[data-theme="rapture"] .app-frame .chat-page .messages .message-content .code-block{
+  background-color:color-mix(in oklab,var(--t-shadow) 84%,var(--t-ground));
+  background-image:linear-gradient(180deg,color-mix(in oklab,var(--t-shadow) 64%,transparent),color-mix(in oklab,var(--t-shadow) 84%,transparent)),var(--rap-steel,none);
+  background-size:auto,460px auto;
+  border:1px solid color-mix(in oklab,var(--t-shadow) 72%,var(--t-accent))!important;
+  border-radius:2px!important;overflow:hidden;
+  box-shadow:
+    inset 0 1px color-mix(in oklab,var(--t-ink) 12%,transparent),
+    0 5px 12px color-mix(in oklab,var(--t-shadow) 38%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message-content .code-header{
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-accent) 18%,var(--t-ground)),color-mix(in oklab,var(--t-shadow) 78%,var(--t-ground)));
+  border-bottom:1px solid color-mix(in oklab,var(--t-accent) 26%,var(--t-ground));
+  padding:6px 10px 6px 14px;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message-content .code-language{
+  font-family:"Courier Prime","Courier New",ui-monospace,monospace;
+  color:var(--t-accent);font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message-content .code-block pre{
+  color:color-mix(in oklab,var(--t-ink) 92%,var(--t-warm));
+  border-radius:0!important;background:none;border:0;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message-content .code-block :is(code,header,.code-block-header,.code-head){border-radius:0!important;background:none}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content .md-table{
+  background:color-mix(in oklab,var(--t-shadow) 4%,transparent);
+  border:1px solid var(--rap-ink-rule-strong)!important;
+  border-radius:1px!important;overflow:hidden;
+  box-shadow:none;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content .md-table table{background:transparent;border:0;border-radius:0}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content .md-table th{
+  font-family:"Copperplate Gothic Light","Franklin Gothic Medium",Georgia,serif;
+  font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--rap-ink);
+  background:color-mix(in oklab,var(--t-shadow) 12%,transparent);
+  border-bottom:1.5px solid var(--rap-ink-rule-strong);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content .md-table td{
+  border-bottom:1px solid var(--rap-ink-rule);
+  color:var(--rap-ink);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content .md-table tbody tr:nth-child(even) td{
+  background:color-mix(in oklab,var(--t-shadow) 5%,transparent);
+}
+
+/* Stamped margin tabs for reply actions & Take it further on the paper sheet; dark tabs under user notes. */
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.user .copy-button{
+  border-radius:2px;
+  font-family:"Courier Prime","Courier New",ui-monospace,monospace;font-size:10.5px;letter-spacing:.04em;
+  color:color-mix(in oklab,var(--t-ink) 74%,var(--t-warm));
+  border:1px solid color-mix(in oklab,var(--t-accent) 26%,transparent);
+  background:color-mix(in oklab,var(--t-shadow) 62%,var(--t-ground));
+  padding:3px 7px;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.user .copy-button:hover{
+  color:var(--t-ink);
+  border-color:color-mix(in oklab,var(--t-accent) 56%,transparent);
+  background:color-mix(in oklab,var(--t-accent) 16%,var(--t-ground));
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .copy-button{
+  border-radius:1px;
+  font-family:"Courier Prime","Courier New",ui-monospace,monospace;font-size:10.5px;font-weight:600;letter-spacing:.04em;
+  color:var(--rap-ink-2);
+  border:1px solid var(--rap-ink-rule-strong);
+  background:color-mix(in oklab,var(--t-shadow) 6%,transparent);
+  padding:3px 8px;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .copy-button:hover{
+  color:var(--rap-ink);
+  border-color:var(--rap-ink-2);
+  background:color-mix(in oklab,var(--t-shadow) 14%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content .code-header .copy-button{
+  color:color-mix(in oklab,var(--t-ink) 86%,var(--t-warm));
+  border-color:color-mix(in oklab,var(--t-accent) 36%,transparent);
+  background:color-mix(in oklab,var(--t-shadow) 54%,var(--t-ground));
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-content .code-header .copy-button:hover{
+  color:var(--t-ink);
+  border-color:color-mix(in oklab,var(--t-accent) 66%,transparent);
+  background:color-mix(in oklab,var(--t-accent) 20%,var(--t-ground));
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-actions{
+  margin-top:12px;gap:5px;opacity:.78;flex-wrap:wrap;
+  transition:opacity .18s ease;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant:hover .message-actions,
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .message-actions:focus-within{
+  opacity:1;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .further-actions{
+  margin-top:12px;padding-top:10px;gap:6px;
+  border-top:1px solid var(--rap-ink-rule);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .further-actions>span{
+  font-family:"Courier Prime","Courier New",ui-monospace,monospace;
+  font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--rap-ink-3);
+  margin-right:4px;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .further-actions button{
+  border-radius:1px;padding:4px 10px;
+  font-family:"Sitka Text","Palatino Linotype",Georgia,serif;font-size:12px;font-weight:600;
+  color:var(--rap-ink);
+  border:1px solid var(--rap-ink-rule-strong);
+  background:color-mix(in oklab,var(--t-shadow) 7%,transparent);
+  box-shadow:none;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .further-actions button:hover{
+  color:var(--rap-ink);
+  border-color:var(--rap-ink);
+  background:color-mix(in oklab,var(--t-shadow) 15%,transparent);
+  box-shadow:none;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .reply-export-menu.popover{
+  border-radius:2px;
+  background:var(--rap-paper);
+  color:var(--rap-ink);
+  border:1px solid var(--rap-ink-rule-strong);
+  box-shadow:0 10px 24px color-mix(in oklab,var(--t-shadow) 64%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .reply-export-menu button:hover{
+  background:color-mix(in oklab,var(--t-shadow) 10%,transparent);
+}
+
+/* Folded kraft teletype work slips, Chain of Thought, helper slips, questions, and mounted prints. */
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .activity{
+  border-radius:1px;
+  border:1px solid var(--rap-ink-rule-strong);
+  background-color:var(--rap-paper-slip);
+  background-image:linear-gradient(180deg,color-mix(in oklab,var(--t-shadow) 5%,transparent),transparent 36%);
+  box-shadow:inset 0 1px 0 color-mix(in oklab,var(--t-ink) 20%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .activity .activity-head{
+  font-family:"Courier Prime","Courier New",ui-monospace,monospace;font-size:12px;font-weight:600;
+  color:var(--rap-ink-2);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .activity .activity-title{
+  color:var(--rap-ink);font-weight:700;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .activity .activity-cot-chip{
+  font-family:"Courier Prime","Courier New",ui-monospace,monospace;font-weight:600;
+  color:var(--rap-ink-2);border-left-color:var(--rap-ink-rule);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .activity .step-target{
+  border-radius:1px;
+  border-color:var(--rap-ink-rule-strong);
+  background:color-mix(in oklab,var(--t-shadow) 9%,transparent);
+  color:var(--rap-ink);
+  font-family:"Courier Prime","Courier New",ui-monospace,monospace;font-weight:600;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .activity .step-details pre{
+  background:color-mix(in oklab,var(--t-shadow) 86%,var(--t-ground));
+  color:color-mix(in oklab,var(--t-ink) 92%,var(--t-warm));
+  border-color:color-mix(in oklab,var(--t-shadow) 64%,transparent);
+  border-radius:2px;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .activity .cot-panel{
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-shadow) 5%,transparent),transparent 72%);
+  border-top-color:var(--rap-ink-rule);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .activity .cot-beats{
+  border-left-color:var(--rap-ink-rule-strong);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .activity .cot-beat::before{
+  border-color:var(--rap-ink-2);
+  background:var(--rap-paper-slip);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant :is(.question-card,.live-followup,.helper-contribution,.continuation-error,.inline-annotate-box,.inline-compare-panel,.chat-search-excerpt){
+  border-radius:1px;
+  border:1px solid var(--rap-ink-rule-strong);
+  background:var(--rap-paper-slip);
+  color:var(--rap-ink);
+  box-shadow:inset 0 1px 0 color-mix(in oklab,var(--t-ink) 18%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .live-followup{
+  border-left:3px solid var(--rap-ink-rust);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant :is(.live-followup-head,.live-followup-earlier,.live-followup-status){
+  color:var(--rap-ink-3);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .live-followup-question{
+  color:var(--rap-ink);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .live-followup-answer{
+  border-top-color:var(--rap-ink-rule);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant :is(.question-card textarea,.inline-annotate-box textarea,.inline-annotate-input){
+  background:color-mix(in oklab,var(--rap-paper) 92%,var(--t-ink));
+  color:var(--rap-ink);
+  border-color:var(--rap-ink-rule-strong);
+  border-radius:1px;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .question-option{
+  background:color-mix(in oklab,var(--t-shadow) 5%,transparent);
+  border-color:var(--rap-ink-rule);
+  border-radius:1px;
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant .question-option.is-selected{
+  border-color:var(--rap-ink-rust);
+  background:color-mix(in oklab,var(--t-danger) 12%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message-image{
+  border-radius:2px;
+  border:2px solid color-mix(in oklab,var(--t-shadow) 64%,var(--t-warm));
+  background:color-mix(in oklab,var(--t-shadow) 86%,var(--t-ground));
+  box-shadow:0 6px 16px color-mix(in oklab,var(--t-shadow) 44%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .message-image>figcaption{
+  color:color-mix(in oklab,var(--t-ink) 84%,var(--t-warm));
+  border-top-color:color-mix(in oklab,var(--t-accent) 26%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .queued-item{
+  border-radius:1px;
+  border:1px dashed color-mix(in oklab,var(--t-shadow) 65%,var(--t-warm));
+  background:color-mix(in oklab,color-mix(in oklab,var(--t-ink) 64%,var(--t-warm)) 76%,var(--t-ground));
+  color:color-mix(in oklab,var(--t-shadow) 88%,var(--t-danger));
+  font-family:"Courier Prime","Courier New",ui-monospace,monospace;
+  box-shadow:2px 5px 12px color-mix(in oklab,var(--t-shadow) 76%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .queued-item small{
+  color:color-mix(in oklab,var(--t-shadow) 70%,var(--t-warm));
+}
+html[data-theme="rapture"] .app-frame .chat-page .messages .earlier-messages-bar{
+  border-radius:2px;
+  border:1px solid color-mix(in oklab,var(--t-accent) 30%,var(--t-ground));
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-ground) 90%,transparent),color-mix(in oklab,var(--t-shadow) 88%,transparent)),var(--rap-steel,none);
+  background-size:auto,460px auto;
+  box-shadow:0 4px 12px color-mix(in oklab,var(--t-shadow) 76%,transparent);
+}
+
+/* Message box: a cast-iron console bolted to the rail. Its photographed frame (rivets, brass
+   corners, mounting lugs) is drawn just outside the box, so nothing inside has to move. */
+[data-theme="rapture"] .chat-page .composer-region .composer,
+[data-theme="rapture"] [data-hud="hidden"].app-frame .composer{
+  position:relative;
+  border:1px solid transparent;border-radius:0;
+  backdrop-filter:none;
+  border-image-source:var(--rap-console,none);
+  border-image-slice:240 648 445 250 fill;
+  border-image-width:50px 136px 93px 52px;
+  border-image-outset:24px 40px 28px 40px;
+  border-image-repeat:round stretch;
+  box-shadow:0 30px 34px -6px color-mix(in oklab,var(--t-shadow) 88%,transparent);
+}
+[data-theme="rapture"] .chat-page .composer-region .composer::before,
+[data-theme="rapture"] .chat-page .composer-region .composer::after{content:none}
+[data-theme="rapture"] .chat-page .composer-region .composer textarea[aria-label="Message"],
+[data-theme="rapture"] [data-hud="hidden"].app-frame .composer textarea[aria-label="Message"]{
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-shadow) 82%,transparent),color-mix(in oklab,var(--t-shadow) 62%,var(--t-ground)));
+  border-radius:2px;padding:9px 12px;
+  box-shadow:inset 0 2px 7px color-mix(in oklab,var(--t-shadow) 90%,transparent),inset 0 0 0 1px color-mix(in oklab,var(--t-accent) 16%,transparent);
+  color:color-mix(in oklab,var(--t-ink) 92%,var(--t-warm));
+  transition:box-shadow .3s ease;
+}
+[data-theme="rapture"] .chat-page .composer-region .composer:focus-within textarea[aria-label="Message"]{
+  box-shadow:inset 0 2px 7px color-mix(in oklab,var(--t-shadow) 90%,transparent),inset 0 0 0 1px color-mix(in oklab,var(--t-warm) 46%,transparent),inset 0 0 26px color-mix(in oklab,var(--t-warm) 14%,transparent);
+}
+[data-theme="rapture"] .chat-page .composer-region::before{content:none}
+html[data-theme="rapture"] .app-frame .chat-page .composer-toolbar .composer-chip{
+  border-radius:2px;
+}
+html[data-theme="rapture"] .app-frame .chat-page .composer-toolbar .composer-chip:hover{
+  background:color-mix(in oklab,var(--t-accent) 14%,var(--t-ground));
+  box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--t-accent) 36%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .send-button:not(:disabled):not(.stop):not(.queue){
+  background:radial-gradient(circle at 34% 30%,color-mix(in oklab,var(--t-accent) 70%,var(--t-ink)),var(--t-accent) 52%,color-mix(in oklab,var(--t-warm) 55%,var(--t-shadow)));
+  color:color-mix(in oklab,var(--t-ground) 90%,var(--t-shadow));
+  box-shadow:0 0 0 1px color-mix(in oklab,var(--t-accent) 55%,transparent),0 4px 12px color-mix(in oklab,var(--t-shadow) 82%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .send-button:not(:disabled):not(.stop):not(.queue):hover{
+  box-shadow:0 0 0 2px color-mix(in oklab,var(--t-accent) 72%,transparent),0 0 18px color-mix(in oklab,var(--t-warm) 45%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .connect-hint{
+  padding:7px 12px;margin-bottom:24px;border-radius:2px;
+  border:1px solid color-mix(in oklab,var(--t-accent) 34%,var(--t-ground));
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-ground) 92%,transparent),color-mix(in oklab,var(--t-shadow) 92%,transparent)),var(--rap-steel,none);
+  background-size:auto,460px auto;
+  color:color-mix(in oklab,var(--t-ink) 88%,var(--t-warm));
+  box-shadow:inset 0 1px color-mix(in oklab,var(--t-ink) 10%,transparent),0 6px 14px color-mix(in oklab,var(--t-shadow) 86%,transparent);
+}
+html[data-theme="rapture"] .app-frame .chat-page .connect-hint button{
+  border-radius:2px;padding:4px 9px;
+  border:1px solid color-mix(in oklab,var(--t-accent) 44%,var(--t-ground));
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-accent) 20%,var(--t-ground)),color-mix(in oklab,var(--t-shadow) 64%,var(--t-ground)));
+  color:var(--t-ink);
+}
+html[data-theme="rapture"] .app-frame .chat-page .connect-hint button:hover:not(:disabled){
+  border-color:var(--t-accent);
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-accent) 32%,var(--t-ground)),color-mix(in oklab,var(--t-warm) 14%,var(--t-ground)));
+}
+[data-theme="rapture"] .composer-caption{
+  display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:2px;
+  border:1px solid color-mix(in oklab,var(--t-accent) 20%,transparent);
+  background:color-mix(in oklab,var(--t-shadow) 82%,var(--t-ground));
+  color:color-mix(in oklab,var(--t-ink) 78%,var(--t-warm));
+}
+[data-theme="rapture"] :is(.usage-banner,.connection-banner,.feedback){
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-ground) 92%,transparent),color-mix(in oklab,var(--t-shadow) 90%,transparent)),var(--rap-steel,none);
+  background-size:auto,460px auto;
+  border-color:color-mix(in oklab,var(--t-accent) 32%,transparent);border-radius:2px;
+  box-shadow:0 6px 14px color-mix(in oklab,var(--t-shadow) 80%,transparent);
+}
+[data-theme="rapture"] :is(.welcome-block,.welcome-hero){
+  border-color:color-mix(in oklab,var(--t-accent) 24%,transparent);border-radius:3px;
+  background:color-mix(in oklab,var(--t-shadow) 50%,transparent);
+}
+
+/* ---------- The room ---------- */
+.rapture{display:contents}
+.rapture-stage-host{position:absolute;inset:0;z-index:0;overflow:hidden;background:var(--t-ground)}
+.rapture-scene{position:absolute;will-change:transform}
+.rapture-hall{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;pointer-events:none}
+.rapture-fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+/* With the interface open the hall falls back into gloom so the screen is the brightest thing. */
+.rapture-shade{
+  position:absolute;inset:0;pointer-events:none;transition:opacity .6s ease;opacity:1;
+  background:
+    linear-gradient(180deg,color-mix(in oklab,var(--t-shadow) 46%,transparent),color-mix(in oklab,var(--t-shadow) 14%,transparent) 26%,color-mix(in oklab,var(--t-shadow) 18%,transparent) 70%,color-mix(in oklab,var(--t-shadow) 50%,transparent));
+}
+[data-theme="rapture"] [data-hud="hidden"] .rapture-shade{opacity:.55}
+[data-theme="rapture"] [data-hud="hidden"] .rapture[data-view="hall"] .rapture-shade{opacity:0}
+
+/* The sheet: a photographed tarpaulin lashed to a rusted pipe on chains, weighted by a second
+   pipe. Corners keep their size, the plain middle stretches. It is hauled up out of sight. */
+.rapture-screen{
+  position:absolute;pointer-events:none;box-sizing:border-box;height:var(--rap-screen-h,60vh);
+  border-style:solid;border-color:transparent;
+  border-width:calc(var(--s,.6)*280px) calc(var(--s,.6)*160px) calc(var(--s,.6)*350px);
+  border-image-source:var(--rap-sheet,none);
+  border-image-slice:280 160 350 fill;
+  border-image-repeat:stretch;
+  transform-origin:50% 0;
+  transition:transform 1.15s cubic-bezier(.3,.06,.2,1);
+  filter:
+    drop-shadow(0 3px 2px color-mix(in oklab,var(--t-shadow) 90%,transparent))
+    drop-shadow(18px 46px 44px color-mix(in oklab,var(--t-shadow) 86%,transparent));
+  animation:rapture-sway 11s ease-in-out infinite;
+}
+.rapture-screen[data-down="false"]{transform:translateY(-125vh);animation:none}
+.rapture[data-reduced="true"] .rapture-screen{animation:none}
+@keyframes rapture-sway{0%,100%{transform:rotate(-.1deg)}50%{transform:rotate(.1deg)}}
+/* The lamp's light on the canvas: warm, uneven, from the front-left, breathing with the lamp. */
+.rapture-beam{
+  position:absolute;mix-blend-mode:screen;
+  inset:calc(var(--s,.6)*-120px) calc(var(--s,.6)*-30px) calc(var(--s,.6)*-190px);
+  background:radial-gradient(ellipse 80% 64% at 40% 38%,color-mix(in oklab,var(--t-warm) 12%,transparent),color-mix(in oklab,var(--t-warm) 4%,transparent) 60%,transparent 100%);
+  animation:rapture-gate 5.2s steps(1,end) infinite;
+}
+.rapture[data-mode="working"] .rapture-beam{animation-duration:1.9s}
+
+/* Hall view: the stage wall carries a projected title card. */
+.rapture-card{
+  position:absolute;pointer-events:auto;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--u)*5);
+  padding:calc(var(--u)*8) calc(var(--u)*7);border:0;background:none;text-align:center;
+  color:color-mix(in oklab,var(--t-ink) 92%,var(--t-warm));
+  font-family:var(--reading-font);
+  animation:rapture-gate 4.6s steps(1,end) infinite;
+}
+.rapture-card-light{
+  position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;
+  background:radial-gradient(ellipse at 50% 46%,color-mix(in oklab,var(--t-warm) 22%,transparent),color-mix(in oklab,var(--t-warm) 9%,transparent) 70%,color-mix(in oklab,var(--t-warm) 4%,transparent));
+  box-shadow:0 0 calc(var(--u)*14) calc(var(--u)*3) color-mix(in oklab,var(--t-warm) 6%,transparent);
+  border:1px solid color-mix(in oklab,var(--t-ink) 22%,transparent);
+  outline:1px solid color-mix(in oklab,var(--t-ink) 12%,transparent);outline-offset:calc(var(--u)*-3);
+}
+.rapture-card>:not(.rapture-card-light){position:relative}
+.rapture-card-over{font-size:max(9px,calc(var(--u)*4.4));letter-spacing:.42em;text-transform:uppercase;color:var(--t-accent);text-shadow:0 0 12px color-mix(in oklab,var(--t-accent) 50%,transparent)}
+.rapture-card strong{
+  font-size:max(13px,calc(var(--u)*10));line-height:1.18;font-weight:560;letter-spacing:.02em;max-width:100%;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+  text-shadow:0 0 22px color-mix(in oklab,var(--t-warm) 46%,transparent);
+}
+.rapture-card-note{
+  font-size:max(10px,calc(var(--u)*5));line-height:1.4;color:color-mix(in oklab,var(--t-ink) 74%,transparent);max-width:100%;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.rapture-card:focus-visible{outline:2px solid var(--t-accent);outline-offset:-6px}
+.rapture-card[data-state="waiting"] .rapture-card-over{color:var(--t-warn)}
+.rapture-card[data-state="failed"] .rapture-card-over{color:var(--t-danger)}
+/* Film leader: a sweeping countdown ring while work runs. */
+.rapture-leader{
+  width:calc(var(--u)*17);height:calc(var(--u)*17);border-radius:50%;flex-shrink:0;
+  border:1px solid color-mix(in oklab,var(--t-ink) 60%,transparent);
+  background:
+    linear-gradient(color-mix(in oklab,var(--t-ink) 46%,transparent) 0 0) 50% 50%/100% 1px no-repeat,
+    linear-gradient(color-mix(in oklab,var(--t-ink) 46%,transparent) 0 0) 50% 50%/1px 100% no-repeat,
+    conic-gradient(color-mix(in oklab,var(--t-ink) 26%,transparent) 0 25%,transparent 25% 100%);
+  animation:rapture-sweep 1.4s linear infinite;
+}
+
+/* ---------- Mezzanine rail, in front of the room and behind the console ---------- */
+.rapture-rail,.rapture-fittings{position:absolute;left:0;right:0;bottom:0;pointer-events:none;will-change:transform}
+.rapture-rail{z-index:0;filter:drop-shadow(0 -8px 22px color-mix(in oklab,var(--t-shadow) 70%,transparent)) brightness(1.12)}
+.rapture-rail-canvas{position:absolute;inset:0;width:100%;height:100%}
+.rapture-fittings{z-index:3}
+.rapture-fittings[hidden]{display:none}
+.rapture-gauge{
+  position:absolute;border:0;padding:0;border-radius:50%;background:none;pointer-events:auto;cursor:pointer;
+  box-shadow:inset 0 0 0 1px transparent;transition:box-shadow .25s ease;
+}
+.rapture-gauge:disabled{cursor:default}
+.rapture-gauge:not(:disabled):hover,.rapture-gauge:focus-visible{box-shadow:0 0 0 2px color-mix(in oklab,var(--t-accent) 70%,transparent),0 0 26px color-mix(in oklab,var(--t-warm) 40%,transparent);outline:0}
+.rapture-needle{
+  position:absolute;left:50%;top:50%;width:3.4%;height:36%;margin:-36% 0 0 -1.7%;transform-origin:50% 100%;border-radius:2px;
+  background:linear-gradient(180deg,var(--t-danger),color-mix(in oklab,var(--t-danger) 60%,var(--t-shadow)));
+  box-shadow:0 0 6px color-mix(in oklab,var(--t-danger) 60%,transparent);
+  transition:transform 1.2s cubic-bezier(.3,1.4,.5,1);
+}
+
+.rapture-gauge-cap{position:absolute;left:50%;top:50%;width:11%;height:11%;margin:-5.5% 0 0 -5.5%;border-radius:50%;background:color-mix(in oklab,var(--t-accent) 60%,var(--t-shadow));box-shadow:0 1px 2px var(--t-shadow)}
+.rapture-bulb{
+  position:absolute;border-radius:50%;pointer-events:none;opacity:.0;
+  background:radial-gradient(circle,color-mix(in oklab,var(--t-leaf) 95%,var(--t-ink)) 0 22%,color-mix(in oklab,var(--t-leaf) 50%,transparent) 40%,transparent 70%);
+}
+.rapture-bulb[data-state="working"]{opacity:1;animation:rapture-chase .84s steps(1,end) infinite}
+.rapture-bulb[data-state="done"]:first-of-type,.rapture-bulb[data-state="done"]{opacity:.55}
+.rapture-bulb[data-state="waiting"]{opacity:1;animation:rapture-blink 1.1s steps(1,end) infinite;animation-delay:0s!important;background:radial-gradient(circle,color-mix(in oklab,var(--t-warn) 95%,var(--t-ink)) 0 22%,color-mix(in oklab,var(--t-warn) 55%,transparent) 40%,transparent 70%)}
+.rapture-bulb[data-state="failed"]{opacity:1;background:radial-gradient(circle,color-mix(in oklab,var(--t-danger) 95%,var(--t-ink)) 0 22%,color-mix(in oklab,var(--t-danger) 55%,transparent) 40%,transparent 70%)}
+.rapture-intercom{position:absolute;border:0;padding:0;background:none;border-radius:10%;pointer-events:auto;cursor:pointer;transition:box-shadow .25s ease}
+.rapture-intercom:disabled{cursor:default}
+.rapture-intercom:not(:disabled):hover,.rapture-intercom:focus-visible{box-shadow:0 0 0 2px color-mix(in oklab,var(--t-accent) 66%,transparent),0 0 30px color-mix(in oklab,var(--t-warm) 34%,transparent);outline:0}
+
+/* Dust and the nearest drips, in front of everything. */
+.rapture-over{position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none}
+
+/* ---------- HUD hidden ---------- */
+[data-theme="rapture"] [data-hud="hidden"] .hud-pulse{display:none}
+[data-theme="rapture"] [data-hud="hidden"] .chat-page{background:transparent;padding-top:max(34px,4.4vh);box-sizing:border-box}
+[data-theme="rapture"] [data-hud="hidden"] .chat-page.is-home .standard-home{display:none}
+[data-theme="rapture"] [data-hud="hidden"] .messages{padding-top:5vh}
+[data-theme="rapture"] [data-hud="hidden"].app-frame .composer{backdrop-filter:none}
+[data-theme="rapture"] [data-hud="hidden"].app-frame .composer-region{padding-bottom:max(18px,3.4vh)}
+
+[data-theme="rapture"] .app-frame[data-hud="hidden"][data-rapture-view="hall"] .chat-scroll{overflow:hidden;pointer-events:none;min-height:0}
+[data-theme="rapture"] .app-frame[data-hud="hidden"][data-rapture-view="hall"] .chat-scroll>*{visibility:hidden}
+[data-theme="rapture"] .app-frame[data-hud="hidden"][data-rapture-view="hall"] .composer-region{width:min(600px,48vw);max-width:min(600px,48vw);margin:0 auto}
+[data-theme="rapture"] .app-frame[data-hud="hidden"][data-rapture-view="hall"] .composer-caption{display:none}
+[data-theme="rapture"] .app-frame[data-hud="hidden"][data-rapture-view="chat"] .chat-scroll{
+  scrollbar-width:thin;scrollbar-color:color-mix(in oklab,var(--t-accent) 30%,transparent) transparent;
+  -webkit-mask-image:linear-gradient(to bottom,transparent calc(var(--rap-sheet-s,.6)*70px),var(--t-shadow) calc(var(--rap-sheet-s,.6)*190px),var(--t-shadow) calc(100% - var(--rap-sheet-s,.6)*90px),transparent calc(100% - 14px));
+  mask-image:linear-gradient(to bottom,transparent calc(var(--rap-sheet-s,.6)*70px),var(--t-shadow) calc(var(--rap-sheet-s,.6)*190px),var(--t-shadow) calc(100% - var(--rap-sheet-s,.6)*90px),transparent calc(100% - 14px));
+}
+[data-theme="rapture"] .app-frame[data-hud="hidden"][data-rapture-view="chat"] :is(.messages,.composer-region){width:min(780px,66vw);max-width:min(780px,66vw);margin-left:auto;margin-right:auto}
+
+/* The view switch: two stamped brass tags on a chain, upper right. */
+.rapture-switch{
+  position:absolute;z-index:5;top:max(40px,5.4vh);right:max(26px,2.4vw);
+  display:flex;align-items:center;gap:6px;pointer-events:auto;
+}
+.rapture-switch::before{content:"";position:absolute;left:12px;right:12px;bottom:100%;height:100vh;pointer-events:none;
+  background:
+    repeating-linear-gradient(180deg,color-mix(in oklab,var(--t-accent) 34%,var(--t-ground)) 0 4px,color-mix(in oklab,var(--t-shadow) 80%,transparent) 4px 7px) 0 0/2px 100% no-repeat,
+    repeating-linear-gradient(180deg,color-mix(in oklab,var(--t-accent) 34%,var(--t-ground)) 0 4px,color-mix(in oklab,var(--t-shadow) 80%,transparent) 4px 7px) 100% 0/2px 100% no-repeat}
+.rapture-switch button{
+  padding:7px 13px 6px;border-radius:2px;cursor:pointer;
+  font:600 10.5px/1 var(--reading-font);letter-spacing:.2em;text-transform:uppercase;
+  color:color-mix(in oklab,var(--t-ink) 62%,transparent);
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-accent) 20%,var(--t-ground)),color-mix(in oklab,var(--t-warm) 10%,var(--t-ground)));
+  border:1px solid color-mix(in oklab,var(--t-shadow) 85%,transparent);
+  box-shadow:inset 0 1px color-mix(in oklab,var(--t-ink) 14%,transparent),0 4px 10px color-mix(in oklab,var(--t-shadow) 80%,transparent);
+  text-shadow:0 1px color-mix(in oklab,var(--t-shadow) 90%,transparent);
+  transition:color .2s ease,background .2s ease;
+}
+.rapture-switch button:hover:not(:disabled){color:var(--t-ink)}
+.rapture-switch button[aria-pressed="true"]{
+  color:color-mix(in oklab,var(--t-ground) 86%,var(--t-shadow));text-shadow:none;
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-accent) 88%,var(--t-ink)),color-mix(in oklab,var(--t-accent) 72%,var(--t-warm)));
+}
+.rapture-switch button:disabled{opacity:.45;cursor:default}
+.rapture-switch button:focus-visible{outline:2px solid var(--t-accent);outline-offset:3px}
+.rapture-alert-tag{font:600 10.5px/1 var(--reading-font);letter-spacing:.12em;text-transform:uppercase;color:var(--t-warn);margin-right:6px;text-shadow:0 0 12px color-mix(in oklab,var(--t-warn) 60%,transparent)}
+
+/* ---------- Narrow windows ---------- */
+@media(max-width:959px){
+  .rapture-switch{top:44px;right:14px}
+  [data-theme="rapture"] .app-frame[data-hud="hidden"][data-rapture-view="hall"] .composer-region,
+  [data-theme="rapture"] .app-frame[data-hud="hidden"][data-rapture-view="chat"] :is(.messages,.composer-region){width:100%;max-width:680px;padding-left:16px;padding-right:16px;box-sizing:border-box}
+}
+@media(max-width:760px){
+  html[data-theme="rapture"] .app-frame .chat-page .messages .message.assistant:not(.message-placeholder),
+  html[data-theme="rapture"] .app-frame[data-hud="hidden"] .chat-page .messages .message.assistant:not(.message-placeholder){
+    padding:16px 16px 14px;
+  }
+}
+
+/* ---------- Appearance studio miniature preview ---------- */
+.tp-rapture{position:relative;background-color:var(--g);background-position:center;background-size:cover}
+
+@keyframes rapture-folio-live{0%,100%{opacity:.58}50%{opacity:1}}
+@keyframes rapture-gate{0%,100%{opacity:1}7%{opacity:.93}9%{opacity:1}38%{opacity:.96}41%{opacity:1}63%{opacity:.9}64%{opacity:1}88%{opacity:.95}}
+@keyframes rapture-sweep{to{transform:rotate(360deg)}}
+
+@keyframes rapture-chase{0%,100%{opacity:1}34%{opacity:.12}}
+@keyframes rapture-blink{0%,100%{opacity:1}50%{opacity:.1}}
+@media(prefers-reduced-motion:reduce){.rapture *,.rapture-switch *,html[data-theme="rapture"] .message.assistant::after{animation:none!important;transition:none!important}}
+[data-motion="reduced"] .rapture *,[data-motion="reduced"] .rapture-switch *,html[data-theme="rapture"][data-motion="reduced"] .message.assistant::after{animation:none!important;transition:none!important}

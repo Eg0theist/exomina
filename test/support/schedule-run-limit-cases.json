@@ -1,0 +1,1050 @@
+{
+  "clock": "2030-04-03T12:00:00.000Z",
+  "sizes": [
+    [
+      1060,
+      800
+    ],
+    [
+      560,
+      720
+    ]
+  ],
+  "note": "State after each step is [interval minutes, stored cap, counted starts, enabled]. Null denotes an absent value. Omitted start counters are separate from zero.",
+  "base": {
+    "prompt": "Check the synthetic queue for an item.",
+    "provider": "codex",
+    "model": "fixture-model",
+    "effort": "high",
+    "permissionMode": "auto-edit",
+    "delivery": "desktop",
+    "recipient": "",
+    "enabled": true
+  },
+  "cases": [
+    {
+      "id": "counted-ordinary-59",
+      "family": "counted",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 59,
+        "maxRuns": 3,
+        "runsStarted": 1,
+        "watch": false
+      },
+      "steps": [
+        [
+          "run",
+          "complete",
+          [
+            59,
+            3,
+            2,
+            true
+          ]
+        ],
+        [
+          "run",
+          "complete",
+          [
+            59,
+            3,
+            3,
+            false
+          ]
+        ],
+        [
+          "run",
+          "limit",
+          [
+            59,
+            3,
+            3,
+            false
+          ]
+        ],
+        [
+          "resume",
+          "limit",
+          [
+            59,
+            3,
+            3,
+            false
+          ]
+        ]
+      ],
+      "editor": {
+        "initial": "counted",
+        "edit": {
+          "intervalMinutes": 60
+        },
+        "draft": "counted",
+        "reopen": [
+          60,
+          3,
+          1,
+          true
+        ]
+      }
+    },
+    {
+      "id": "counted-ordinary-60",
+      "family": "counted",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 60,
+        "maxRuns": 4,
+        "runsStarted": 0,
+        "watch": false
+      },
+      "steps": [
+        [
+          "run",
+          "complete",
+          [
+            60,
+            4,
+            1,
+            true
+          ]
+        ]
+      ],
+      "editor": {
+        "initial": "counted",
+        "edit": {
+          "watch": true
+        },
+        "draft": "continuous",
+        "reopen": [
+          60,
+          4,
+          0,
+          true
+        ]
+      }
+    },
+    {
+      "id": "counted-fast-watch-59",
+      "family": "counted",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 59,
+        "maxRuns": 2,
+        "runsStarted": 1,
+        "watch": true
+      },
+      "steps": [
+        [
+          "run",
+          "quiet",
+          [
+            59,
+            2,
+            2,
+            false
+          ]
+        ],
+        [
+          "run",
+          "limit",
+          [
+            59,
+            2,
+            2,
+            false
+          ]
+        ]
+      ],
+      "editor": {
+        "initial": "counted",
+        "edit": {
+          "intervalMinutes": 60
+        },
+        "draft": "continuous",
+        "reopen": [
+          60,
+          2,
+          1,
+          true
+        ]
+      }
+    },
+    {
+      "id": "counted-fast-watch-5",
+      "family": "counted",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 5,
+        "maxRuns": 1,
+        "watch": true
+      },
+      "steps": [
+        [
+          "run",
+          "quiet",
+          [
+            5,
+            1,
+            1,
+            false
+          ]
+        ],
+        [
+          "resume",
+          "limit",
+          [
+            5,
+            1,
+            1,
+            false
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "continuous-60",
+      "family": "continuous",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 60,
+        "maxRuns": 3,
+        "runsStarted": 0,
+        "watch": true
+      },
+      "steps": [
+        [
+          "run",
+          "quiet",
+          [
+            60,
+            3,
+            0,
+            true
+          ]
+        ],
+        [
+          "run",
+          "quiet",
+          [
+            60,
+            3,
+            0,
+            true
+          ]
+        ]
+      ],
+      "editor": {
+        "initial": "continuous",
+        "edit": {
+          "intervalMinutes": 59
+        },
+        "draft": "counted",
+        "reopen": [
+          59,
+          3,
+          0,
+          true
+        ]
+      }
+    },
+    {
+      "id": "continuous-120",
+      "family": "continuous",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 120,
+        "maxRuns": 4,
+        "runsStarted": 2,
+        "watch": true
+      },
+      "steps": [
+        [
+          "run",
+          "quiet",
+          [
+            120,
+            4,
+            2,
+            true
+          ]
+        ]
+      ],
+      "editor": {
+        "initial": "continuous",
+        "edit": {
+          "watch": false
+        },
+        "draft": "counted",
+        "reopen": [
+          120,
+          4,
+          2,
+          true
+        ]
+      }
+    },
+    {
+      "id": "continuous-1440",
+      "family": "continuous",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 1440,
+        "maxRuns": 100,
+        "runsStarted": 99,
+        "watch": true
+      },
+      "steps": [
+        [
+          "run",
+          "quiet",
+          [
+            1440,
+            100,
+            99,
+            true
+          ]
+        ],
+        [
+          "run",
+          "quiet",
+          [
+            1440,
+            100,
+            99,
+            true
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "continuous-no-starts-field",
+      "family": "continuous",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 75,
+        "maxRuns": 6,
+        "watch": true
+      },
+      "steps": [
+        [
+          "run",
+          "quiet",
+          [
+            75,
+            6,
+            null,
+            true
+          ]
+        ],
+        [
+          "tool",
+          {
+            "name": "Fixture renamed"
+          },
+          [
+            75,
+            6,
+            null,
+            true
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "partial-59-60-59",
+      "family": "partial",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 59,
+        "maxRuns": 3,
+        "runsStarted": 1,
+        "watch": true
+      },
+      "steps": [
+        [
+          "tool",
+          {
+            "intervalMinutes": 60
+          },
+          [
+            60,
+            3,
+            1,
+            true
+          ]
+        ],
+        [
+          "run",
+          "quiet",
+          [
+            60,
+            3,
+            1,
+            true
+          ]
+        ],
+        [
+          "tool",
+          {
+            "intervalMinutes": 59
+          },
+          [
+            59,
+            3,
+            1,
+            true
+          ]
+        ],
+        [
+          "run",
+          "quiet",
+          [
+            59,
+            3,
+            2,
+            true
+          ]
+        ],
+        [
+          "run",
+          "quiet",
+          [
+            59,
+            3,
+            3,
+            false
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "partial-120-to-59",
+      "family": "partial",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 120,
+        "maxRuns": 5,
+        "runsStarted": 2,
+        "watch": true
+      },
+      "steps": [
+        [
+          "tool",
+          {
+            "intervalMinutes": 59
+          },
+          [
+            59,
+            5,
+            2,
+            true
+          ]
+        ],
+        [
+          "run",
+          "quiet",
+          [
+            59,
+            5,
+            3,
+            true
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "partial-hourly-name-and-sites",
+      "family": "partial",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 60,
+        "maxRuns": 7,
+        "runsStarted": 2,
+        "watch": true,
+        "watchSites": [
+          "example.org"
+        ],
+        "permissionMode": "read-only"
+      },
+      "steps": [
+        [
+          "tool",
+          {
+            "name": "Renamed source watch"
+          },
+          [
+            60,
+            7,
+            2,
+            true
+          ]
+        ],
+        [
+          "run",
+          "quiet",
+          [
+            60,
+            7,
+            2,
+            true
+          ]
+        ]
+      ],
+      "editor": {
+        "initial": "continuous",
+        "edit": {
+          "watch": false
+        },
+        "draft": "counted",
+        "refusal": "sites"
+      }
+    },
+    {
+      "id": "partial-watch-mode-switch",
+      "family": "partial",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 60,
+        "maxRuns": 8,
+        "runsStarted": 6,
+        "watch": true
+      },
+      "steps": [
+        [
+          "tool",
+          {
+            "intervalMinutes": 120
+          },
+          [
+            120,
+            8,
+            6,
+            true
+          ]
+        ],
+        [
+          "tool",
+          {
+            "watch": false
+          },
+          [
+            120,
+            8,
+            6,
+            true
+          ]
+        ],
+        [
+          "run",
+          "complete",
+          [
+            120,
+            8,
+            7,
+            true
+          ]
+        ],
+        [
+          "tool",
+          {
+            "watch": true
+          },
+          [
+            120,
+            8,
+            7,
+            true
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "exhausted-hourly-edit",
+      "family": "exhaustion",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 60,
+        "maxRuns": 2,
+        "runsStarted": 2,
+        "watch": true,
+        "enabled": false
+      },
+      "steps": [
+        [
+          "run",
+          "limit",
+          [
+            60,
+            2,
+            2,
+            false
+          ]
+        ],
+        [
+          "resume",
+          "limit",
+          [
+            60,
+            2,
+            2,
+            false
+          ]
+        ],
+        [
+          "tool",
+          {
+            "name": "Renamed paused watch"
+          },
+          [
+            60,
+            2,
+            2,
+            false
+          ]
+        ],
+        [
+          "run",
+          "limit",
+          [
+            60,
+            2,
+            2,
+            false
+          ]
+        ]
+      ],
+      "editor": {
+        "initial": "continuous-blocked",
+        "edit": {
+          "maxRuns": 3
+        },
+        "draft": "continuous",
+        "reopen": [
+          60,
+          3,
+          2,
+          false
+        ]
+      }
+    },
+    {
+      "id": "exhausted-short-to-hourly",
+      "family": "exhaustion",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 59,
+        "maxRuns": 2,
+        "runsStarted": 2,
+        "watch": true,
+        "enabled": false
+      },
+      "steps": [
+        [
+          "tool",
+          {
+            "intervalMinutes": 60
+          },
+          [
+            60,
+            2,
+            2,
+            false
+          ]
+        ],
+        [
+          "resume",
+          "limit",
+          [
+            60,
+            2,
+            2,
+            false
+          ]
+        ],
+        [
+          "run",
+          "limit",
+          [
+            60,
+            2,
+            2,
+            false
+          ]
+        ]
+      ],
+      "editor": {
+        "initial": "counted-blocked",
+        "edit": {
+          "intervalMinutes": 60
+        },
+        "draft": "continuous-blocked",
+        "reopen": [
+          60,
+          2,
+          2,
+          false
+        ]
+      }
+    },
+    {
+      "id": "exhausted-explicit-increase",
+      "family": "exhaustion",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 120,
+        "maxRuns": 2,
+        "runsStarted": 2,
+        "watch": true,
+        "enabled": false
+      },
+      "steps": [
+        [
+          "tool",
+          {
+            "maxRuns": 3
+          },
+          [
+            120,
+            3,
+            2,
+            false
+          ]
+        ],
+        [
+          "resume",
+          "enabled",
+          [
+            120,
+            3,
+            2,
+            true
+          ]
+        ],
+        [
+          "run",
+          "quiet",
+          [
+            120,
+            3,
+            2,
+            true
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "exhausted-explicit-decrease",
+      "family": "exhaustion",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 90,
+        "maxRuns": 4,
+        "runsStarted": 1,
+        "watch": true
+      },
+      "steps": [
+        [
+          "tool",
+          {
+            "maxRuns": 1
+          },
+          [
+            90,
+            1,
+            1,
+            false
+          ]
+        ],
+        [
+          "run",
+          "limit",
+          [
+            90,
+            1,
+            1,
+            false
+          ]
+        ]
+      ],
+      "editor": {
+        "initial": "continuous",
+        "edit": {
+          "maxRuns": 1
+        },
+        "draft": "continuous-blocked",
+        "reopen": [
+          90,
+          1,
+          1,
+          false
+        ]
+      }
+    },
+    {
+      "id": "compatibility-daily",
+      "family": "compatibility",
+      "task": {
+        "frequency": "daily",
+        "time": "10:30",
+        "watch": true,
+        "catchUp": true
+      },
+      "steps": [
+        [
+          "tool",
+          {
+            "name": "Daily fixture renamed"
+          },
+          [
+            null,
+            null,
+            null,
+            true
+          ]
+        ],
+        [
+          "run",
+          "quiet",
+          [
+            null,
+            null,
+            null,
+            true
+          ]
+        ]
+      ],
+      "editor": {
+        "initial": "calendar",
+        "edit": {
+          "name": "Daily fixture renamed"
+        },
+        "draft": "calendar",
+        "reopen": [
+          null,
+          null,
+          null,
+          true
+        ]
+      }
+    },
+    {
+      "id": "compatibility-no-stored-cap",
+      "family": "compatibility",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 60,
+        "watch": true,
+        "enabled": false
+      },
+      "legacyMissingCap": true,
+      "steps": [
+        [
+          "tool",
+          {
+            "name": "Older synthetic watch"
+          },
+          [
+            60,
+            100,
+            null,
+            false
+          ]
+        ]
+      ],
+      "editor": {
+        "initial": "continuous",
+        "edit": {
+          "name": "Older synthetic watch"
+        },
+        "draft": "continuous",
+        "reopen": [
+          60,
+          100,
+          null,
+          false
+        ]
+      }
+    },
+    {
+      "id": "compatibility-new-hourly",
+      "family": "compatibility",
+      "task": null,
+      "steps": [
+        [
+          "tool",
+          {
+            "name": "Fresh fixture",
+            "frequency": "interval",
+            "intervalMinutes": 60,
+            "watch": true,
+            "enabled": false
+          },
+          [
+            60,
+            100,
+            null,
+            false
+          ]
+        ],
+        [
+          "resume",
+          "enabled",
+          [
+            60,
+            100,
+            null,
+            true
+          ]
+        ],
+        [
+          "run",
+          "quiet",
+          [
+            60,
+            100,
+            null,
+            true
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "compatibility-shared-report",
+      "family": "compatibility",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 90,
+        "maxRuns": 5,
+        "runsStarted": 2,
+        "watch": true,
+        "reportTaskId": "fixture-reports"
+      },
+      "steps": [
+        [
+          "tool",
+          {
+            "intervalMinutes": 120
+          },
+          [
+            120,
+            5,
+            2,
+            true
+          ]
+        ],
+        [
+          "tool",
+          {
+            "maxRuns": 4
+          },
+          [
+            120,
+            4,
+            2,
+            true
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "validation-reject-fast-omission",
+      "family": "validation",
+      "task": null,
+      "steps": [
+        [
+          "tool",
+          {
+            "name": "Incomplete quick watch",
+            "frequency": "interval",
+            "intervalMinutes": 59,
+            "watch": true
+          },
+          "invalid-limit"
+        ]
+      ]
+    },
+    {
+      "id": "validation-reject-ordinary-omission",
+      "family": "validation",
+      "task": null,
+      "steps": [
+        [
+          "tool",
+          {
+            "name": "Incomplete ordinary loop",
+            "frequency": "interval",
+            "intervalMinutes": 120,
+            "watch": false
+          },
+          "invalid-limit"
+        ]
+      ]
+    },
+    {
+      "id": "validation-reject-explicit-zero",
+      "family": "validation",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 60,
+        "maxRuns": 3,
+        "runsStarted": 1,
+        "watch": true
+      },
+      "steps": [
+        [
+          "tool",
+          {
+            "maxRuns": 0
+          },
+          "invalid-limit"
+        ]
+      ],
+      "editor": {
+        "initial": "continuous",
+        "edit": {
+          "maxRuns": 0
+        },
+        "draft": "invalid",
+        "refusal": "native"
+      }
+    },
+    {
+      "id": "validation-explicit-null",
+      "family": "validation",
+      "task": {
+        "frequency": "interval",
+        "intervalMinutes": 60,
+        "maxRuns": 3,
+        "runsStarted": 1,
+        "watch": true
+      },
+      "steps": [
+        [
+          "tool",
+          {
+            "maxRuns": null
+          },
+          [
+            60,
+            100,
+            1,
+            true
+          ]
+        ],
+        [
+          "tool",
+          {
+            "intervalMinutes": 59
+          },
+          [
+            59,
+            100,
+            1,
+            true
+          ]
+        ]
+      ]
+    }
+  ]
+}

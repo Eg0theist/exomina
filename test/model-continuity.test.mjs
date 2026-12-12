@@ -51,6 +51,24 @@ test('scoped Claude exhaustion allows other models but shared session exhaustion
   assert.equal(usageBlocksSelection({ ...usage, stale: true }, { model: 'sonnet' }), false, 'stale percentages never preempt a runtime');
 });
 
+test('Fable stays selectable but automatic fallback needs an owner-added ordered target', () => {
+  const catalog = { ...models, [otherSubscription]: [...models[otherSubscription], { id: 'fable', requiresExplicitSelection: true }] };
+  const current = { provider: otherSubscription, model: 'opus' };
+  for (const preferences of [{}, { models: { [otherSubscription]: ['fable'] } }, { fallback: { mode: 'ordered', targets: [] } }]) {
+    const targets = fallbackTargets({ preferences, connections, models: catalog, current, preferred: { provider: otherSubscription, model: 'fable' } });
+    assert.equal(targets.some(t => t.model === 'fable'), false);
+  }
+  const targets = fallbackTargets({ preferences: { fallback: { mode: 'ordered', targets: [{ provider: otherSubscription, model: 'fable', effort: '' }] } }, connections, models: catalog, current });
+  assert.equal(targets[0].model, 'fable');
+  assert.equal(modelVisible({}, otherSubscription, 'fable'), true);
+});
+
+test('Fable family allowance applies to its alias and versioned selections independently of Sonnet', () => {
+  const entry = claudeUsage({ rate_limits: { model_scoped: [{ display_name: 'Claude Fable 5', utilization: 100, resets_at: future }] } });
+  for (const model of ['fable', 'claude-fable-5-1']) assert.equal(usageBlocksSelection(entry, { model }), true);
+  assert.equal(usageBlocksSelection(entry, { model: 'sonnet' }), false);
+});
+
 test('Codex authoritative usage permission survives sparse updates and reset dates while preserving reset choices without account identifiers', () => {
   const first = codexUsage({ accountId: 'private-account', ordinaryUsageAllowed: false, rateLimitResetCredits: { availableCount: 2, credits: [{ id: 'private-credit' }] }, rateLimits: { primary: { usedPercent: 100, resetsAt: future } } });
   const next = codexUsage({ ordinaryUsageAllowed: null, rateLimits: { primary: { usedPercent: 0, resetsAt: future } } }, first);
@@ -177,5 +195,5 @@ test('large checkpoints remain valid JSON, preserve answer ends and exclude hidd
   const body = JSON.parse(checkpoint.split('Handoff checkpoint:\n')[1]);
   assert.match(body.partialAnswer, /^ANSWER START/); assert.match(body.partialAnswer, /ANSWER END$/);
   assert.ok(checkpoint.length < 91000); assert.ok(!checkpoint.includes('PRIVATE'));
-  assert.equal(body.completedWork.at(-1).target, '399'); assert.ok(body.recentDetails.length > 0);
+  assert.equal(body.visibleWork.at(-1).target, '399'); assert.ok(body.recentDetails.length > 0);
 });

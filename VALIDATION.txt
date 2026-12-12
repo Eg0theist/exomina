@@ -1,23 +1,15 @@
-Exomina 0.6 source validation
+Exomina 0.8 source validation
 
-The existing beta download includes its own VALIDATION.md with artifact checksums
-and native startup/installation results. Those results apply to that beta's
-artifacts; they do not qualify a newly built 0.6 installer.
+Follow BUILDING.md to install the locked dependencies, prepare the runtimes,
+build the app and run the test suite. Use npm run bench:typing
+for the desktop typing benchmark. Test profiles use synthetic conversations.
+
+Verify each installer against the checksums and test results for its exact release.
+A source check alone cannot establish clean installation, provider sign-in,
+recovery, worker access or authenticated update delivery. See BUILDING.md and
+PUBLIC-UPDATES.md for platform checks and the evidence required for signed updates.
 
 Fresh installs use ordinary private per-user storage on Windows (including Home),
 macOS and Linux. Existing EFS profiles retain encryption/recovery checks. API
-connection keys require real OS secret protection; Linux plaintext fallback is
+connection keys require real OS secret protection. Linux plaintext fallback is
 refused while the app stays usable without stored connection credentials.
-
-Tests use synthetic signed-out profiles.
-
-The source combines the 0.6 features and security changes with the public
-cross-platform runtime, storage, packaging and documentation work. Automated
-source and renderer results are recorded separately during reconciliation.
-Fresh Windows/macOS/Linux installation, live provider sign-in, real worker jobs
-and authenticated public update delivery remain separate qualification work.
-
-The current beta's Windows installer is unsigned and its macOS builds are not
-notarized. Public signed Windows release tooling refuses missing publisher
-identity or qualification evidence. Beta/native updates remain manual.
-Uninstall keeps app data and project files.

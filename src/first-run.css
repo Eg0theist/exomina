@@ -1,0 +1,113 @@
+.first-run-flow {
+  width: 100%;
+  border: 1px solid var(--line, var(--border));
+  border-radius: 14px;
+  background: var(--surface, var(--panel));
+  padding: 13px 16px;
+  margin: 8px 0 2px;
+  text-align: left;
+  display: grid;
+  gap: 10px;
+}
+
+.first-run-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.first-run-head h2 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.first-run-head p {
+  font-size: 12.5px;
+  color: var(--text-2, var(--muted));
+  margin-top: 2px;
+}
+
+.first-run-progress {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--t-accent, var(--accent));
+}
+
+.first-run-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.first-run-step {
+  border: 1px solid var(--line, var(--border));
+  border-radius: 10px;
+  padding: 11px 12px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.first-run-step.done {
+  border-color: color-mix(in oklab, var(--t-leaf, var(--accent)) 45%, var(--line, var(--border)));
+}
+
+.first-run-step.active {
+  border-color: var(--t-accent, var(--accent));
+}
+
+.first-run-step-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.first-run-step-badge {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  border: 1px solid var(--line, var(--border));
+  color: var(--text-2, var(--muted));
+  flex-shrink: 0;
+}
+
+.first-run-step.done .first-run-step-badge {
+  background: var(--t-leaf, var(--accent));
+  border-color: var(--t-leaf, var(--accent));
+  color: var(--bg);
+}
+
+.first-run-step p {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2, var(--muted));
+}
+
+.first-run-step-actions {
+  margin-top: auto;
+  padding-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+}
+
+@media (max-width: 720px) {
+  .first-run-steps {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,112 @@
+/* Topics: a docked contents list for long chats. Shares the feature dock's place on the right. */
+.chat-page.has-outline{position:relative;padding-right:320px;box-sizing:border-box}
+.chat-outline{position:absolute;top:0;right:0;bottom:0;width:320px;z-index:5;display:flex;flex-direction:column;box-sizing:border-box;
+  background:color-mix(in oklab,var(--panel,var(--raised)) 94%,transparent);border-left:1px solid var(--border);backdrop-filter:blur(10px)}
+.chat-outline-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 10px 8px 16px}
+.chat-outline-head>div:first-child{display:flex;flex-direction:column;min-width:0}
+.chat-outline-head strong{font-size:13px;letter-spacing:.02em}
+.chat-outline-head span{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Topic colours: eight hues at one lightness, so no topic shouts louder than another on any theme. */
+.chat-outline .tone-0{--tone:oklch(72% .14 300)}.chat-outline .tone-1{--tone:oklch(74% .13 215)}
+.chat-outline .tone-2{--tone:oklch(76% .14 150)}.chat-outline .tone-3{--tone:oklch(78% .13 80)}
+.chat-outline .tone-4{--tone:oklch(70% .16 25)}.chat-outline .tone-5{--tone:oklch(74% .12 260)}
+.chat-outline .tone-6{--tone:oklch(76% .12 185)}.chat-outline .tone-7{--tone:oklch(72% .14 340)}
+
+.chat-outline-head-actions{display:flex;align-items:center;gap:2px}
+.chat-outline-head-actions .icon-button{width:30px;height:30px}
+.chat-outline-head-actions button[aria-expanded="true"]{color:var(--t-accent,var(--accent))}
+.chat-outline .chat-outline-latest{display:inline-flex;align-items:center;gap:4px;margin-right:4px}
+
+.chat-outline-topics{display:grid;gap:6px;padding:2px 14px 10px 16px;border-bottom:1px solid var(--border)}
+.chat-outline-find{position:relative}
+.chat-outline-find svg{position:absolute;top:50%;left:9px;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.chat-outline-find .chat-outline-input{width:100%;height:34px;padding-left:31px}
+.chat-outline-filters{display:flex;align-items:center;gap:6px}
+.chat-outline-filters .chat-outline-topic{flex:1}
+.chat-outline-match-count{margin:0;color:var(--muted);font-size:11.5px}
+.chat-outline-management{max-height:40%;overflow-y:auto}
+
+.chat-outline-topic-tools{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:8px 14px 8px 16px;border-bottom:1px solid color-mix(in oklab,var(--border) 60%,transparent);
+  background:color-mix(in oklab,var(--tone) 6%,transparent)}
+.chat-outline-topic-tools button{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:7px;border:1px solid color-mix(in oklab,var(--border) 80%,transparent);
+  background:none;color:var(--text);font:inherit;font-size:12px;cursor:pointer}
+.chat-outline-topic-tools button:hover:not(:disabled){background:color-mix(in oklab,var(--text) 7%,transparent)}
+.chat-outline-topic-tools button.chat-outline-auto.on{color:var(--t-accent,var(--accent))}
+.chat-outline-topic-tools button:disabled,.chat-outline .chat-outline-mini:disabled{opacity:.5;cursor:default}
+.chat-outline-topic-tools button.quiet{border-color:transparent;color:var(--muted);margin-left:auto;padding:0 7px}
+.chat-outline-topic-tools .chat-outline-input,.chat-outline-topic-tools .chat-outline-select{flex:1}
+
+.chat-outline-input,.chat-outline-select{box-sizing:border-box;min-width:0;height:30px;padding:0 9px;border-radius:7px;border:1px solid var(--border);
+  background:var(--n-0,var(--raised));color:var(--text);font:inherit;font-size:13px}
+.chat-outline-input:focus,.chat-outline-select:focus{outline:2px solid color-mix(in oklab,var(--t-accent,var(--accent)) 60%,transparent);outline-offset:0}
+
+.chat-outline-error{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 14px 0 16px;font-size:12px;color:var(--warn,var(--muted))}
+.chat-outline-error button{border:0;background:none;padding:0;font:inherit;font-size:12px;color:var(--t-accent,var(--accent));cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+
+.chat-outline-list{flex:1;overflow-y:auto;padding:6px 8px 18px;scrollbar-width:thin}
+.chat-outline-empty{margin:14px 8px;color:var(--muted);font-size:13px;line-height:1.45}
+
+/* A section: its topic as a coloured edge, the AI's (or your) title, then dates and size. */
+.chat-outline-section{--tone:color-mix(in oklab,var(--muted) 55%,transparent);position:relative;margin:1px 0;border-radius:8px}
+.chat-outline-section::before{content:"";position:absolute;left:3px;top:9px;bottom:9px;width:3px;border-radius:2px;background:var(--tone);opacity:.85}
+.chat-outline-section.current{background:color-mix(in oklab,var(--t-accent,var(--accent)) 12%,transparent)}
+.chat-outline-section.current .chat-outline-title{font-weight:600}
+.chat-outline-section.open:not(.current){background:color-mix(in oklab,var(--text) 4%,transparent)}
+.chat-outline-row-wrap{display:flex;align-items:center}
+.chat-outline-row{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0;padding:8px 4px 8px 14px;border:0;border-radius:8px;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.chat-outline-row-wrap:hover{background:color-mix(in oklab,var(--text) 5%,transparent);border-radius:8px}
+.chat-outline-title{font-size:13px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.chat-outline-edited{display:inline-block;width:5px;height:5px;margin:0 0 2px 6px;border-radius:50%;vertical-align:middle;background:var(--t-accent,var(--accent));opacity:.8}
+.chat-outline-meta{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.chat-outline-current{flex:none;color:var(--t-accent,var(--accent));font-weight:600}
+.chat-outline-meta b{font-weight:500;color:color-mix(in oklab,var(--tone) 75%,var(--text));overflow:hidden;text-overflow:ellipsis}
+.chat-outline-meta b::before{content:"·";margin-right:6px;color:var(--muted)}
+.chat-outline-icon{flex:none;display:grid;place-items:center;width:26px;height:26px;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer;opacity:0;transition:opacity .12s}
+.chat-outline-row-wrap:hover .chat-outline-icon,.chat-outline-icon:focus-visible,.chat-outline-section.open .chat-outline-icon.chevron{opacity:1}
+.chat-outline-icon:hover{color:var(--text);background:color-mix(in oklab,var(--text) 8%,transparent)}
+.chat-outline-icon.chevron svg{transition:transform .15s}
+.chat-outline-icon.chevron[aria-expanded="true"] svg{transform:rotate(90deg)}
+@media(hover:none){.chat-outline-icon{opacity:1}}
+
+.chat-outline-edit{display:flex;flex-direction:column;gap:6px;padding:8px 8px 8px 14px}
+.chat-outline-edit-row{display:flex;gap:6px;align-items:center}
+.chat-outline-edit-row>*{flex:1}
+.chat-outline-edit-row.end>*{flex:none}
+.chat-outline-edit-row.end>span{flex:1}
+.chat-outline-mini{height:26px;padding:0 9px;border-radius:7px;border:1px solid color-mix(in oklab,var(--border) 80%,transparent);background:none;color:var(--text);font:inherit;font-size:12px;cursor:pointer}
+.chat-outline-mini:hover{background:color-mix(in oklab,var(--text) 7%,transparent)}
+.chat-outline-mini.primary{border-color:transparent;background:var(--t-accent,var(--accent));color:var(--n-0,#000)}
+
+.chat-outline-requests{list-style:none;margin:0 0 6px;padding:0 4px 0 14px}
+.chat-outline-requests li{display:flex;align-items:center;gap:4px}
+.chat-outline-request{flex:1;display:flex;gap:8px;align-items:baseline;min-width:0;padding:5px 6px;border:0;border-radius:6px;background:none;color:color-mix(in oklab,var(--text) 82%,var(--muted));font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.chat-outline-request span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-outline-request time{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.chat-outline-request:hover{background:color-mix(in oklab,var(--text) 6%,transparent);color:var(--text)}
+.chat-outline-requests .chat-outline-mini{height:22px;padding:0 6px;font-size:11px;opacity:0}
+.chat-outline-requests li:hover .chat-outline-mini,.chat-outline-requests .chat-outline-mini:focus-visible{opacity:1}
+@media(hover:none){.chat-outline-requests .chat-outline-mini{opacity:1}}
+
+.chat-outline-results{list-style:none;margin:0;padding:0}
+.chat-outline-match{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:100%;padding:8px}
+.chat-outline-match:hover{background:color-mix(in oklab,var(--text) 6%,transparent)}
+.chat-outline-match .chat-outline-title{white-space:normal;overflow-wrap:anywhere;-webkit-line-clamp:3}
+.chat-outline-match .chat-outline-meta{display:block;text-overflow:ellipsis}
+
+.chat-outline-pending{margin-top:10px;padding-top:6px;border-top:1px dashed color-mix(in oklab,var(--border) 70%,transparent)}
+.chat-outline-pending h3{display:flex;align-items:center;justify-content:space-between;margin:0;padding:6px 8px 4px 14px;font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.chat-outline-pending .chat-outline-current{text-transform:none;letter-spacing:0}
+.chat-outline-recent-note{margin:0;padding:0 8px 4px 14px;color:var(--muted);font-size:11px}
+.chat-outline-section:focus-within .chat-outline-icon{opacity:1}
+.chat-outline-row:focus-visible,.chat-outline-request:focus-visible{outline:2px solid var(--t-accent,var(--accent));outline-offset:-2px}
+
+/* Where a jump lands. */
+.message[data-outline-landed] .user-bubble{animation:outline-landed 1.6s ease-out}
+@keyframes outline-landed{0%{box-shadow:0 0 0 2px var(--t-accent,var(--accent))}100%{box-shadow:0 0 0 2px transparent}}
+@media(prefers-reduced-motion:reduce){.message[data-outline-landed] .user-bubble{animation:none;outline:2px solid var(--t-accent,var(--accent))}}
+
+@media(max-width:1100px){.chat-page.has-outline{padding-right:0}.chat-outline{box-shadow:-12px 0 32px rgb(0 0 0/.25)}}
+@media(max-width:760px){.chat-outline{width:100%;bottom:auto;height:60%;z-index:20;border-left:0;border-bottom:1px solid var(--border)}}
+
+.topbar-actions .chat-outline-trigger.active{color:var(--t-accent,var(--accent));background:color-mix(in oklab,var(--t-accent,var(--accent)) 12%,transparent)}

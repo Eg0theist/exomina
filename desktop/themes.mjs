@@ -11,25 +11,36 @@ import { THEMES } from './theme-catalog.mjs';
 import {normalizeUiScale} from './ui-zoom.mjs';
 import {normalizeCompanionDesign,normalizeCompanionArtwork,DEFAULT_COMPANION_DESIGN} from './companion-design.mjs';
 import {paletteContrastReport} from './palette-contrast.mjs';
+import {LIVE_THEME_PATTERN,LIVE_THEME_PENDING} from './live-themes.mjs';
 export {paletteContrastReport} from './palette-contrast.mjs';
 export { THEMES, THEME_PROFILE } from './theme-catalog.mjs';
 
 export const DEFAULT_THEME = 'verdigris';
-export const DEFAULT_APPEARANCE = { theme: DEFAULT_THEME, lightTheme: 'paper', darkTheme: DEFAULT_THEME, readingFont: 'sans', textSize: 'default', uiScale: 1, chatWidth: 'default', glow: false, motion: 'system', textColor: '', customPalette: null, hiddenThemes: [], borderless: true, companionEnabled: false, companionAvatar: 'fox', companionColor: '#b2c9bb', companionLabel: '', companionAnimate: true,companionExpressive:true,companionDesign:DEFAULT_COMPANION_DESIGN,companionArtwork:null };
+export const DEFAULT_APPEARANCE = { theme: DEFAULT_THEME, lightTheme: 'paper', darkTheme: DEFAULT_THEME, readingFont: 'sans', textSize: 'default', uiScale: 1, chatWidth: 'default', chatLayout: 'margin-script', glow: false, motion: 'system', textColor: '', customPalette: null, hiddenThemes: [], borderless: true, companionEnabled: false, companionAvatar: 'fox', companionColor: '#b2c9bb', companionLabel: '', companionAnimate: true,companionExpressive:true,companionDesign:DEFAULT_COMPANION_DESIGN,companionArtwork:null };
 
 export const READING_FONTS = [
-  { id: 'sans', name: 'Sans', stack: "'Bahnschrift','DIN Alternate','Aptos','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif" },
-  { id: 'serif', name: 'Serif', stack: "'Sitka Text','Iowan Old Style','Palatino Linotype','Book Antiqua',Georgia,serif" },
-  { id: 'mono', name: 'Mono', stack: "'Cascadia Code','Cascadia Mono',Consolas,'SFMono-Regular',monospace" },
+  { id: 'sans', name: 'Sans', stack: "'IBM Plex Sans','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif" },
+  { id: 'serif', name: 'Serif', stack: "'Lora','Book Antiqua','Palatino Linotype',Georgia,serif" },
+  { id: 'mono', name: 'Mono', stack: "'IBM Plex Mono','Cascadia Code','Cascadia Mono',Consolas,'SFMono-Regular',monospace" },
 ];
 export const TEXT_SIZES = [{ id: 'small', name: 'Small', px: 13.5 }, { id: 'default', name: 'Default', px: 14.5 }, { id: 'large', name: 'Large', px: 16 }, { id: 'xl', name: 'Larger', px: 17.5 }];
 export const CHAT_WIDTHS = [{ id: 'narrow', name: 'Focused', px: 700 }, { id: 'default', name: 'Default', px: 820 }, { id: 'wide', name: 'Wide', px: 1080 }, { id: 'full', name: 'Full width', px: null }];
+export const CHAT_LAYOUTS = [{ id: 'default', name: 'Standard' }, { id: 'margin-script', name: 'Margin script' }];
 const MOTION = ['system', 'reduced'];
 
-const themeIds = new Set(THEMES.map(theme => theme.id));
+// Live themes come and go while the app runs, so a well-formed live id is always
+// a valid choice; until its package is read it shows a neutral dark palette.
+const isLive = id => typeof id === 'string' && LIVE_THEME_PATTERN.test(id);
+const themeIds = { has: id => THEMES.some(theme => theme.id === id) || isLive(id) };
+/** Replaces the live part of the catalog. Built-in themes are never touched. */
+export function registerLiveThemes(list = []) {
+  for (let index = THEMES.length - 1; index >= 0; index--) if (THEMES[index].live) THEMES.splice(index, 1);
+  for (const theme of list) if (isLive(theme?.id) && !THEMES.some(item => item.id === theme.id)) THEMES.push(theme);
+  paletteValidity.clear();
+}
+const paletteValidity = new Map();
 const pick = (list, value, fallback) => list.some(item => item.id === value) ? value : fallback;
 export const PALETTE_ANCHORS = ['ground', 'ink', 'accent', 'leaf', 'lilac', 'warm', 'danger', 'warn', 'info'];
-const paletteValidity = new Map();
 function normalizedPalette(value, themeId, textColor) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['baseTheme','colors'].includes(key))) return null;
   const base = THEMES.find(theme => theme.id === themeId);
@@ -53,13 +64,14 @@ export function normalizeAppearance(value = {}) {
   const input = value && typeof value === 'object' ? value : {};
   const theme = input.theme === 'system' || themeIds.has(input.theme) ? input.theme : DEFAULT_APPEARANCE.theme;
   const light = THEMES.find(item => item.id === input.lightTheme && item.scheme === 'light')?.id || DEFAULT_APPEARANCE.lightTheme;
-  const dark = THEMES.find(item => item.id === input.darkTheme && item.scheme === 'dark')?.id || DEFAULT_APPEARANCE.darkTheme;
+  const dark = THEMES.find(item => item.id === input.darkTheme && item.scheme === 'dark')?.id || (isLive(input.darkTheme) ? input.darkTheme : DEFAULT_APPEARANCE.darkTheme);
   const textColor = typeof input.textColor === 'string' && /^#[0-9a-f]{6}$/.test(input.textColor) ? input.textColor : '';
   return {
     theme, lightTheme: light, darkTheme: dark, uiScale: normalizeUiScale(input.uiScale),
     readingFont: pick(READING_FONTS, input.readingFont, DEFAULT_APPEARANCE.readingFont),
     textSize: pick(TEXT_SIZES, input.textSize, DEFAULT_APPEARANCE.textSize),
     chatWidth: pick(CHAT_WIDTHS, input.chatWidth, DEFAULT_APPEARANCE.chatWidth),
+    chatLayout: pick(CHAT_LAYOUTS, input.chatLayout, DEFAULT_APPEARANCE.chatLayout),
     glow: input.glow === true,
     motion: MOTION.includes(input.motion) ? input.motion : DEFAULT_APPEARANCE.motion,
     // Optional custom text colour (#rrggbb) that overrides the theme's text; empty follows the theme.
@@ -96,7 +108,7 @@ export function validateAppearance(patch, current) {
 export function resolveTheme(appearance, prefersDark = true) {
   const value = normalizeAppearance(appearance);
   const id = value.theme === 'system' ? (prefersDark ? value.darkTheme : value.lightTheme) : value.theme;
-  const theme = THEMES.find(theme => theme.id === id) || THEMES[0];
+  const theme = THEMES.find(theme => theme.id === id) || (isLive(id) ? { ...LIVE_THEME_PENDING, id } : THEMES[0]);
   return value.customPalette?.baseTheme === id ? {...theme, colors:{...theme.colors, ...value.customPalette.colors}} : theme;
 }
 

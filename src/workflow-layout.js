@@ -51,13 +51,46 @@ export function workflowDropIndex(layout,panel,group,targetPanel,side='before'){
   return index<0?panels.length:index+(side==='after'?1:0);
 }
 export function createWorkflowPreset(name){
-  const layout=createWorkflowLayout();layout.enabled=true;
-  if(name==='research')layout.groups={right:{panels:['browser'],active:'browser'},bottom:{panels:['notes'],active:'notes'}};
-  else if(name==='writing')layout.groups={right:{panels:['notes'],active:'notes'},bottom:{panels:['workbench'],active:'workbench'}};
-  else if(name==='coding')layout.groups={right:{panels:['browser','workbench'],active:'browser'},bottom:{panels:['terminal'],active:'terminal'}};
-  else return layout;
+  const layout=createWorkflowLayout();
+  layout.enabled=true;
+  if(name==='chat-only'){
+    layout.groups={right:{panels:[],active:null},bottom:{panels:[],active:null}};
+  }else if(name==='research'){
+    layout.groups={right:{panels:['browser'],active:'browser'},bottom:{panels:['notes'],active:'notes'}};
+  }else if(name==='writing'){
+    layout.groups={
+      right:{panels:['notes'],active:'notes'},
+      bottom:{panels:['workbench'],active:'workbench'},
+    };
+  }else if(name==='coding'){
+    layout.groups={
+      right:{panels:['browser','workbench'],active:'browser'},
+      bottom:{panels:['terminal'],active:'terminal'},
+    };
+  }
   return layout;
 }
+
+export function getWorkflowPanelPosition(layout,panel){
+  if(!layout.enabled)return 'hidden';
+  const group=groups.find(name=>layout.groups[name].panels.includes(panel));
+  if(group)return group;
+  return layout.floating.some(item=>item.panel===panel)?'floating':'hidden';
+}
+
+export function setWorkflowPanelPosition(layout,panel,position){
+  const current=normalizeWorkflowLayout(layout);
+  if(!WORKFLOW_PANELS.includes(panel))return current;
+  if(position==='hidden'){
+    return current.enabled?removeWorkflowPanel(current,panel):current;
+  }
+  if(!groups.includes(position)||getWorkflowPanelPosition(current,panel)===position)return current;
+
+  // Disabled layouts can still contain the default tabs. Only add the requested panel.
+  const base=current.enabled?current:{...createWorkflowPreset('chat-only'),sizes:current.sizes};
+  return moveWorkflowPanel(base,panel,position);
+}
+
 export function setWorkflowActive(layout,group,panel){
   const next=normalizeWorkflowLayout(layout);
   if(groups.includes(group)&&next.groups[group].panels.includes(panel))next.groups[group].active=panel;

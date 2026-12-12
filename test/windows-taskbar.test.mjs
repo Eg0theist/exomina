@@ -1,20 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { WINDOWS_APP_ID, windowsTaskbarIcon, windowsTaskbarDetails, repairWindowsShortcuts } from '../desktop/windows-taskbar.mjs';
+import { temporaryDirectory } from './support/temporary-directory.mjs';
 
-test('taskbar icon uses unpacked content identity and rejects changed bytes',async()=>{
-  const root=await mkdtemp(path.join(tmpdir(),'exomina-taskbar-')),runtime=path.join(root,'runtime');
-  const bytes=await readFile('build/icon.ico'),sha256=createHash('sha256').update(bytes).digest('hex'),file=`icon-${sha256.slice(0,16)}.ico`;
-  await mkdir(path.join(root,'build'),{recursive:true});await mkdir(path.join(runtime,'build/shell-icons'),{recursive:true});
-  const icon=path.join(runtime,'build/shell-icons',file);
-  await writeFile(icon,bytes);await writeFile(path.join(root,'build/taskbar-icon.json'),JSON.stringify({file,sha256}));
-  assert.equal(windowsTaskbarIcon(root,runtime),icon);
-  await writeFile(icon,'damaged');assert.throws(()=>windowsTaskbarIcon(root,runtime),/integrity/);
-  await writeFile(path.join(root,'build/taskbar-icon.json'),JSON.stringify({file:'../../outside.ico',sha256}));assert.throws(()=>windowsTaskbarIcon(root,runtime),/manifest/);
+test('taskbar icon uses unpacked content identity and rejects changed bytes', async t => {
+  const root = await temporaryDirectory(t, 'exomina-taskbar-');
+  const runtime = path.join(root, 'runtime');
+  const icons = path.join(runtime, 'build', 'shell-icons');
+  const manifest = path.join(root, 'build', 'taskbar-icon.json');
+  // The loader checks the bytes without decoding the icon.
+  const bytes = Buffer.from('Synthetic taskbar icon bytes.\n');
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const file = `icon-${sha256.slice(0, 16)}.ico`;
+  const icon = path.join(icons, file);
+  await mkdir(path.dirname(manifest));
+  await mkdir(icons, {recursive: true});
+  await writeFile(icon, bytes);
+  await writeFile(manifest, JSON.stringify({file, sha256}));
+  assert.equal(windowsTaskbarIcon(root, runtime), icon);
+  await writeFile(icon, 'damaged');
+  assert.throws(() => windowsTaskbarIcon(root, runtime), /integrity/);
+  await writeFile(manifest, JSON.stringify({file: '../../outside.ico', sha256}));
+  assert.throws(() => windowsTaskbarIcon(root, runtime), /manifest/);
 });
 
 test('taskbar relaunch keeps the executable quoted and its identity matches shortcuts',()=>{

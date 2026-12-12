@@ -10,7 +10,7 @@ const shown = server => [server.command, ...(server.args || [])].join(' ');
 export default function Extensions({ settings, status = [], act, refresh, busyAction, hasActiveRun = false }) {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
-  const servers = (settings.externalMcpServers || []).filter(server => server.id !== 'cua'&&server.transport!=='http');
+  const servers = (settings.externalMcpServers || []).filter(server => server.id !== 'cua'&&!server.featurePackage&&server.transport!=='http');
   const apply = (id, action) => act('extension-' + id, async () => {
     setError('');
     try {

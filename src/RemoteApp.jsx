@@ -3,22 +3,28 @@ import { PhoneRemote } from './remote-transport.js';
 import { QuestionAnswerForm, QuestionDraftContext, needsQuestionAnswer } from './QuestionCards.jsx';
 import { AmbitionBar, FurtherActions } from './Ambition.jsx';
 import PhoneNotebook from './PhoneNotebook.jsx';
+import PhoneWork from './PhoneWork.jsx';
+import ChatTransfer from './ChatTransfer.jsx';
 import { phoneFollowupLabel } from '../desktop/phone-work.mjs';
 import { phoneDraftKey, loadPhoneSession, savePhoneSession, clearPhoneSession } from './phone-session.js';
 
 const emptyState = () => ({ conversations: [], approvals: [], activeRuns: [], queues: {} });
+const PHONE_MESSAGE_LIMIT = 100000;
+const PHONE_MESSAGE_SIZE_HINT = 'Shorten this message to 100,000 characters before sending. Your full draft stays editable.';
 function tabStorage() { try { return globalThis.sessionStorage; } catch { return null; } }
 
 export default function RemoteApp({ pairingLink }) {
   const remote = useRef(null), link = useRef(pairingLink), selected = useRef(null), refreshTimer = useRef(null);
   const alive = useRef(false), refreshing = useRef(null), refreshWanted = useRef(false), drafts = useRef({}), sessionDevice = useRef(null), actionLocked = useRef(false);
   const questionLocks = useRef(new Set());
+  const [transfer, setTransfer] = useState(null);
   const [ready, setReady] = useState(false), [record, setRecord] = useState(null), [name, setName] = useState('My phone');
   const [state, setState] = useState(emptyState), [chat, setChat] = useState(null);
   const [draft, setDraft] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [online, setOnline] = useState(false);
   const [tab, setTab] = useState('chats'), [syncError, setSyncError] = useState(''), [lastSync, setLastSync] = useState(null), [notice, setNotice] = useState('');
   const [draftSaved, setDraftSaved] = useState(true), [questionDrafts, setQuestionDrafts] = useState({}), [followupMode, setFollowupMode] = useState('live');
   const [questionSending, setQuestionSending] = useState([]);
+  useEffect(() => { setTransfer(null); }, [chat?.id, tab, record?.deviceId]);
   function persistDrafts() {
     if (sessionDevice.current) setDraftSaved(savePhoneSession(tabStorage(), sessionDevice.current, selected.current, drafts.current));
   }
@@ -129,6 +135,7 @@ export default function RemoteApp({ pairingLink }) {
     finally { questionLocks.current.delete(id); if (alive.current) setQuestionSending([...questionLocks.current]); }
   }
   const running = state.activeRuns.some(run => run.conversationId === chat?.id);
+  const draftTooLong = draft.trim().length > PHONE_MESSAGE_LIMIT;
   const questions = chat?.pendingQuestions || (chat?.messages || []).flatMap(message => message.questions || []).filter(needsQuestionAnswer);
   const queued = state.queues?.[chat?.id] || [];
   const work = state.conversations.map(item => ({ ...item, run: state.activeRuns.find(run => run.conversationId === item.id), approvals: state.approvals.filter(approval => approval.conversationId === item.id).length, queued: state.queues?.[item.id]?.length || 0 }))
@@ -136,6 +143,7 @@ export default function RemoteApp({ pairingLink }) {
     .sort((a, b) => Number(!!(b.approvals || b.pendingQuestions || b.blockedFollowups)) - Number(!!(a.approvals || a.pendingQuestions || a.blockedFollowups)) || Number(!!b.run) - Number(!!a.run));
   async function send() {
     const text = draft.trim(); if (!text) return;
+    if (text.length > PHONE_MESSAGE_LIMIT) throw Error(PHONE_MESSAGE_SIZE_HINT);
     if (selected.current && chat?.id !== selected.current) throw Error('Wait for this conversation to load.');
     const key = phoneDraftKey(selected.current), sentDraft = draft;
     const result = await remote.current.invoke('chat.send', { ...(chat ? { conversationId: chat.id } : {}), text, provider: chat?.provider || state.settings?.provider, ...(running ? { followupMode } : {}) });
@@ -156,14 +164,28 @@ export default function RemoteApp({ pairingLink }) {
       {tab === 'work' && <section className="phone-work" aria-label="Work on your computer"><h1>Work on your computer</h1><p>{state.activeRuns.length} running · {state.approvals.length} approvals · {state.conversations.reduce((sum, item) => sum + (item.pendingQuestions || 0), 0)} questions</p>{!work.length && <p>No running tasks or saved requests needing attention.</p>}{work.map(item => <article className="phone-card" key={item.id}><h2>{item.title || 'Untitled chat'}</h2><p>{[item.run && 'Running', item.approvals > 0 && `${item.approvals} approval${item.approvals === 1 ? '' : 's'}`, item.pendingQuestions > 0 && `${item.pendingQuestions} question${item.pendingQuestions === 1 ? '' : 's'} awaiting your answer`, item.queued > 0 && `${item.queued} message${item.queued === 1 ? '' : 's'} queued`, item.pendingFollowups > 0 && `${item.pendingFollowups} follow-up${item.pendingFollowups === 1 ? '' : 's'} with the task`, item.blockedFollowups > 0 && `${item.blockedFollowups} follow-up${item.blockedFollowups === 1 ? '' : 's'} needing attention`].filter(Boolean).join(' · ')}</p><button disabled={busy || !online} aria-label={'Open task: ' + (item.title || 'Untitled chat')} onClick={() => perform(() => openChat(item.id))}>Open task</button></article>)}</section>}
       {state.approvals.map(approval => <section className="phone-card phone-approval" key={approval.id}><h2>{approval.explain?.headline || approval.title || 'Approval needed'}</h2><p>{typeof approval.explain === 'string' ? approval.explain : [approval.explain?.action, approval.explain?.reason, approval.explain?.why].filter(Boolean).join(' ')}</p><pre>{[approval.tool, approval.target, approval.detail].filter(Boolean).join('\n\n')}</pre>{approval.desktopOnly ? <p>Approve this change on your computer; its full preview is unavailable here.</p> : <button className="primary-button" disabled={busy || !online} onClick={() => perform(async () => { await remote.current.invoke('approval.respond', { id: approval.id, digest: approval.digest, decision: 'once' }); await refresh(); })}>Allow once</button>}<button disabled={busy || !online} onClick={() => perform(async () => { await remote.current.invoke('approval.respond', { id: approval.id, digest: approval.digest, decision: 'deny' }); await refresh(); })}>Deny</button></section>)}
       {tab === 'chats' && <><div className="phone-chat-select"><label>Conversation<select aria-label="Conversation" disabled={busy} value={selected.current || ''} onChange={e => { const id = e.target.value; perform(() => openChat(id)); }}><option value="">New chat</option>{state.conversations.map(item => <option value={item.id} key={item.id}>{item.title || 'Untitled chat'}</option>)}</select></label></div>
+        {chat && chat.id === selected.current && !chat.private && !running && <>
+          <button type="button" disabled={busy} onClick={()=>setTransfer({id:chat.id, messages:chat.messages || []})}>Continue elsewhere</button>
+          {transfer?.id === chat.id && <ChatTransfer key={chat.id} messages={transfer.messages} phone
+            onClose={()=>setTransfer(null)}
+            onOpen={url=>{setTransfer(null);window.open(url,'_blank','noopener,noreferrer');}}
+            onDraft={text=>{
+              if(actionLocked.current || selected.current !== transfer.id)return;
+              changeDraft(current=>current.trim()?current+'\n\n'+text:text);
+              setTransfer(null);
+              setTimeout(()=>document.querySelector('.phone-composer textarea')?.focus(),0);
+            }}/>}
+        </>}
         {selected.current && !chat && <p role="status">Loading conversation…</p>}
         {chat?.earlierOmitted > 0 && <p className="phone-history-limit">Showing recent messages; {chat.earlierOmitted} earlier messages remain on your computer.</p>}
-        {queued.length > 0 && <section className="phone-card" aria-label="Messages waiting for the reply"><h2>Waiting for the current reply</h2>{queued.map(item => <p key={item.id}>{item.text}</p>)}</section>}
+        {queued.length > 0 && <section className="phone-card" aria-label="Queued and recovered messages"><h2>Queued and recovered messages</h2>{queued.map(item => <div key={item.id}><p>{item.text}</p>{item.recovered && <p>{item.uncertain ? 'This follow-up may already have started. Check the conversation.' : 'Held for review; it will not send automatically.'} Review and copy or discard it on your computer.</p>}</div>)}</section>}
         <div className="phone-messages" aria-live="polite">{(chat?.messages || []).map((message, index) => <article key={message.id || index} className={'phone-message ' + message.role}><strong>{message.role === 'user' ? 'You' : 'Exomina'}</strong><p>{message.content || (running && index === chat.messages.length - 1 ? 'Working on your computer…' : '')}</p>{message.activity?.length > 0 && <details><summary>Work details</summary><pre>{message.activity.map(item => [item.title || item.kind, item.status, item.output || item.text || ''].join('\n')).join('\n\n')}</pre></details>}{message.followups?.length > 0 && <section aria-label="Follow-ups during this task">{message.followups.map(item => <div className="phone-followup" key={item.id}><strong>{item.text || 'Follow-up'}</strong><p className="phone-followup-status">{phoneFollowupLabel(item)}</p>{item.summary && <p>{item.summary}</p>}{item.answer && (item.summary ? <details><summary>Earlier answer while work continued</summary><p>{item.answer}</p></details> : <p>{item.answer}</p>)}{item.error && item.taskStatus !== 'handled' && <p className="phone-error">{item.error}</p>}</div>)}</section>}</article>)}</div>
         {chat?.pendingQuestionsOmitted > 0 && <p>{chat.pendingQuestionsOmitted} more questions need reviewing on your computer.</p>}
         {questions.map(group => <section key={group.id} className="phone-card"><QuestionAnswerForm group={group} onAnswer={online ? (id, answers) => questionAction('chat.question.answer', id, { answers }) : undefined} onContinue={online ? id => questionAction('chat.question.continue', id) : undefined}/></section>)}
+        {chat?.messages?.at(-1)?.role === 'assistant' && !running && chat.messages.at(-1).nextPrompt && !draft.trim() && <button type="button" className="phone-next-prompt" aria-label={'Use suggested message: ' + chat.messages.at(-1).nextPrompt} onClick={() => { if (!actionLocked.current) changeDraft(chat.messages.at(-1).nextPrompt); }}><span>Suggested</span>{chat.messages.at(-1).nextPrompt}</button>}
         {chat?.messages?.at(-1)?.role === 'assistant' && !running && <FurtherActions onPick={text => { if (!actionLocked.current) changeDraft(value => value.trim() ? value + '\n\n' + text : text); }}/ >}
-        <form className="phone-composer" onSubmit={e => { e.preventDefault(); perform(send); }}><AmbitionBar draft={draft} onChange={changeDraft} disabled={busy}/><textarea aria-label="Message" rows={3} maxLength={100000} readOnly={busy} placeholder={running ? 'Ask a question while work continues…' : 'What do you want to get done?'} value={draft} onChange={e => changeDraft(e.target.value)}/>{draft && <p className="phone-note-hint">{draftSaved ? 'Draft kept in this phone tab, including after a reload.' : 'Tab storage is unavailable. Keep this page open to retain your draft.'}</p>}{running && <label>Send during work<select aria-label="Send during work" value={followupMode} onChange={e => setFollowupMode(e.target.value)} disabled={busy}><option value="live">Join the current task</option><option value="queue">Wait until this reply finishes</option></select></label>}<div><button className="primary-button" disabled={busy || !online || !draft.trim() || !!selected.current && chat?.id !== selected.current}>Send message</button>{running && <button type="button" disabled={busy || !online} onClick={() => perform(async () => { await remote.current.invoke('chat.cancel', { conversationId: chat.id }); await refresh(); })}>Stop reply</button>}</div></form></>}
+        <form className="phone-composer" onSubmit={e => { e.preventDefault(); perform(send); }}><AmbitionBar draft={draft} onChange={changeDraft} disabled={busy}/><textarea aria-label="Message" aria-invalid={draftTooLong || undefined} aria-describedby={draftTooLong ? 'phone-message-size' : undefined} rows={3} readOnly={busy} placeholder={running ? 'Ask a question while work continues…' : 'What do you want to get done?'} value={draft} onChange={e => changeDraft(e.target.value)}/>{draft && <p className="phone-note-hint">{draftSaved ? 'Draft kept in this phone tab, including after a reload.' : 'Tab storage is unavailable. Keep this page open to retain your draft.'}</p>}{draftTooLong && <p id="phone-message-size" className="phone-note-hint" role="status">{PHONE_MESSAGE_SIZE_HINT}</p>}{running && <label>Send during work<select aria-label="Send during work" value={followupMode} onChange={e => setFollowupMode(e.target.value)} disabled={busy}><option value="live">Join the current task</option><option value="queue">Wait until this reply finishes</option></select></label>}<div><button className="primary-button" disabled={busy || !online || !draft.trim() || draftTooLong || !!selected.current && chat?.id !== selected.current}>Send message</button>{running && <button type="button" disabled={busy || !online} onClick={() => perform(async () => { await remote.current.invoke('chat.cancel', { conversationId: chat.id }); await refresh(); })}>Stop reply</button>}</div></form></>}
+      <PhoneWork remote={remote.current} online={online} active={tab==='work'} refreshKey={lastSync}/>
       <PhoneNotebook remote={remote.current} active={tab==='notes'} online={online} onUse={text=>{if(actionLocked.current)return;changeDraft(current=>current.trim()?current+'\n\n'+text:text);setTab('chats');setTimeout(()=>document.querySelector('.phone-composer textarea')?.focus(),0);}}/>
       {tab === 'usage' && <section className="phone-card"><h1>Usage</h1><p>Reported by your computer. Reset credits and billing changes stay on the computer.</p>{Object.entries(state.usage || {}).filter(([, value]) => value && typeof value === 'object' && !Array.isArray(value)).map(([provider, value]) => <div key={provider}><h2>{state.providers?.find(p => p.id === provider)?.name || provider}</h2>{value.windows?.length ? value.windows.map(window => <p key={window.id}>{window.label}: {Number.isFinite(window.usedPercent) ? Math.round(window.usedPercent) + '% used' : 'usage unknown'}{window.resetsAt ? ' · resets ' + new Date(window.resetsAt).toLocaleString() : ''}</p>) : <p>No current usage estimate reported.</p>}</div>)}</section>}
       <footer><p>Tools run on your computer with its existing permissions. It must remain awake. After a lost reply, check Work and your conversation before retrying.</p><button disabled={busy} onClick={() => perform(forget)}>Forget this phone</button><p>This also clears chat drafts from this tab. To revoke access, remove this phone in your computer’s Settings.</p></footer>

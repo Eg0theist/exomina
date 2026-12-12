@@ -102,7 +102,7 @@ test('native image events persist before chat completion and expose metadata-onl
  const response=await s.invoke('chat.send',{provider:'codex',text:'Create synthetic image'},{requestId:randomUUID()});await Promise.all([...s.active.values()].map(r=>r.promise));
  const boot=await s.invoke('bootstrap'),chat=boot.conversations.find(c=>c.id===response.conversationId),attachment=chat.messages.at(-1).attachments[0];
  assert.equal(attachment.kind,'image');assert.ok(!JSON.stringify(boot).includes(png));assert.equal(s.syncStore.get('asset',attachment.id).payload.dataBase64,png);
- const saved=await s.invoke('asset.save',{id:attachment.id});assert.equal(saved.dataBase64,png);assert.equal(saved.filename,'Exomina-image.png');
+ const saved=await s.invoke('asset.save',{id:attachment.id});assert.equal(saved.dataBase64,png);assert.match(saved.filename,new RegExp(`^Exomina-image-\\d{8}-\\d{6}-${attachment.id.slice(0,8)}\\.png$`));
  s.active.set(chat.id,{chat,message:chat.messages.at(-1)});await s.invoke('settings.save',{memoryEnabled:false});
  const viewed=await s.callTool('image_read',{id:attachment.id},chat.id);assert.equal(viewed.content[0].data,png);s.active.delete(chat.id);
 });
@@ -121,7 +121,7 @@ test('native video events survive chat publication, sync, export and authenticat
   assert.equal(s.syncStore.get('chat', chat.id).payload.messages.at(-1).attachments[0].kind, 'video');
   assert.equal(s.syncStore.get('asset', attachment.id).payload.mimeType, 'video/mp4');
   const saved = await s.invoke('asset.save', { id: attachment.id });
-  assert.equal(saved.filename, 'Exomina-video.mp4');
+  assert.match(saved.filename, new RegExp(`^Exomina-video-\\d{8}-\\d{6}-${attachment.id.slice(0, 8)}\\.mp4$`));
   assert.equal(saved.dataBase64, video);
   const exported = await s.invoke('data.export', { scope: 'chat', conversationId: chat.id, format: 'json' });
   assert.equal(JSON.parse(exported.content).chats[0].messages.at(-1).attachments[0].kind, 'video');

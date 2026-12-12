@@ -1,13 +1,29 @@
 const CANCELLED=Symbol('window startup cancelled');
+const pendingWorkspaceProbes = new WeakSet();
 
 // Process liveness alone cannot detect a hung or blank workspace renderer.
-export async function responsiveWorkspace(contents,{timeoutMs=2000}={}){
-  if(contents.isDestroyed()||contents.isCrashed())return false;
+export async function responsiveWorkspace(contents, {timeoutMs = 2000} = {}) {
+  if (contents.isDestroyed() || contents.isCrashed() || pendingWorkspaceProbes.has(contents)) {
+    return false;
+  }
+  // A deadline ends our wait. Electron still owns the submitted renderer call.
+  pendingWorkspaceProbes.add(contents);
+  const settled = value => {
+    pendingWorkspaceProbes.delete(contents);
+    return value === true;
+  };
+  const probe = Promise.resolve().then(() => contents.executeJavaScript(
+    "document.readyState === 'complete' && !!document.querySelector('#root .app-shell')"
+  )).then(settled, () => settled(false));
   let timer;
-  try{return await Promise.race([
-    contents.executeJavaScript("document.readyState === 'complete' && !!document.querySelector('#root .app-shell')").then(value=>value===true,()=>false),
-    new Promise(resolve=>{timer=setTimeout(()=>resolve(false),timeoutMs);}),
-  ]);}catch{return false;}finally{clearTimeout(timer);}
+  try {
+    return await Promise.race([
+      probe,
+      new Promise(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function aborted(error){return error?.code==='ERR_ABORTED'||error?.errno===-3||/\bERR_ABORTED\b/.test(error?.message||'');}

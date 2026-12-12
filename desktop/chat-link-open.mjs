@@ -31,7 +31,7 @@ export async function chatFileAction(input, options, action) {
   if (!['show', 'open', 'copy'].includes(action)) throw new Error('Choose a supported file action.');
   const target = await chatFileTarget(input, options, { allowMissing: action === 'copy' });
   if (action === 'copy') {
-    options.clipboard.writeText(target.path);
+    await options.clipboard.writeText(target.path);
     return { path: target.path, action: 'copied-path' };
   }
   if (target.directory || action === 'open') {
@@ -46,7 +46,7 @@ export async function chatFileAction(input, options, action) {
 /** A normal file-link click reveals its location without launching the file. */
 export async function openChatLink(input, options) {
   const link = parseChatLink(input);
-  if (!link) throw new Error('This link is not a supported web address or file path.');
+  if (!link || link.kind === 'app') throw new Error('This link is not a supported web address or file path.');
   if (link.kind !== 'file') { await options.shell.openExternal(link.url); return {}; }
   return chatFileAction(input, options, 'show');
 }

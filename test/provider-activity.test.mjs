@@ -57,3 +57,63 @@ test('many native turn continuations keep recent snapshots and visibly omit old 
   const {message,activity}=run();for(let turn=0;turn<20;turn++)activity.native(normalizeCodexActivity('turn/diff/updated',{...scope,turnId:'turn-'+turn,diff:'+x'.repeat(24000)}));
   const size=message.activity.reduce((sum,step)=>sum+JSON.stringify(step.native).length,0);assert.ok(size<=200000);assert.ok(message.activity.some(step=>step.native.omitted));assert.equal(message.activity.at(-1).native.text.length,48000);assert.equal(message.activity.at(-1).native.omitted,undefined);
 });
+
+test('usage replacements only measure retained plan and diff snapshots once', t => {
+  const { activity, message, events } = run();
+  const plan = normalize('turn/plan/updated', {
+    plan: [{ step: 'Check request ordering', status: 'inProgress' }],
+  });
+  const diff = normalize('turn/diff/updated', { diff: '+synthetic line\n'.repeat(2000) });
+  const stringify = JSON.stringify;
+  let measurements = 0;
+  t.mock.method(JSON, 'stringify', (value, ...args) => {
+    if (value === plan || value === diff) {
+      measurements++;
+    }
+    return stringify(value, ...args);
+  });
+
+  activity.native(plan);
+  activity.native(diff);
+  for (let input = 28001; input <= 28012; input++) {
+    activity.native(normalize('thread/tokenUsage/updated', {
+      tokenUsage: { last: tokens(input), total: tokens(890000) },
+    }));
+  }
+
+  assert.deepEqual(message.activity.map(step => step.native.kind), ['plan', 'diff', 'usage']);
+  assert.equal(message.activity.at(-1).native.last.inputTokens, 28012);
+  assert.equal(events.length, 14);
+  assert.equal(measurements, 2);
+});
+
+test('a larger replacement on a resumed timeline omits the oldest details first', () => {
+  const prior = run();
+  for (let turn = 1; turn <= 3; turn++) {
+    prior.activity.native(normalizeCodexActivity('turn/diff/updated', {
+      ...scope, turnId: 'old-' + turn, diff: 'x'.repeat(47_000),
+    }));
+  }
+  const message = JSON.parse(JSON.stringify(prior.message));
+  const events = [];
+  const activity = new RunActivity(message, {
+    conversationId: 'chat', emit: event => events.push(structuredClone(event)),
+  });
+  const update = normalize('turn/diff/updated', { diff: 'small' });
+  activity.native(update);
+
+  // Escaped JSON can be larger than the provider's normalized text field.
+  update.text = '\t'.repeat(34_000);
+  activity.native(update);
+
+  const snapshots = message.activity.map(step => step.native);
+  assert.deepEqual(snapshots.map(snapshot => snapshot.omitted), [
+    true, undefined, undefined, undefined,
+  ]);
+  assert.equal(snapshots.at(-1).text, update.text);
+  assert.ok(snapshots.reduce((sum, snapshot) => sum + JSON.stringify(snapshot).length, 0)
+    <= 200_000);
+  assert.deepEqual(events.slice(1).map(event => event.step.native), [
+    update, { kind: 'diff', threadId: scope.threadId, turnId: 'old-1', omitted: true },
+  ]);
+});

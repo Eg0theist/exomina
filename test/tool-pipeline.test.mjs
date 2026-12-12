@@ -89,6 +89,7 @@ test('browser reads keep their normal dispatcher and force text snapshots; unsaf
   await f.pipeline.call({ action: 'run', steps: [{ tool: 'browser_snapshot' }] }, 'chat');
   assert.deepEqual(f.calls[0], ['browser_snapshot', { include_screenshot: false }, 'chat']);
   await assert.rejects(f.pipeline.call({ action: 'run', steps: [{ tool: 'browser_snapshot', arguments: { include_screenshot: true } }] }, 'chat'), /text only/);
+  await assert.rejects(f.pipeline.call({ action: 'run', steps: [{ tool: 'browser_inspect', arguments: { operation: 'image', url: 'https://example.test/a.png' } }] }, 'chat'), /text only/);
   await assert.rejects(f.pipeline.call({ action: 'run', steps: [{ tool: 'workspace_read', arguments: JSON.parse('{"__proto__":{"polluted":true}}') }] }, 'chat'), /Unsafe JSON/);
   assert.equal(f.calls.length, 1);
 });

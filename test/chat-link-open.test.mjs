@@ -70,7 +70,7 @@ test('web links retain their route and unsupported links never reach the shell',
   assert.deepEqual(await openChatLink('https://example.com/report', options), {});
   assert.deepEqual(options.calls, [['external', 'https://example.com/report']]);
   assert.deepEqual(options.excluded, []);
-  for (const input of ['javascript:alert(1)', 'data:text/html,test', 'C:/report.txt:stream', 'https://user:pass@example.com']) {
+  for (const input of ['javascript:alert(1)', 'data:text/html,test', 'C:/report.txt:stream', 'https://user:pass@example.com', 'exomina://library/projects', 'exomina://composer/council']) {
     await assert.rejects(openChatLink(input, options), /not a supported/);
   }
   assert.equal(options.calls.length, 1);

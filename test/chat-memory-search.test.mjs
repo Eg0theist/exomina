@@ -1,15 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ChatMemoryTree } from '../desktop/chat-memory-tree.mjs';
 import { ChatMemoryService } from '../desktop/chat-memory-service.mjs';
 import { ChatMemorySearch, runIndexRequest, searchTokens } from '../desktop/chat-memory-search.mjs';
 import { ConversationTools } from '../desktop/conversation-tools.mjs';
 import {fingerprint} from '../desktop/chat-memory-records.mjs';
+import { temporaryDirectory } from './support/temporary-directory.mjs';
 
-const parent = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.verification', 'chat-memory-search-tests');
 const unpack = response => JSON.parse(response.content[0].text);
 // Runs index requests inline, standing in for the worker thread.
 const inlineWorker = dataDir => {
@@ -18,12 +16,17 @@ const inlineWorker = dataDir => {
     postMessage(request) { setImmediate(() => { try { listeners.get('message')?.({ ok: true, ...runIndexRequest(dataDir, request) }); } catch (error) { listeners.get('message')?.({ error: error.message }); } }); } };
 };
 async function fixture(t) {
-  await mkdir(parent, { recursive: true });
-  const directory = await mkdtemp(path.join(parent, 'synthetic-'));
-  const tree = await new ChatMemoryTree(directory).init();
-  const search = await new ChatMemorySearch(directory, { createWorker: inlineWorker, delay: 5 }).init();
-  const service = new ChatMemoryService({ tree, search, settings: () => ({ chatMemoryEnabled: true }) });
-  t.after(async () => { await service.close(); assert.ok(path.resolve(directory).startsWith(parent + path.sep)); await rm(directory, { recursive: true, force: true }); });
+  let service;
+  const directory = await temporaryDirectory(t, 'exomina-chat-memory-search-', {
+    dispose: () => service?.close(),
+  });
+  const tree = new ChatMemoryTree(directory);
+  const search = new ChatMemorySearch(directory, { createWorker: inlineWorker, delay: 5 });
+  service = new ChatMemoryService({
+    tree, search, settings: () => ({ chatMemoryEnabled: true }),
+  });
+  await tree.init();
+  await search.init();
   return { tree, search, service, directory };
 }
 const event = (key, kind, text, extra = {}) => ({ key, kind, text, createdAt: '2026-10-13T10:00:00Z', ...extra });
@@ -132,4 +135,56 @@ test('conversation_find respects shared-memory scope and returns ids for convers
   assert.match(JSON.stringify(zoomed), /other chat/);
   assert.equal(unpack(await tools.call('conversation_find', { query: 'ab' }, 'current')).ignoredShortWords, true);
   await assert.rejects(tools.call('conversation_find', { query: ' ' }, 'current'), /Search for/);
+});
+
+test('any fragment of tool output is found, and outputs that only share its letters are not', async t => {
+  const f = await fixture(t);
+  await f.tree.append('chat', event('t1', 'echo', 'Reading desktop/chat-memory-compactor.mjs now'));
+  await f.tree.append('chat', event('t2', 'echo', 'compact disc; actor.mjs; omp'));
+  await f.tree.append('chat', event('t3', 'tool', 'workspace_shell\n{"command":"sha256 9f3ac41d77be0012"}'));
+  await f.search.sync('chat');
+  assert.deepEqual(f.search.find('ompactor.mj', { chatIds: ['chat'] }).results.map(hit => hit.id), [0], 'the second output holds every trigram but not the fragment');
+  const hash = f.search.find('c41d77be', { chatIds: ['chat'] }).results;
+  assert.deepEqual(hash.map(hit => [hit.id, hit.source]), [[2, 'tool']]);
+  assert.match(hash[0].snippet, /9f3ac41d77be0012/);
+  assert.deepEqual(f.search.find('COMPACTOR actor.mjs', { chatIds: ['chat'] }).results.map(hit => hit.id), [0], 'every word must occur');
+  assert.deepEqual(f.search.find('ompactor.mj', { chatIds: ['elsewhere'] }).results, []);
+});
+
+test('an index of the earlier design is rebuilt from the originals and its space is returned', async t => {
+  const f = await fixture(t);
+  const { DatabaseSync } = await import('node:sqlite'), { stat } = await import('node:fs/promises');
+  const file = path.join(f.directory, 'chat-memory', 'search.sqlite');
+  await f.tree.append('chat', event('u1', 'user', 'a question about the heliograph'));
+  await f.tree.append('chat', event('t1', 'echo', 'tool output naming the heliograph-dial once'));
+  await f.search.sync('chat');
+  await f.search.close();
+  // Stand in for the earlier design: tool text inside the conversation table, version 3, and bulk.
+  const old = new DatabaseSync(file);
+  old.exec("DELETE FROM tool_docs; DROP TABLE tool_index; UPDATE search_meta SET value='3' WHERE key='index-version';");
+  const fill = old.prepare("INSERT INTO search_docs(body, tool, chat_id, id, role, kind, created_at) VALUES('',?,'gone',?,'tool','echo','')");
+  old.exec('BEGIN'); for (let k = 0; k < 400; k++) fill.run(('bulk ' + k + ' ').repeat(2000), k); old.exec('COMMIT'); old.exec('PRAGMA wal_checkpoint(TRUNCATE)'); old.close();
+  const before = (await stat(file)).size;
+  const search = await new ChatMemorySearch(f.directory, { createWorker: inlineWorker, delay: 5 }).init();
+  try {
+    await search.sync('chat');
+    assert.equal(search.status().documents, 2);
+    assert.deepEqual(search.find('heliograph-dial').results.map(hit => [hit.id, hit.source]), [[1, 'tool']]);
+    assert.deepEqual(search.find('heliograph').results.map(hit => hit.source), ['conversation', 'tool']);
+    assert.equal(search.find('bulk').results.length, 0);
+    await search.sync('chat');
+  } finally { await search.close(); }
+  const after = (await stat(file)).size;
+  assert.ok(after < before / 10, `file shrank from ${before} to ${after}`);
+});
+
+test('deleting a chat removes its tool output from the fragment index', async t => {
+  const f = await fixture(t);
+  await f.tree.append('one', event('t', 'echo', 'findable needle-aaa output'));
+  await f.tree.append('two', event('t', 'echo', 'findable needle-bbb output'));
+  await f.search.backfill();
+  assert.equal(f.search.find('needle').results.length, 2);
+  await f.service.remove('one');
+  assert.deepEqual(f.search.find('needle').results.map(hit => hit.chatId), ['two']);
+  assert.equal(f.search.status().documents, 1);
 });

@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,readdir,lstat,rm,rmdir,symlink,link,rename,unlink} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,lstat,rm,rmdir,symlink,link,rename,unlink,cp,copyFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {createPackage} from '@electron/asar';
-import {stagingPaths,stageBuild,recoverStaging,inspectPackage,withStagingLock,assertPackageIdle} from '../scripts/stage-build.mjs';
+import {stagingPaths,stageBuild,recoverStaging,inspectPackage,withStagingLock,assertPackageIdle,withholdStage,qualificationPath,qualificationHash} from '../scripts/stage-build.mjs';
+import {programImageHash} from '../desktop/update-holds.mjs';
+import {verifyLocalReceipt} from '../desktop/local-update-receipt.mjs';
 import {packageLocal} from '../scripts/package-local.mjs';
 
 const idle=async()=>{};
@@ -32,6 +34,79 @@ async function fixture(t){
   return {home,root,p,make,protectedUnchanged};
 }
 const present=file=>lstat(file).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;});
+
+test('withdrawal also retains a package whose executable has already gone missing',async t=>{
+  const f=await fixture(t),old=await f.make(f.p.stage,1),exeSha256=await programImageHash(f.p.stage);
+  await unlink(path.join(f.p.stage,'Exomina.exe'));
+  const held=await withholdStage({root:f.root,expectedId:old.id,exeSha256,idle});
+  assert.equal(await present(f.p.stage),false);
+  assert.equal(await present(path.join(held.retained,'Exomina.exe')),false);
+  assert.equal(JSON.parse(await readFile(path.join(held.retained,'exomina.build.json'),'utf8')).id,old.id);
+});
+
+test('after an incident only the withdrawn image stays refused and new files qualify on this PC first',async t=>{
+  const host=await fixture(t);
+  const old=await host.make(host.p.stage,1),hash=await programImageHash(host.p.stage);
+  const withdraw={root:host.root,expectedId:old.id,exeSha256:hash,idle};
+  await assert.rejects(withholdStage({...withdraw,exeSha256:'0'.repeat(64)}),/differs/);
+  const retained=await withholdStage(withdraw);
+  assert.deepEqual(await withholdStage(withdraw),retained);
+  assert.equal(await present(host.p.stage),false);
+  assert.equal(await programImageHash(retained.retained),hash);
+  const calls=[];
+  // An explicit candidate-only build never runs and cannot be staged unqualified.
+  const next=await packageLocal({root:host.root,candidateOnly:true,prepare:async()=> '0.5.0-beta.2',run:async(root,args)=>{
+    calls.push(args[0]);
+    if(args[0].includes('electron-builder')){
+      const stamp=await host.make(host.p.candidate,2);
+      await writeFile(path.join(host.p.candidate,'exomina.build.json'),JSON.stringify({...stamp,localQualification:1}));
+    }
+  }});
+  assert.equal(next.status,'candidate-only');
+  assert.equal(calls.some(name=>name.includes('qa-update')),false);
+  const promote=()=>stageBuild({root:host.root,idle});
+  await assert.rejects(promote(),/needs a Windows qualification report/);
+  const qualify={qualifyId:next.build.id,expectedHash:next.inventorySha256,settleMs:0};
+  // The withdrawn image never runs, even under a new build stamp.
+  const image=path.join(host.p.candidate,'Exomina.exe'),original=await readFile(image);
+  await copyFile(path.join(retained.retained,'Exomina.exe'),image);
+  const withdrawnHash=qualificationHash(await inspectPackage(host.p.candidate));
+  await assert.rejects(packageLocal({...qualify,expectedHash:withdrawnHash,root:host.root,run:async()=>assert.fail('a withdrawn image must not run')}),/withdrawn/);
+  await assert.rejects(promote(),/withdrawn/);
+  await writeFile(image,original);
+  // The local run is the protection canary: a file removed while the
+  // candidate ran withholds the package and leaves no qualification report.
+  await assert.rejects(packageLocal({...qualify,root:host.root,run:async(root,args)=>{if(args[0].includes('qa-update-candidate'))await unlink(image);}}),/changed during qualification.*withheld/);
+  await writeFile(image,original);
+  await assert.rejects(promote(),/needs a Windows qualification report/);
+  const runs=[];
+  const report=await packageLocal({...qualify,root:host.root,run:async(root,args)=>runs.push(args[0])});
+  assert.deepEqual(runs,['scripts/qa-update-candidate.mjs','scripts/qa-update-handoff.mjs']);
+  assert.equal(report.status,'qualified');
+  await writeFile(image,'unqualified bytes');await assert.rejects(promote(),/does not match/);
+  await writeFile(image,original);
+  assert.equal((await promote()).build.id,next.build.id);
+  assert.equal((await verifyLocalReceipt(host.p.release,host.p.stage,next.build.id)).receiptHash,next.inventorySha256);
+  await host.protectedUnchanged();
+});
+
+test('normal packaging after a withdrawal qualifies the new files on this PC before staging them',async t=>{
+  const f=await fixture(t);
+  const old=await f.make(f.p.stage,1);
+  await withholdStage({root:f.root,expectedId:old.id,exeSha256:await programImageHash(f.p.stage),idle});
+  const runs=[];
+  const result=await packageLocal({root:f.root,settleMs:0,prepare:async()=> '0.5.0-beta.2',record:async()=>{},prune:async()=>{},stage:options=>stageBuild({...options,idle}),run:async(root,args)=>{
+    runs.push(args[0]);
+    if(args[0].includes('electron-builder')){
+      const stamp=await f.make(f.p.candidate,2);
+      await writeFile(path.join(f.p.candidate,'exomina.build.json'),JSON.stringify({...stamp,localQualification:1}));
+    }
+  }});
+  assert.deepEqual(runs.filter(name=>name.includes('qa-update')),['scripts/qa-update-candidate.mjs','scripts/qa-update-handoff.mjs']);
+  assert.equal(result.build.id,'synthetic-build-2');
+  assert.equal((await inspectPackage(f.p.stage)).build.id,'synthetic-build-2');
+  await f.protectedUnchanged();
+});
 
 test('promotion reads fresh archive headers after package paths are replaced',async t=>{
   const f=await fixture(t);await f.make(f.p.stage,1);

@@ -13,10 +13,10 @@ Download the installer for your operating system and processor from [Releases](h
 For example, on Debian/Ubuntu x64, run this from the download folder:
 
 ```sh
-sudo apt install ./Exomina-Beta-0.7.1-linux-amd64.deb
+sudo apt install ./Exomina-Beta-0.8.0-linux-amd64.deb
 ```
 
-Use the `linux-arm64.deb` file on ARM64. A normal local user profile and a graphical desktop are required. See each release's validation report for the exact tested OS versions.
+Use the `linux-arm64.deb` file on ARM64. A normal local user profile and a graphical desktop are required. Check the platform and processor listed in `QUALIFICATION.json` and compare your download with `SHA256SUMS.txt` on the same release page.
 
 Open **Connections**, follow the chosen card and start a chat. ChatGPT and Grok clients are included; Claude uses your own official client through its opt-in switch. Gemini and Muse need their official clients installed separately. Node.js and npm are not needed to use Exomina. Provider plans, limits and API charges apply to your own account. Cloud connections require internet. Local models and the Ollama server are installed separately.
 

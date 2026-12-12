@@ -1,18 +1,21 @@
 # Build from source
 
-Build on the target operating system and processor with Node.js 24.22.1 or newer and Git. Windows packaging targets x64; macOS/Linux packaging uses the host processor architecture.
+Build on the target operating system and processor with Node.js 24.24.0 or newer and Git. Windows packaging targets x64; macOS/Linux packaging uses the host processor architecture.
 
 ## Prepare
 
 ```sh
 npm ci --ignore-scripts
-node node_modules/electron/install.js
+node scripts/prepare-dependency-compat.mjs
+node scripts/prepare-electron.mjs
 ```
 
 On Windows, prepare the provider runtimes:
 
 ```sh
 npm run prepare:runtimes
+node scripts/prepare-taskbar-icon.mjs
+node scripts/prepare-windows-interop.mjs
 ```
 
 On macOS/Linux:

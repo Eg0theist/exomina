@@ -1,0 +1,1875 @@
+/* Skynet: Abyssal Mercury Pool.
+   Photorealistic 4K 2.5D WebGL2 liquid-mercury singularity stage (perspective ripples,
+   gazing optical eye, counter-rotating chrome Vernier rings), Smoked Optical Glass cards,
+   Aerospace Spec typography (bundled Barlow + IBM Plex Mono), floating Island sidebar,
+   and suspended Capsule composer.
+   Strictly Exomina CSS tokens (zero hex literals) for WCAG and custom-palette safety. */
+
+/* ==========================================================================
+   1. ROOT TOKENS, AEROSPACE SPEC TYPOGRAPHY (BARLOW + IBM PLEX MONO) & BRAND
+   ========================================================================== */
+html[data-theme="skynet"]{
+  --sky-ui:'Barlow','IBM Plex Sans','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  --sky-prose:'Barlow','IBM Plex Sans','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  --sky-mono:'IBM Plex Mono','Cascadia Mono',Consolas,monospace;
+
+  /* Smoked Optical Glass material system */
+  --sky-glass-bg:linear-gradient(180deg,color-mix(in oklab,var(--t-lilac) 7%,color-mix(in oklab,var(--t-ground) 64%,transparent)) 0%,color-mix(in oklab,var(--t-ground) 56%,transparent) 100%);
+  --sky-glass-user:linear-gradient(180deg,color-mix(in oklab,var(--t-lilac) 6%,color-mix(in oklab,var(--t-ground) 54%,transparent)) 0%,color-mix(in oklab,var(--t-ground) 48%,transparent) 100%);
+  --sky-glass-elevated:linear-gradient(180deg,color-mix(in oklab,var(--t-lilac) 8%,color-mix(in oklab,var(--t-ground) 84%,transparent)) 0%,color-mix(in oklab,var(--t-ground) 78%,transparent) 100%);
+  --sky-glass-border:color-mix(in oklab,var(--t-ink) 12%,transparent);
+  --sky-glass-border-strong:color-mix(in oklab,var(--t-ink) 20%,transparent);
+  --sky-glass-crown:color-mix(in oklab,var(--t-ink) 52%,transparent);
+  --sky-glass-blur:22px;
+  --sky-glass-sat:132%;
+  --sky-glass-radius:13px;
+  --sky-glass-shadow:0 22px 54px color-mix(in oklab,var(--t-shadow) 64%,transparent),inset 0 1px 0 color-mix(in oklab,var(--t-ink) 13%,transparent);
+  --sky-ruby-soft:color-mix(in oklab,var(--t-accent) 18%,transparent);
+  --sky-ruby-border:color-mix(in oklab,var(--t-accent) 52%,transparent);
+  --sky-ruby-glow:color-mix(in oklab,var(--t-accent) 62%,transparent);
+
+  /* Shared semantic surface tokens */
+  --bg:var(--t-ground);
+  --sidebar:color-mix(in oklab,var(--t-lilac) 4%,var(--n-2));
+  --surface:color-mix(in oklab,var(--t-lilac) 5%,var(--n-5));
+  --surface-2:color-mix(in oklab,var(--t-lilac) 7%,var(--n-8));
+  --surface-3:color-mix(in oklab,var(--t-lilac) 11%,var(--n-11));
+  --panel:color-mix(in oklab,var(--t-lilac) 4%,var(--n-4));
+  --raised:color-mix(in oklab,var(--t-lilac) 7%,var(--n-8));
+  --line:color-mix(in oklab,var(--t-ink) 11%,transparent);
+  --line-strong:color-mix(in oklab,var(--t-ink) 18%,transparent);
+  --border:color-mix(in oklab,var(--t-ink) 16%,transparent);
+  --text:var(--t-text);
+  --text-2:color-mix(in oklab,var(--t-lilac) 14%,var(--n-78));
+  --text-3:color-mix(in oklab,var(--t-lilac) 18%,var(--n-58));
+  --muted:color-mix(in oklab,var(--t-lilac) 18%,var(--n-58));
+  --dim:color-mix(in oklab,var(--t-lilac) 18%,var(--n-52));
+  --accent:var(--t-accent);
+  --accent-strong:color-mix(in oklab,var(--t-accent) 88%,var(--t-ink));
+  --accent-ink:var(--n-0);
+  --accent-soft:color-mix(in oklab,var(--t-accent) 16%,transparent);
+  --radius-s:8px;
+  --radius:11px;
+  --radius-l:14px;
+  --shadow-pop:0 24px 60px color-mix(in oklab,var(--t-shadow) 78%,transparent),inset 0 1px 0 color-mix(in oklab,var(--t-ink) 14%,transparent);
+
+  /* Keep instrument labels distinct from the chosen reading typeface. */
+  --sky-reading:var(--sky-prose);
+  --ms-font-ui:var(--sky-ui);
+  --ms-font-mono:var(--sky-mono);
+
+  /* BrandMark "E" in smoked obsidian glass and ruby optical glow */
+  --brand-tile-1:color-mix(in oklab,var(--t-lilac) 12%,var(--n-5));
+  --brand-tile-2:var(--n-1);
+  --brand-ribbon-1:var(--t-accent);
+  --brand-ribbon-2:color-mix(in oklab,var(--t-accent) 82%,var(--t-ink));
+  --brand-ribbon-3:color-mix(in oklab,var(--t-accent) 66%,var(--t-ground));
+  --brand-fold-1:color-mix(in oklab,var(--t-lilac) 52%,var(--n-20));
+  --brand-fold-2:color-mix(in oklab,var(--t-lilac) 28%,var(--n-8));
+  --brand-edge:color-mix(in oklab,var(--t-accent) 52%,var(--t-lilac));
+  --brand-shine:var(--t-ink);
+  font-family:var(--sky-ui);
+}
+html[data-theme="skynet"][data-reading-font="serif"]{
+  --sky-reading:var(--reading-font);
+}
+html[data-theme="skynet"][data-reading-font="mono"]{
+  --sky-reading:var(--sky-mono);
+}
+html[data-theme="skynet"] body,
+html[data-theme="skynet"] button,
+html[data-theme="skynet"] input,
+html[data-theme="skynet"] textarea,
+html[data-theme="skynet"] select,
+html[data-theme="skynet"] :is(h1,h2,h3,h4,h5,h6,summary,.nav-item,.chat-open,.topbar-heading,.window-header-brand,.section-title h2,.page-heading h1,.settings-header h1,.theme-card-text strong){
+  font-family:var(--sky-ui);
+}
+html[data-theme="skynet"] .messages .markdown,
+html[data-theme="skynet"] .messages .message.assistant .message-content{
+  font-family:var(--sky-reading);
+}
+html[data-theme="skynet"] :is(code,pre,kbd,time,.version,.eyebrow,.home-eyebrow,.chat-group-heading,.topbar-provider,.elevated-pill,.readonly-pill,.nav-preview-badge,.theme-tag,.code-language,.settings-search-result small,.settings-section-context,.usage-meta,.sidebar-status){
+  font-family:var(--sky-mono);
+  font-variant-numeric:tabular-nums;
+}
+html[data-theme="skynet"] ::selection{
+  background:color-mix(in oklab,var(--t-accent) 32%,transparent);
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] :is(textarea,input){
+  caret-color:var(--t-accent);
+}
+html[data-theme="skynet"] kbd{
+  border-radius:5px;
+  border:1px solid var(--sky-glass-border-strong);
+  border-bottom-width:1px;
+  background:color-mix(in oklab,var(--t-ground) 72%,var(--surface-2));
+  color:var(--text-2);
+  font-size:10px;
+  letter-spacing:.06em;
+  padding:1px 6px;
+}
+html[data-theme="skynet"] :focus-visible{
+  outline:1.5px solid color-mix(in oklab,var(--t-accent) 85%,var(--t-ink));
+  outline-offset:2px;
+}
+html[data-theme="skynet"] :is(.composer textarea,.settings-search input,.chat-search-field input,.theme-search input):focus-visible{
+  outline:none;
+}
+
+/* Precision thin smoked-glass scrollbars */
+html[data-theme="skynet"] *{
+  scrollbar-color:color-mix(in oklab,var(--t-ink) 18%,transparent) transparent;
+  scrollbar-width:thin;
+}
+html[data-theme="skynet"] ::-webkit-scrollbar{width:6px;height:6px}
+html[data-theme="skynet"] ::-webkit-scrollbar-track{background:transparent}
+html[data-theme="skynet"] ::-webkit-scrollbar-thumb{
+  background:color-mix(in oklab,var(--t-ink) 16%,transparent);
+  border-radius:999px;
+}
+html[data-theme="skynet"] ::-webkit-scrollbar-thumb:hover{
+  background:color-mix(in oklab,var(--t-ink) 32%,transparent);
+}
+
+/* ==========================================================================
+   2. ABYSSAL MERCURY POOL 4K STATIC BACKDROP STAGE & SEAMLESS GROUND
+   ========================================================================== */
+html[data-theme="skynet"] .app-frame,
+html[data-theme="skynet"] .app-shell{
+  background:var(--t-ground);
+}
+html[data-theme="skynet"] .main-shell{
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  background:var(--t-ground);
+}
+html[data-theme="skynet"] .main-shell>:is(.chat-page,.topbar,.content-page,.connection-banner,.feedback,.archived-chat-banner,.toast,.loading-page){
+  position:relative;
+  z-index:1;
+}
+html[data-theme="skynet"] .chat-page{background:transparent}
+
+.skynet{
+  display:contents;
+  pointer-events:none;
+}
+.skynet-stage{
+  position:absolute;
+  inset:0;
+  z-index:0;
+  pointer-events:none;
+  overflow:hidden;
+  background:var(--t-ground);
+}
+.skynet-stage-inner{
+  position:absolute;
+  inset:-14px;
+  transform:translate3d(var(--sky-px,0px),var(--sky-py,0px),0) scale(1.022);
+  transition:transform .24s cubic-bezier(.22,1,.36,1);
+  will-change:transform;
+}
+.skynet-backdrop{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  opacity:0;
+  transition:opacity .62s cubic-bezier(.22,1,.36,1),filter .5s ease;
+  pointer-events:none;
+  user-select:none;
+}
+.skynet-backdrop.is-workspace{
+  object-position:70% 50%;
+}
+.skynet-backdrop.is-core{
+  object-position:50% 48%;
+}
+.skynet-backdrop.is-visible{
+  opacity:1;
+}
+/* Subtle living contrast lift while synthesizing */
+.skynet-stage[data-mode="working"] .skynet-backdrop.is-visible{
+  filter:contrast(1.04) saturate(1.1);
+}
+
+/* Ultrawide (21:9 & 32:9): preserve full vertical composition with invisible obsidian edge dissolve */
+.skynet-stage[data-tier="ultrawide"] .skynet-backdrop.is-workspace{
+  inset:0 0 0 auto;
+  width:auto;
+  height:100%;
+  min-width:min(100%,178vh);
+  object-fit:contain;
+  object-position:right center;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0%,var(--t-shadow) 16%,var(--t-shadow) 100%);
+  mask-image:linear-gradient(90deg,transparent 0%,var(--t-shadow) 16%,var(--t-shadow) 100%);
+}
+.skynet-stage[data-tier="ultrawide"] .skynet-backdrop.is-core{
+  left:50%;
+  top:0;
+  right:auto;
+  bottom:0;
+  width:auto;
+  height:100%;
+  min-width:min(100%,178vh);
+  transform:translateX(-50%);
+  object-fit:contain;
+  object-position:center center;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0%,var(--t-shadow) 12%,var(--t-shadow) 88%,transparent 100%);
+  mask-image:linear-gradient(90deg,transparent 0%,var(--t-shadow) 12%,var(--t-shadow) 88%,transparent 100%);
+}
+
+/* Narrow panes: anchor orb cleanly on upper-right without squishing text readability */
+.skynet-stage[data-tier="narrow"] .skynet-backdrop.is-workspace{
+  object-position:74% 46%;
+}
+
+/* Real-time 2.5D WebGL2 optical layer floating cleanly over static fallback plates */
+.skynet-mercury-canvas{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  display:block;
+  opacity:0;
+  pointer-events:none;
+  transition:opacity .38s ease;
+}
+.skynet-mercury-canvas.is-ready{
+  opacity:1;
+}
+
+/* Soft left & top reading vignette; keeps right-side mercury orb & silver waves full contrast */
+.skynet-veil{
+  position:absolute;
+  inset:0;
+  z-index:1;
+  pointer-events:none;
+  background:
+    linear-gradient(90deg,color-mix(in oklab,var(--t-ground) 64%,transparent) 0%,color-mix(in oklab,var(--t-ground) 28%,transparent) 38%,transparent 64%),
+    linear-gradient(180deg,color-mix(in oklab,var(--t-ground) 48%,transparent) 0%,transparent 14%,transparent 86%,color-mix(in oklab,var(--t-ground) 34%,transparent) 100%);
+  transition:opacity .45s ease;
+}
+.skynet-stage[data-core="true"] .skynet-veil{
+  opacity:.2;
+}
+
+/* ==========================================================================
+   3. WINDOW HEADER & TOPBAR (FROSTED OBSIDIAN GLASS STRIP)
+   ========================================================================== */
+html[data-theme="skynet"] :is(.window-header,.topbar){
+  position:relative;
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-lilac) 4%,color-mix(in oklab,var(--t-ground) 84%,transparent)),color-mix(in oklab,var(--t-ground) 64%,transparent));
+  -webkit-backdrop-filter:blur(20px) saturate(125%);
+  backdrop-filter:blur(20px) saturate(125%);
+  border-bottom:1px solid color-mix(in oklab,var(--t-ink) 8%,transparent);
+  box-shadow:0 8px 28px color-mix(in oklab,var(--t-shadow) 45%,transparent);
+}
+html[data-theme="skynet"] .window-header-brand{
+  font-family:var(--sky-mono);
+  font-size:11px;
+  font-weight:500;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] .topbar-heading{
+  font-family:var(--sky-ui);
+  font-size:13.5px;
+  font-weight:500;
+  letter-spacing:.015em;
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] .window-header-button,
+html[data-theme="skynet"] .window-header-home,
+html[data-theme="skynet"] .topbar .icon-button,
+html[data-theme="skynet"] .window-header .icon-button,
+html[data-theme="skynet"] .window-header .topbar-actions :is(button,select,.browser-toggle,.workflow-toggle){
+  border-radius:8px;
+}
+html[data-theme="skynet"] .window-header .topbar-actions :is(.browser-toggle,.workflow-toggle,.notes-toggle,.interface-view select){
+  border-color:var(--sky-glass-border);
+  background:color-mix(in oklab,var(--t-ink) 4%,transparent);
+  color:var(--text-2);
+}
+html[data-theme="skynet"] .window-header .topbar-actions :is(.browser-toggle,.workflow-toggle,.notes-toggle):hover{
+  border-color:var(--sky-glass-border-strong);
+  background:color-mix(in oklab,var(--t-ink) 9%,transparent);
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] :is(.window-header-button,.window-header-home,.topbar .icon-button,.window-header .icon-button):hover{
+  background:color-mix(in oklab,var(--t-ink) 8%,transparent);
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] :is(.elevated-pill,.readonly-pill,.app-update-button,.topbar-provider,.question-popup-trigger){
+  border-radius:999px;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  font-size:10px;
+}
+html[data-theme="skynet"] .app-update-button{
+  border-color:var(--sky-ruby-border);
+  background:var(--sky-ruby-soft);
+  color:var(--t-ink);
+  box-shadow:0 0 16px -4px var(--sky-ruby-glow);
+}
+html[data-theme="skynet"] .brand-svg,
+html[data-theme="skynet"] .brand-mark{
+  filter:drop-shadow(0 0 8px color-mix(in oklab,var(--t-accent) 32%,transparent));
+}
+
+/* ==========================================================================
+   4. FLOATING ISLAND NAVIGATION SIDEBAR (DETACHED SMOKED-GLASS DOCK)
+   ========================================================================== */
+html[data-theme="skynet"] .app-frame .sidebar{
+  position:relative;
+  margin:12px 0 12px 14px;
+  padding:14px 12px 12px;
+  border-radius:14px;
+  border:1px solid var(--sky-glass-border);
+  background:
+    radial-gradient(ellipse 120% 38% at 0% 0%,color-mix(in oklab,var(--t-lilac) 12%,transparent),transparent),
+    linear-gradient(110deg,color-mix(in oklab,var(--t-ink) 4%,transparent),transparent 42%),
+    var(--sky-glass-bg);
+  backdrop-filter:blur(22px) saturate(132%);
+  box-shadow:inset 1px 1px 0 var(--sky-glass-border),inset -6px 0 16px var(--t-shadow),8px 18px 40px var(--t-shadow);
+  overflow:hidden;
+}
+/* Top specular optical glass crown reflection on Island dock */
+html[data-theme="skynet"] .app-frame .sidebar::before{
+  content:"";
+  position:absolute;
+  top:-1px;
+  left:14%;
+  right:14%;
+  height:1px;
+  pointer-events:none;
+  background:linear-gradient(90deg,transparent,var(--sky-glass-crown),transparent);
+  opacity:.85;
+}
+html[data-theme="skynet"] .sidebar .brand>span:last-child{
+  font-family:var(--sky-mono);
+  font-size:13px;
+  font-weight:500;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] .app-frame .sidebar .new-chat-actions{
+  display:flex;
+  align-items:stretch;
+  gap:6px;
+  margin-bottom:10px;
+}
+html[data-theme="skynet"] .app-frame .sidebar .new-chat-button{
+  flex:1;
+  min-width:0;
+  height:36px;
+  padding:0 10px!important;
+  gap:6px;
+  white-space:nowrap;
+  border-radius:9px;
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-ink) 9%,transparent),color-mix(in oklab,var(--t-ink) 3%,transparent));
+  border:1px solid color-mix(in oklab,var(--t-ink) 14%,transparent);
+  box-shadow:inset 0 1px 0 color-mix(in oklab,var(--t-ink) 20%,transparent);
+  color:var(--t-ink);
+  font-family:var(--sky-mono);
+  font-weight:500;
+  font-size:10.5px;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  transition:border-color .16s ease,background .16s ease,box-shadow .16s ease;
+}
+html[data-theme="skynet"] .app-frame .sidebar .new-chat-button>svg{
+  color:var(--t-accent);
+  flex-shrink:0;
+}
+html[data-theme="skynet"] .app-frame .sidebar .new-chat-button:hover{
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-ink) 13%,transparent),color-mix(in oklab,var(--t-ink) 5%,transparent));
+  border-color:color-mix(in oklab,var(--t-ink) 26%,transparent);
+  box-shadow:inset 0 1px 0 color-mix(in oklab,var(--t-ink) 28%,transparent);
+}
+html[data-theme="skynet"] .app-frame .sidebar .new-chat-button kbd{
+  background:color-mix(in oklab,var(--t-ground) 50%,transparent);
+  border-color:var(--sky-glass-border);
+  color:var(--text-3);
+  font-size:9px;
+  padding:1px 5px;
+  white-space:nowrap;
+  flex-shrink:0;
+}
+html[data-theme="skynet"] .app-frame .sidebar .new-chat-actions .temporary-chat-start{
+  position:static;
+  margin:0;
+  width:36px;
+  height:36px;
+  flex:0 0 36px;
+  border-radius:9px;
+  border:1px solid var(--sky-glass-border);
+  background:color-mix(in oklab,var(--t-ink) 3%,transparent);
+  color:var(--text-3);
+}
+html[data-theme="skynet"] .app-frame .sidebar .new-chat-actions .temporary-chat-start:hover,
+html[data-theme="skynet"] .app-frame .sidebar .new-chat-actions .temporary-chat-start[aria-pressed="true"]{
+  border-color:var(--sky-ruby-border);
+  background:var(--sky-ruby-soft);
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] .app-frame .sidebar-navigation .nav-item,
+html[data-theme="skynet"] .app-frame .sidebar-bottom>.nav-item{
+  border-radius:8px;
+  font-family:var(--sky-ui);
+  font-weight:500;
+  font-size:13px;
+  letter-spacing:.01em;
+  border:1px solid transparent;
+  color:var(--text-2);
+}
+html[data-theme="skynet"] .app-frame .sidebar-navigation .nav-item:hover,
+html[data-theme="skynet"] .app-frame .sidebar-bottom>.nav-item:hover{
+  background:color-mix(in oklab,var(--t-ink) 6%,transparent);
+  border-color:color-mix(in oklab,var(--t-ink) 10%,transparent);
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] .app-frame .sidebar-navigation .nav-item.active,
+html[data-theme="skynet"] .app-frame .sidebar-bottom>.nav-item.active{
+  background:linear-gradient(90deg,color-mix(in oklab,var(--t-ink) 9%,transparent),color-mix(in oklab,var(--t-ink) 3%,transparent));
+  border-color:color-mix(in oklab,var(--t-ink) 14%,transparent);
+  box-shadow:inset 2px 0 var(--t-accent),inset 0 1px 0 color-mix(in oklab,var(--t-ink) 14%,transparent);
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] .app-frame .sidebar .chat-group-heading{
+  font-size:9.5px;
+  letter-spacing:.16em;
+  text-transform:uppercase;
+  color:var(--text-3);
+}
+html[data-theme="skynet"] .app-frame .sidebar .chat-search-field{
+  border-radius:9px;
+  border:1px solid var(--sky-glass-border);
+  background:color-mix(in oklab,var(--t-ground) 56%,transparent);
+  box-shadow:inset 0 3px 6px var(--t-shadow),0 1px var(--sky-glass-border);
+}
+html[data-theme="skynet"] .app-frame .sidebar .chat-search-field:focus-within{
+  border-color:var(--sky-glass-border-strong);
+  background:color-mix(in oklab,var(--t-ground) 72%,transparent);
+}
+html[data-theme="skynet"] .app-frame .sidebar .chat-list-entry{
+  border-radius:8px;
+  border:1px solid transparent;
+  transition:background .15s ease,border-color .15s ease;
+}
+html[data-theme="skynet"] .app-frame .sidebar .chat-row-text strong{
+  font-family:var(--sky-ui);
+  font-weight:450;
+  font-size:13.5px;
+  letter-spacing:.008em;
+}
+html[data-theme="skynet"] .app-frame .sidebar .chat-list-entry:hover{
+  background:color-mix(in oklab,var(--t-ink) 5%,transparent);
+}
+html[data-theme="skynet"] .app-frame .sidebar .chat-list-entry.selected{
+  background:linear-gradient(90deg,color-mix(in oklab,var(--t-ink) 9%,transparent),color-mix(in oklab,var(--t-ink) 2%,transparent));
+  border-color:color-mix(in oklab,var(--t-ink) 13%,transparent);
+  box-shadow:inset 0 1px 0 color-mix(in oklab,var(--t-ink) 14%,transparent);
+}
+html[data-theme="skynet"] .app-frame .sidebar .chat-list-entry.selected .chat-row-text strong{
+  color:var(--t-ink);
+  font-weight:550;
+}
+/* Recessed Ruby Optical Jewel on active/unread sidebar chat markers */
+html[data-theme="skynet"] .app-frame .sidebar .chat-state:is(.replying,.unread){
+  width:7px;
+  height:7px;
+  margin-top:-3.5px;
+  border-radius:50%;
+  background:radial-gradient(circle at 34% 30%,var(--t-ink) 0%,var(--t-accent) 44%,color-mix(in oklab,var(--t-accent) 42%,var(--t-ground)) 82%,var(--t-ground) 100%);
+  box-shadow:0 0 9px var(--sky-ruby-glow);
+}
+html[data-theme="skynet"] .app-frame .sidebar .sidebar-bottom{
+  border-top:1px solid color-mix(in oklab,var(--t-ink) 8%,transparent);
+  padding-top:8px;
+}
+
+/* ==========================================================================
+   5. SHARED READING AXIS
+   ========================================================================== */
+/* Resolve the chosen width at the root before Standard/Advanced set their own defaults.
+   In a split layout each pane owns its center. In a single pane, compensate for
+   the sidebar only as far as the free margin allows. Never translate a popover. */
+html[data-theme="skynet"]{
+  --sky-measure:var(--chat-width,820px);
+}
+@property --sky-axis-offset{
+  syntax:"<length>";
+  inherits:true;
+  initial-value:0px;
+}
+html[data-theme="skynet"] .main-shell>.chat-page{
+  --sky-axis-offset:max(0px,50vw - 50cqi);
+}
+html[data-theme="skynet"] .chat-page.has-conversation .chat-scroll{
+  scrollbar-gutter:stable both-edges;
+}
+html[data-theme="skynet"][data-chat-layout] .app-frame[data-interface-view]:not([data-skynet-view="grid"]) .chat-page :is(.messages,.composer-region,.standard-home){
+  width:100%;
+  max-width:min(100%,var(--sky-measure));
+  margin-inline:auto;
+  padding-inline:clamp(10px,3cqi,26px);
+}
+html[data-theme="skynet"][data-chat-layout] .app-frame[data-interface-view]:not([data-hud="hidden"]) .app-shell:not(.browser-open) .workflow-workspace:not(.has-right) .chat-page:not(.has-outline,.has-feature-panel) :is(.messages,.composer-region,.standard-home){
+  margin-inline-start:max(0px,50% - var(--sky-axis-offset) - var(--sky-measure) / 2);
+}
+/* Move the entire optical stage, including its pointer coordinates and fallback,
+   so the ruby clears the reading edge. The wide plate is already right aligned. */
+@container (min-width:1000px){
+  .skynet-stage[data-tier="standard"]:not([data-core]){
+    left:13%;
+    right:auto;
+    width:100%;
+    mask-image:linear-gradient(90deg,transparent,var(--t-shadow) 16%);
+  }
+}
+
+/* ==========================================================================
+   6. SMOKED OPTICAL GLASS MESSAGE CARDS (MARGIN SCRIPT + STANDARD)
+   ========================================================================== */
+html[data-theme="skynet"] .chat-page{
+  --chat-prose:color-mix(in oklab,var(--t-text) 95%,var(--t-ground));
+  --chat-title:var(--t-ink);
+  --chat-emphasis:var(--t-ink);
+  --chat-code:color-mix(in oklab,var(--t-info) 46%,var(--t-ink));
+  --chat-quote:var(--text-2);
+  --chat-display-font:var(--sky-ui);
+  --chat-quote-font:var(--sky-prose);
+}
+
+/* Remove heavy dark veil and scroll mask-image so Smoked Glass cards truly refract the 4K Mercury Pool behind them */
+html[data-theme="skynet"][data-chat-layout="margin-script"] .chat-page.has-conversation .chat-scroll{
+  background:none;
+  -webkit-mask-image:none;
+  mask-image:none;
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages{
+  padding:22px 26px 40px;
+}
+
+/* Smoked Optical Glass Card — Margin Script Layout */
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder),
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder),
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder){
+  position:relative;
+  display:block;
+  margin:0 0 16px;
+  padding:17px 21px;
+  border-radius:var(--sky-glass-radius);
+  border:1px solid var(--sky-glass-border);
+  background:var(--sky-glass-bg);
+  -webkit-backdrop-filter:blur(22px) saturate(132%);
+  backdrop-filter:blur(22px) saturate(132%);
+  box-shadow:var(--sky-glass-shadow);
+  --ms-ink:color-mix(in oklab,var(--t-text) 95%,var(--t-ground));
+  --ms-ink-2:var(--text-2);
+  --ms-ink-3:var(--text-3);
+  --ms-rule:color-mix(in oklab,var(--t-ink) 10%,transparent);
+  --ms-rule-strong:color-mix(in oklab,var(--t-ink) 17%,transparent);
+  --ms-surface:color-mix(in oklab,var(--t-ground) 56%,transparent);
+  --ms-code-bg:color-mix(in oklab,var(--t-ground) 78%,transparent);
+  --ms-code-head:color-mix(in oklab,var(--t-ink) 4%,transparent);
+  --ms-quote-bg:color-mix(in oklab,var(--t-accent) 7%,transparent);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user:not(.message-placeholder),
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message.user:not(.message-placeholder),
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message.user:not(.message-placeholder){
+  background:var(--sky-glass-user);
+  border-color:color-mix(in oklab,var(--t-ink) 10%,transparent);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant:not(.message-placeholder),
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message.assistant:not(.message-placeholder),
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message.assistant:not(.message-placeholder){
+  border-color:color-mix(in oklab,var(--t-ink) 15%,transparent);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder):last-of-type,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder):last-of-type{
+  margin-bottom:4px;
+  border-bottom:1px solid var(--sky-glass-border);
+}
+/* Top specular optical glass crown glint on every Smoked Glass card */
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder)::before,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder)::before{
+  content:"";
+  display:block;
+  position:absolute;
+  top:-1px;
+  left:15%;
+  right:15%;
+  height:1px;
+  pointer-events:none;
+  background:linear-gradient(90deg,transparent,var(--sky-glass-crown),transparent);
+  opacity:.85;
+}
+/* Quiet Liquid-Silver-to-Ruby Bevel Sweep while Assistant is Streaming/Thinking (GPU compositor only) */
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant.is-streaming:not(.message-placeholder)::after,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message.assistant.is-streaming:not(.message-placeholder)::after,
+html[data-theme="skynet"][data-chat-layout="default"] .app-frame .chat-page .messages .message.assistant.is-streaming:not(.message-placeholder)::after{
+  content:"";
+  display:block;
+  position:absolute;
+  top:-1px;
+  left:0;
+  width:36%;
+  height:1.5px;
+  pointer-events:none;
+  background:linear-gradient(90deg,transparent,var(--t-ink),var(--t-accent),transparent);
+  will-change:transform,opacity;
+  animation:skynet-mercury-sweep 2.1s cubic-bezier(.4,0,.2,1) infinite;
+}
+
+/* A short note from the reader, followed by a quieter, wider reading surface.
+   Use the chat pane's width so side panels cannot squeeze the words off screen. */
+html[data-theme="skynet"] .app-frame .sidebar .chat-list-entry.selected{
+  background:
+    linear-gradient(102deg,var(--sky-ruby-soft),transparent 80%),
+    linear-gradient(180deg,var(--n-11),var(--n-5));
+  border-color:var(--sky-glass-border);
+  box-shadow:inset 2px 0 var(--t-accent),inset 0 1px var(--sky-glass-border),0 4px 9px var(--t-shadow);
+}
+html[data-theme="skynet"] .app-frame .sidebar .chat-row-text strong{
+  font-size:14px;
+  font-weight:500;
+  letter-spacing:normal;
+}
+html[data-theme="skynet"] .app-frame .sidebar .chat-search-field input{
+  min-width:0;
+  flex:1;
+  font:14px var(--sky-ui);
+}
+html[data-theme="skynet"] .app-frame .sidebar .chat-search-field .chat-search-hint{display:none}
+html[data-theme="skynet"] .app-frame .chat-page .connect-hint{
+  padding:7px 12px;
+  background:color-mix(in oklab,var(--t-ground) 92%,transparent);
+  color:var(--t-ink);
+  border-radius:12px;
+}
+html[data-theme="skynet"] .app-frame .topbar-title{min-width:0;overflow:hidden}
+html[data-theme="skynet"] .app-frame .topbar-title .topbar-heading{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+html[data-theme="skynet"] .app-frame .sidebar .chat-search-field input::placeholder{
+  color:var(--text-2);
+}
+html[data-theme="skynet"] .app-frame .sidebar .new-chat-button{
+  justify-content:flex-start;
+  font:600 14px var(--sky-ui);
+  letter-spacing:normal;
+  text-transform:none;
+}
+html[data-theme="skynet"] .app-frame .sidebar .new-chat-button kbd{margin-left:auto}
+html[data-theme="skynet"] .app-frame .sidebar-navigation .nav-item,
+html[data-theme="skynet"] .app-frame .sidebar-bottom>.nav-item{font-size:14px}
+
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message.user:not(.message-placeholder){
+  margin-inline-start:clamp(0px,12cqi - 46px,76px);
+  padding:13px clamp(14px,2.4cqi,23px) 9px;
+  border-radius:20px 20px 5px 20px;
+  background:linear-gradient(120deg,color-mix(in oklab,var(--t-lilac) 12%,var(--t-ground)),color-mix(in oklab,var(--t-ground) 76%,transparent));
+  box-shadow:inset 0 1px color-mix(in oklab,var(--t-ink) 10%,transparent);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message.assistant:not(.message-placeholder){
+  padding:18px clamp(14px,2.4cqi,26px) 14px;
+  background:linear-gradient(122deg,color-mix(in oklab,var(--t-ground) 88%,transparent),color-mix(in oklab,var(--t-ground) 74%,transparent));
+  border-color:color-mix(in oklab,var(--t-ink) 8%,transparent);
+  border-radius:5px 20px 20px;
+  margin-bottom:28px;
+  box-shadow:0 12px 32px color-mix(in oklab,var(--t-shadow) 26%,transparent);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message:not(.message-placeholder)::before{
+  left:20px;
+  width:clamp(56px,8cqi,100px);
+  background:linear-gradient(90deg,transparent,var(--sky-ruby-border),transparent);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message.user:not(.message-placeholder)::before{display:none}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message:not(.message-placeholder)>.message-gutter{
+  justify-content:flex-start;
+  padding-bottom:8px;
+  font:600 14px var(--sky-ui);
+  text-transform:none;
+  letter-spacing:.01em;
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message>.message-gutter time{
+  font:400 10px var(--sky-mono);
+  letter-spacing:normal;
+  color:var(--text-2);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message.user>.message-actions{
+  margin-top:3px;
+  padding-top:0;
+  border-top:0;
+}
+/* Prose has a slower rhythm than controls. Preserve the chosen font, text
+   size and line breaks. Only balance headings, never flowing text mid-stream. */
+html[data-theme="skynet"][data-chat-layout] .app-frame[data-interface-view] .chat-page .messages .message.assistant .message-content.markdown{
+  line-height:1.75;
+  letter-spacing:normal;
+  font-kerning:normal;
+}
+html[data-theme="skynet"][data-chat-layout] .app-frame[data-interface-view] .chat-page .messages .message.assistant .message-content.markdown p:not(:last-child){
+  margin-block:0 1.03em;
+}
+html[data-theme="skynet"][data-chat-layout] .app-frame[data-interface-view] .chat-page .messages .message.assistant .message-content.markdown .md-heading{
+  text-wrap:balance;
+  font:600 1.1em/1.3 var(--sky-ui);
+  letter-spacing:.005em;
+}
+html[data-theme="skynet"][data-chat-layout] .app-frame[data-interface-view] .chat-page .messages .message.assistant .message-content.markdown :is(.md-h1,.md-h2){
+  font-family:var(--sky-reading);
+  font-size:1.3em;
+  letter-spacing:-.018em;
+}
+html[data-theme="skynet"][data-chat-layout] .app-frame[data-interface-view] .chat-page .messages .message.assistant .message-content.markdown .md-h1{
+  font-size:1.52em;
+}
+html[data-theme="skynet"][data-chat-layout] .app-frame[data-interface-view] .chat-page .messages .message.assistant .message-content.markdown blockquote{
+  font-family:var(--sky-reading);
+  color:color-mix(in oklab,var(--t-info) 22%,var(--t-text));
+  font-style:italic;
+  padding:.55em 1.1em;
+  margin:1.15em 0;
+  border-radius:0 12px 12px 0;
+  border-inline-start:2px solid color-mix(in oklab,var(--t-info) 55%,var(--t-ink));
+  background:linear-gradient(100deg,color-mix(in oklab,var(--t-info) 10%,transparent),transparent);
+}
+html[data-theme="skynet"] .app-frame .chat-page .messages .message.assistant .message-content.markdown a:not(.app-nav-link){
+  color:color-mix(in oklab,var(--t-info) 62%,var(--t-ink));
+  text-decoration-color:color-mix(in oklab,currentColor 52%,transparent);
+  text-underline-offset:.2em;
+}
+html[data-theme="skynet"] .app-frame .chat-page .messages .message.assistant .message-content.markdown a:hover{
+  text-decoration-color:currentColor;
+}
+/* Only a real request for input earns amber. Keep completed choices quiet. */
+html[data-theme="skynet"] .chat-page .messages .question-card{
+  --sky-choice:var(--t-warn);
+  background:linear-gradient(115deg,color-mix(in oklab,var(--sky-choice) 9%,var(--t-ground)),var(--t-ground));
+  border:1px solid color-mix(in oklab,var(--sky-choice) 30%,transparent);
+  border-inline-start:3px solid var(--sky-choice);
+  border-radius:4px 14px 14px 4px;
+}
+html[data-theme="skynet"] .chat-page .messages .question-card[data-status="answered"]{
+  --sky-choice:var(--t-leaf);
+  border-inline-start-width:1px;
+}
+html[data-theme="skynet"] .chat-page .messages .question-card-head>svg:first-child{
+  color:var(--sky-choice);
+}
+html[data-theme="skynet"] .chat-page .messages .question-option.is-selected{
+  background:color-mix(in oklab,var(--sky-choice) 12%,var(--t-ground));
+  border-color:var(--sky-choice);
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-region .composer textarea[aria-label="Message"]:not(:placeholder-shown){
+  font-family:var(--sky-reading);
+  font-size:var(--reading-size);
+}
+@container (max-width:560px){
+  html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page.has-conversation .messages{padding-inline:10px}
+}
+
+/* Integrated Card Header Row in Margin Script (Speaker + Jewel/Bead on left, Mono Timestamp right) */
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:not(.message-placeholder)>.message-gutter{
+  display:flex;
+  flex-direction:row;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:0 0 10px;
+  margin:0;
+  text-align:left;
+  font-family:var(--sky-mono);
+  font-size:10.5px;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  color:var(--text-3);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user>.message-gutter strong{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  color:var(--text-2);
+  font-weight:500;
+}
+/* Recessed Metallic Mercury Bead for User */
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user>.message-gutter strong::before{
+  content:"";
+  display:inline-block;
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  flex-shrink:0;
+  background:radial-gradient(circle at 30% 28%,var(--t-ink) 0%,var(--t-lilac) 40%,var(--n-38) 78%,var(--t-ground) 100%);
+  box-shadow:0 1px 4px color-mix(in oklab,var(--t-shadow) 80%,transparent),inset 0 1px 1px color-mix(in oklab,var(--t-ink) 80%,transparent);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant>.message-gutter strong{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  color:var(--t-ink);
+  font-weight:500;
+}
+/* Recessed Ruby Optical Jewel for Assistant */
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant>.message-gutter strong::before{
+  content:"";
+  display:inline-block;
+  width:8px;
+  height:8px;
+  margin-right:0;
+  vertical-align:0;
+  border-radius:50%;
+  flex-shrink:0;
+  background:radial-gradient(circle at 34% 30%,var(--t-ink) 0%,var(--t-accent) 44%,color-mix(in oklab,var(--t-accent) 42%,var(--t-ground)) 80%,var(--t-ground) 100%);
+  box-shadow:0 0 10px var(--sky-ruby-glow),0 0 2px color-mix(in oklab,var(--t-ink) 45%,transparent);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message>.message-gutter time{
+  font-size:10px;
+  opacity:.72;
+  letter-spacing:.08em;
+}
+/* Keep action bars cleanly seated inside cards with zero absolute overlap */
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user>.message-actions,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant>.message-actions.reply-critique{
+  position:static;
+  left:auto;
+  right:auto;
+  bottom:auto;
+  margin-top:10px;
+  padding-top:8px;
+  border-top:1px solid color-mix(in oklab,var(--t-ink) 7%,transparent);
+}
+
+/* Aerospace Spec Prose Rhythm (Barlow) */
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user .user-bubble .message-content,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message.user .user-bubble .message-content{
+  font-family:var(--sky-reading);
+  font-size:calc(var(--reading-size,14.5px) * 1.03);
+  line-height:1.62;
+  font-weight:400;
+  letter-spacing:.005em;
+  color:var(--t-ink);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message.assistant .message-content,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message.assistant .message-content{
+  font-family:var(--sky-reading);
+  font-size:calc(var(--reading-size,14.5px) * 1.04);
+  line-height:1.65;
+  font-weight:400;
+  letter-spacing:.005em;
+  color:var(--ms-ink);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content .md-heading{
+  font-family:var(--sky-ui);
+  font-weight:560;
+  letter-spacing:-.005em;
+  color:var(--t-ink);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content :not(pre)>code{
+  font-family:var(--sky-mono);
+  border-radius:5px;
+  background:color-mix(in oklab,var(--t-ground) 72%,var(--surface-2));
+  color:color-mix(in oklab,var(--t-info) 44%,var(--t-ink));
+  border:1px solid var(--sky-glass-border);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message-content .code-block,
+html[data-theme="skynet"] .chat-page .messages .message.assistant .markdown .code-block{
+  border-radius:10px!important;
+  border:1px solid var(--sky-glass-border)!important;
+  background:color-mix(in oklab,var(--t-ground) 76%,transparent)!important;
+  box-shadow:inset 0 1px 0 color-mix(in oklab,var(--t-ink) 10%,transparent);
+}
+html[data-theme="skynet"] .code-header{
+  border-bottom:1px solid color-mix(in oklab,var(--t-ink) 8%,transparent);
+  background:color-mix(in oklab,var(--t-ink) 3%,transparent);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content .md-table{
+  border-radius:10px!important;
+  border-color:var(--sky-glass-border)!important;
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content .md-table th{
+  font-family:var(--sky-mono);
+  font-size:10px;
+  letter-spacing:.12em;
+  color:var(--text-2);
+  background:color-mix(in oklab,var(--t-ink) 4%,transparent);
+}
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content blockquote{
+  border-radius:0 8px 8px 0;
+  border-left:2px solid var(--t-accent);
+  background:color-mix(in oklab,var(--t-accent) 7%,transparent);
+  font-family:var(--sky-prose);
+}
+
+/* Smoked Optical Glass Cards — Standard Layout */
+html[data-theme="skynet"][data-chat-layout="default"] .app-frame:not([data-hud]) .chat-page .messages .message.assistant:not(.message-placeholder){
+  position:relative;
+  padding:17px 21px;
+  border-radius:var(--sky-glass-radius);
+  border:1px solid color-mix(in oklab,var(--t-ink) 14%,transparent);
+  background:var(--sky-glass-bg);
+  -webkit-backdrop-filter:blur(22px) saturate(132%);
+  backdrop-filter:blur(22px) saturate(132%);
+  box-shadow:var(--sky-glass-shadow);
+}
+html[data-theme="skynet"][data-chat-layout="default"] .app-frame .chat-page .messages .message.assistant .message-content .md-heading::after{
+  content:none;
+  display:none;
+}
+html[data-theme="skynet"][data-chat-layout="default"] .app-frame:not([data-hud]) .chat-page .messages .message.assistant:not(.message-placeholder)::before{
+  content:"";
+  position:absolute;
+  top:-1px;
+  left:15%;
+  right:15%;
+  bottom:auto;
+  width:auto;
+  height:1px;
+  border-radius:0;
+  background:linear-gradient(90deg,transparent,var(--sky-glass-crown),transparent);
+  box-shadow:none;
+}
+html[data-theme="skynet"][data-chat-layout="default"] .app-frame:not([data-hud]) .chat-page .messages .message.assistant .message-meta strong{
+  font-family:var(--sky-mono);
+  font-size:10.5px;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  color:var(--t-ink);
+}
+html[data-theme="skynet"][data-chat-layout="default"] .app-frame:not([data-hud]) .chat-page .messages .user-bubble{
+  border-radius:var(--sky-glass-radius);
+  background:var(--sky-glass-user);
+  border:1px solid var(--sky-glass-border);
+  -webkit-backdrop-filter:blur(22px) saturate(132%);
+  backdrop-filter:blur(22px) saturate(132%);
+  box-shadow:var(--sky-glass-shadow);
+}
+html[data-theme="skynet"][data-chat-layout="default"] .app-frame:not([data-hud]) .chat-page .messages .user-bubble .message-content{
+  font-family:var(--sky-prose);
+  font-size:calc(var(--reading-size,14.5px) * 1.03);
+  line-height:1.62;
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] .chat-page .messages .message.assistant .markdown a.app-nav-link{
+  border-radius:999px;
+  font-family:var(--sky-ui);
+  font-weight:500;
+  background:var(--sky-ruby-soft);
+  border-color:var(--sky-ruby-border);
+  color:var(--t-ink);
+}
+
+/* ==========================================================================
+   7. REDESIGNED WORK TRACE STRIP, APPROVAL CARD & OPTICAL IMAGE LIGHTBOX
+   ========================================================================== */
+html[data-theme="skynet"] .messages .message.assistant .activity,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .activity:not(.is-open),
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .activity.is-open{
+  margin:0 0 12px;
+  border-radius:10px;
+  border:1px solid var(--sky-glass-border);
+  background:color-mix(in oklab,var(--t-ground) 56%,transparent);
+  box-shadow:inset 0 1px 0 color-mix(in oklab,var(--t-ink) 8%,transparent);
+  overflow:hidden;
+}
+html[data-theme="skynet"] .messages .message.assistant .activity .activity-head,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .activity:not(.is-open) .activity-head{
+  padding:8px 12px;
+  font-family:var(--sky-mono);
+  font-size:10.5px;
+  letter-spacing:.07em;
+  color:var(--text-2);
+  opacity:1;
+}
+html[data-theme="skynet"] .messages .message.assistant .activity .activity-head:hover{
+  background:color-mix(in oklab,var(--t-ink) 5%,transparent);
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] .messages .message.assistant .activity .activity-title{
+  font-family:var(--sky-mono);
+  font-weight:500;
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] .messages .message.assistant .activity .step-icon{
+  background:color-mix(in oklab,var(--t-ground) 72%,transparent);
+  border-color:var(--sky-glass-border);
+}
+html[data-theme="skynet"] .messages .message.assistant .activity .note-dot{
+  width:6px;
+  height:6px;
+  background:radial-gradient(circle at 32% 30%,var(--t-ink),var(--t-lilac) 65%,var(--n-35) 100%);
+}
+html[data-theme="skynet"] .stream-status{
+  display:inline-flex;
+  align-items:center;
+  gap:10px;
+  padding:8px 14px;
+  margin:4px 0 14px;
+  border-radius:999px;
+  border:1px solid var(--sky-glass-border);
+  background:var(--sky-glass-bg);
+  -webkit-backdrop-filter:blur(16px);
+  backdrop-filter:blur(16px);
+  font-family:var(--sky-mono);
+  font-size:11px;
+  letter-spacing:.08em;
+  color:var(--text-2);
+}
+
+/* Amber-Crowned Smoked-Glass Approval Card */
+html[data-theme="skynet"] .approval-card{
+  position:relative;
+  border-radius:var(--sky-glass-radius);
+  border:1px solid color-mix(in oklab,var(--t-warn) 46%,transparent);
+  border-left:1px solid color-mix(in oklab,var(--t-warn) 46%,transparent);
+  background:var(--sky-glass-elevated);
+  -webkit-backdrop-filter:blur(22px) saturate(132%);
+  backdrop-filter:blur(22px) saturate(132%);
+  box-shadow:0 20px 52px color-mix(in oklab,var(--t-shadow) 72%,transparent),inset 0 1px 0 color-mix(in oklab,var(--t-warn) 42%,transparent);
+  padding:16px 20px;
+}
+html[data-theme="skynet"] .approval-card::before{
+  content:"";
+  position:absolute;
+  top:-1px;
+  left:14%;
+  right:14%;
+  height:1.5px;
+  pointer-events:none;
+  background:linear-gradient(90deg,transparent,color-mix(in oklab,var(--t-warn) 82%,var(--t-ink)),transparent);
+}
+html[data-theme="skynet"] .approval-card.kind-execute,
+html[data-theme="skynet"] .approval-card.kind-desktop,
+html[data-theme="skynet"] .approval-card.kind-elevate{
+  border-color:var(--sky-ruby-border);
+}
+html[data-theme="skynet"] .approval-card.kind-execute::before,
+html[data-theme="skynet"] .approval-card.kind-desktop::before,
+html[data-theme="skynet"] .approval-card.kind-elevate::before{
+  background:linear-gradient(90deg,transparent,var(--t-accent),transparent);
+}
+html[data-theme="skynet"] .approval-card header{
+  font-family:var(--sky-mono);
+  font-size:10px;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+}
+html[data-theme="skynet"] .approval-target{
+  border-radius:9px;
+  border-color:var(--sky-glass-border);
+  background:color-mix(in oklab,var(--t-ground) 76%,transparent);
+}
+
+/* Smoked-Glass Chat Image Attachments & Optical Lightbox */
+html[data-theme="skynet"] .message-image{
+  border-radius:10px;
+  border:1px solid var(--sky-glass-border-strong);
+  background:color-mix(in oklab,var(--t-ground) 76%,transparent);
+  transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;
+}
+html[data-theme="skynet"] .message-image:hover{
+  transform:translateY(-1px);
+  border-color:color-mix(in oklab,var(--t-ink) 30%,transparent);
+  box-shadow:0 14px 36px color-mix(in oklab,var(--t-shadow) 68%,transparent);
+}
+html[data-theme="skynet"] .message-image>figcaption{
+  border-top-color:color-mix(in oklab,var(--t-ink) 9%,transparent);
+  font-family:var(--sky-mono);
+  font-size:10.5px;
+  letter-spacing:.06em;
+  color:var(--text-3);
+}
+html[data-theme="skynet"] .image-lightbox::backdrop{
+  background:color-mix(in oklab,var(--t-ground) 90%,transparent);
+  backdrop-filter:blur(22px);
+}
+html[data-theme="skynet"] .image-lightbox-bar{
+  background:var(--sky-glass-elevated);
+  border-bottom:1px solid var(--sky-glass-border);
+  font-family:var(--sky-mono);
+}
+html[data-theme="skynet"] .image-lightbox-btn{
+  border-radius:999px;
+  border-color:var(--sky-glass-border-strong);
+  background:color-mix(in oklab,var(--t-ink) 7%,transparent);
+}
+html[data-theme="skynet"] .image-lightbox-stage>img{
+  border-radius:12px;
+  border:1px solid var(--sky-glass-border-strong);
+}
+
+/* ==========================================================================
+   8. SUSPENDED SMOKED-GLASS CAPSULE COMPOSER
+   ========================================================================== */
+html[data-theme="skynet"] .app-frame .chat-page .composer-region{
+  padding:8px 26px 18px;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-region::before{
+  content:none;
+  display:none;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-region .composer,
+html[data-theme="skynet"] .app-frame[data-interface-view] .chat-page .composer-region .composer,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .composer-region .composer,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .composer-region .composer,
+html[data-theme="skynet"] .app-frame[data-hud="hidden"] .chat-page .composer-region .composer,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .composer-region .composer{
+  position:relative;
+  border-radius:24px;
+  padding:10px 12px 10px 18px;
+  border:1px solid var(--sky-glass-border-strong);
+  background:var(--sky-glass-bg);
+  -webkit-backdrop-filter:blur(24px) saturate(135%);
+  backdrop-filter:blur(24px) saturate(135%);
+  box-shadow:0 22px 54px color-mix(in oklab,var(--t-shadow) 68%,transparent),inset 0 1px 0 color-mix(in oklab,var(--t-ink) 16%,transparent);
+  transition:border-color .2s ease,box-shadow .2s ease;
+}
+/* Specular top glass crown line across the Capsule */
+html[data-theme="skynet"] .app-frame .chat-page .composer-region .composer::before,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .composer-region .composer::before{
+  content:"";
+  display:block;
+  position:absolute;
+  top:-1px;
+  left:14%;
+  right:14%;
+  height:1px;
+  pointer-events:none;
+  background:linear-gradient(90deg,transparent,var(--sky-glass-crown),transparent);
+  opacity:.9;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-region .composer::after,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .composer-region .composer::after{
+  content:none;
+  display:none;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-region .composer:focus-within,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .composer-region .composer:focus-within,
+html[data-theme="skynet"] .app-frame[data-hud="hidden"] .chat-page .composer-region .composer:focus-within,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .composer-region .composer:focus-within{
+  border-color:color-mix(in oklab,var(--t-ink) 30%,transparent);
+  box-shadow:
+    0 24px 60px color-mix(in oklab,var(--t-shadow) 76%,transparent),
+    0 0 0 1px color-mix(in oklab,var(--t-accent) 22%,transparent),
+    inset 0 1px 0 color-mix(in oklab,var(--t-ink) 32%,transparent);
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-region .composer textarea[aria-label="Message"]{
+  font-family:var(--sky-prose);
+  font-size:15px;
+  line-height:1.5;
+  min-height:34px;
+  padding:4px 4px 6px;
+  color:var(--t-ink);
+  text-shadow:none;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-region .composer textarea[aria-label="Message"]::placeholder{
+  font-family:var(--sky-ui);
+  letter-spacing:.01em;
+  color:var(--text-3);
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-toolbar,
+html[data-theme="skynet"] .app-frame[data-interface-view] .chat-page .composer .composer-toolbar{
+  border-top:1px solid color-mix(in oklab,var(--t-ink) 7%,transparent);
+  padding-top:7px;
+  gap:4px;
+  flex-wrap:nowrap;
+  align-items:center;
+}
+html[data-theme="skynet"] .app-frame[data-interface-view="standard"] .chat-page .composer-toolbar>:is(.composer-chip,.chat-style,.permission-picker,.model-selector){
+  flex-shrink:1;
+  min-width:0;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-toolbar .composer-chip{
+  border-radius:999px;
+  min-height:28px;
+  padding:3px 8px;
+  font-family:var(--sky-mono);
+  font-size:10px;
+  letter-spacing:.04em;
+  white-space:nowrap;
+  color:var(--text-2);
+  border:1px solid color-mix(in oklab,var(--t-ink) 10%,transparent);
+  background:color-mix(in oklab,var(--t-ink) 4%,transparent);
+  transition:background .15s ease,border-color .15s ease,color .15s ease;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-toolbar .attach-button{
+  width:28px;
+  padding:0;
+  justify-content:center;
+  flex:0 0 28px;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-toolbar .attach-button .standard-chip-label{
+  display:none;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-toolbar .council-chip:not(.on){
+  width:28px;
+  padding:0;
+  justify-content:center;
+  flex:0 0 28px;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-toolbar .council-chip:not(.on)>span{
+  display:none;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-toolbar>.permission-picker>.composer-chip,
+html[data-theme="skynet"] .app-frame[data-interface-view="standard"] .chat-page .composer-toolbar>.permission-picker>.composer-chip{
+  padding:3px 8px;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-toolbar>.permission-picker>.composer-chip>span,
+html[data-theme="skynet"] .app-frame[data-interface-view="standard"] .chat-page .composer-toolbar>.permission-picker>.composer-chip>span{
+  max-width:68px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-toolbar>.model-selector{
+  max-width:min(220px,36%);
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-toolbar .composer-chip:hover{
+  background:color-mix(in oklab,var(--t-ink) 10%,transparent);
+  border-color:color-mix(in oklab,var(--t-ink) 22%,transparent);
+  color:var(--t-ink);
+  box-shadow:none;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-toolbar .composer-chip.on{
+  background:var(--sky-ruby-soft);
+  border-color:var(--sky-ruby-border);
+  color:var(--t-ink);
+}
+/* Circular Machined Ruby Optical Send Key inside the Capsule */
+html[data-theme="skynet"] .app-frame .chat-page .send-button,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .send-button{
+  border-radius:50%;
+  width:34px;
+  height:34px;
+  flex:0 0 34px;
+}
+html[data-theme="skynet"] .app-frame .chat-page .send-button:not(:disabled):not(.stop):not(.queue),
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .send-button:not(:disabled):not(.stop):not(.queue){
+  border-radius:50%;
+  border:1px solid color-mix(in oklab,var(--t-ink) 32%,var(--t-accent));
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-accent) 96%,var(--t-ink)) 0%,color-mix(in oklab,var(--t-accent) 72%,var(--t-ground)) 100%);
+  color:var(--t-ink);
+  box-shadow:0 0 18px color-mix(in oklab,var(--t-accent) 52%,transparent),inset 0 1px 0 color-mix(in oklab,var(--t-ink) 48%,transparent);
+}
+html[data-theme="skynet"] .app-frame .chat-page .send-button:not(:disabled):not(.stop):not(.queue):hover,
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .send-button:not(:disabled):not(.stop):not(.queue):hover{
+  filter:brightness(1.08);
+  transform:translateY(-1px);
+  box-shadow:0 0 26px color-mix(in oklab,var(--t-accent) 76%,transparent),inset 0 1px 0 color-mix(in oklab,var(--t-ink) 55%,transparent);
+}
+html[data-theme="skynet"] .app-frame .chat-page .send-button:disabled:not(.stop),
+html[data-theme="skynet"][data-chat-layout="margin-script"] .app-frame .chat-page .send-button:disabled:not(.stop){
+  border-radius:50%;
+  border:1px solid var(--sky-glass-border);
+  background:color-mix(in oklab,var(--t-ink) 6%,transparent);
+  color:var(--text-3);
+}
+html[data-theme="skynet"] .app-frame .chat-page .send-button.stop{
+  border-radius:50%;
+  border:1px solid var(--sky-ruby-border);
+  background:var(--sky-ruby-soft);
+  color:var(--t-ink);
+}
+
+html[data-theme="skynet"] .app-frame .composer-caption{
+  padding:8px 10px 0;
+  color:var(--text-3);
+}
+
+/* Two recessed surfaces and a graduated metal lip echo the ring and pool.
+   The light moves once on a change of state, never on a timer or keystroke. */
+html[data-theme="skynet"][data-chat-layout] .app-frame[data-interface-view] .chat-page .composer-region .composer{
+  --sky-light:var(--sky-glass-crown);
+  --sky-reflex:var(--t-lilac);
+  background:
+    radial-gradient(ellipse at 92% 120%,color-mix(in oklab,var(--sky-reflex) 16%,transparent),transparent 54%),
+    linear-gradient(168deg,color-mix(in oklab,var(--t-ink) 9%,transparent),transparent 38%),
+    color-mix(in oklab,var(--t-ground) 88%,transparent);
+  box-shadow:inset 0 1px var(--sky-glass-border-strong),inset 0 -3px 4px var(--t-shadow),
+    0 2px 0 var(--sky-glass-border),0 6px 0 -2px var(--t-ground),0 22px 40px var(--t-shadow);
+  border-color:var(--sky-glass-border-strong);
+}
+html[data-theme="skynet"][data-chat-layout] .app-frame[data-interface-view] .chat-page .composer-region .composer:focus-within{
+  border-color:var(--sky-light);
+  --sky-reflex:var(--t-accent);
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer-region form.composer.is-running{
+  --sky-light:var(--t-accent);
+  --sky-reflex:var(--t-accent);
+}
+html[data-theme="skynet"] .app-frame .skynet[data-mode="waiting"] ~ .chat-page .composer-region form.composer{
+  --sky-light:var(--t-warn);
+  --sky-reflex:var(--t-warn);
+}
+html[data-theme="skynet"][data-chat-layout] .app-frame .chat-page .composer-region form.composer::before{
+  left:8%;
+  right:8%;
+  height:2px;
+  background:linear-gradient(90deg,transparent,var(--sky-light) 45%,var(--t-ink),var(--sky-light) 55%,transparent);
+  transform:scaleX(.28);
+}
+html[data-theme="skynet"][data-chat-layout] .app-frame .chat-page .composer-region form.composer.is-running::before{
+  transform:scaleX(1);
+}
+html[data-theme="skynet"][data-chat-layout] .app-frame .chat-page .composer-region form.composer::after{
+  content:"";
+  display:block;
+  position:absolute;
+  pointer-events:none;
+  inset:auto 24px -4px;
+  height:5px;
+  background:repeating-linear-gradient(90deg,var(--sky-light) 0 1px,transparent 1px 5px);
+  mask-image:linear-gradient(90deg,transparent 30%,var(--t-shadow) 50%,transparent 70%);
+  opacity:.45;
+}
+html[data-theme="skynet"] .app-frame[data-interface-view] .chat-page .composer .composer-toolbar{
+  border-top:0;
+  background:linear-gradient(90deg,transparent,var(--sky-glass-border-strong),transparent) top/100% 1px no-repeat;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer .composer-toolbar .composer-chip{
+  font:500 12px var(--sky-ui);
+  letter-spacing:.01em;
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer .composer-toolbar .composer-chip:not(.on):not(:hover){
+  background:color-mix(in oklab,var(--t-ground) 40%,transparent);
+  border-color:var(--sky-glass-border);
+  box-shadow:inset 0 2px 4px var(--t-shadow),0 1px 0 color-mix(in oklab,var(--t-ink) 6%,transparent);
+}
+html[data-theme="skynet"] .app-frame .chat-page .composer .send-button:not(:disabled):not(.stop):not(.queue){
+  background:radial-gradient(ellipse at 35% 12%,color-mix(in oklab,var(--t-ink) 40%,var(--t-accent)),var(--t-accent) 32%,color-mix(in oklab,var(--t-accent) 45%,var(--t-ground)) 82%);
+  box-shadow:inset 0 1px var(--sky-glass-crown),0 0 0 3px var(--t-ground),0 0 0 4px var(--sky-glass-border-strong),0 3px 16px var(--sky-ruby-glow);
+}
+@media (prefers-reduced-motion:no-preference){
+  html[data-theme="skynet"]:not([data-motion="reduced"]) .app-frame .chat-page .composer-region form.composer::before{
+    transition:transform .65s cubic-bezier(.16,.76,.25,1);
+  }
+  html[data-theme="skynet"]:not([data-motion="reduced"]) .app-frame .sidebar .chat-list-entry{
+    transition:box-shadow .22s ease,border-color .22s ease;
+  }
+}
+
+/* ==========================================================================
+   9. HOME SCREEN, SECONDARY WORKSPACES, MERCURY TOGGLES & VERNIER SLIDERS
+   ========================================================================== */
+html[data-theme="skynet"] .app-frame .standard-home .home-eyebrow{
+  font-family:var(--sky-mono);
+  letter-spacing:.2em;
+  color:var(--t-accent);
+}
+html[data-theme="skynet"] .app-frame .standard-home h1,
+html[data-theme="skynet"] .app-frame .welcome h1{
+  font-family:var(--sky-ui);
+  font-weight:500;
+  letter-spacing:-.015em;
+  color:var(--t-ink);
+  text-shadow:0 4px 28px color-mix(in oklab,var(--t-shadow) 80%,transparent);
+}
+html[data-theme="skynet"] .app-frame .standard-home>p{
+  font-family:var(--sky-prose);
+  color:var(--text-2);
+}
+html[data-theme="skynet"] .app-frame .standard-from>button{
+  border-radius:11px;
+  border:1px solid var(--sky-glass-border);
+  background:var(--sky-glass-bg);
+  -webkit-backdrop-filter:blur(18px) saturate(125%);
+  backdrop-filter:blur(18px) saturate(125%);
+  box-shadow:inset 0 1px 0 color-mix(in oklab,var(--t-ink) 12%,transparent);
+  font-family:var(--sky-ui);
+  font-size:13px;
+  font-weight:500;
+  color:var(--text-2);
+}
+html[data-theme="skynet"] .app-frame .standard-from>button:hover{
+  border-color:var(--sky-glass-border-strong);
+  background:var(--sky-glass-elevated);
+  color:var(--t-ink);
+}
+
+/* Secondary Workspaces (Settings, Library/Automations, Memory Vault, Tools, Connections) */
+html[data-theme="skynet"] :is(.content-page,.settings-organized,.workbench-page,.memory-page,.tools-page,.connections-page,.browser-panel,.terminal-panel,.scratchpad-panel){
+  background:color-mix(in oklab,var(--t-ground) 84%,transparent);
+  -webkit-backdrop-filter:blur(28px) saturate(120%);
+  backdrop-filter:blur(28px) saturate(120%);
+}
+html[data-theme="skynet"] .settings-header h1,
+html[data-theme="skynet"] .page-heading h1,
+html[data-theme="skynet"] .settings-panel .section-title h2,
+html[data-theme="skynet"] .settings-category-heading>h2{
+  font-family:var(--sky-ui);
+  font-weight:550;
+  letter-spacing:-.01em;
+}
+html[data-theme="skynet"] .settings-organized .settings-nav-group h2{
+  font-family:var(--sky-mono);
+  font-size:10px;
+  letter-spacing:.14em;
+  color:var(--text-3);
+}
+html[data-theme="skynet"] .settings-organized .settings-nav button{
+  border-radius:8px;
+  font-family:var(--sky-ui);
+}
+html[data-theme="skynet"] .settings-organized .settings-nav button[aria-current]{
+  background:linear-gradient(90deg,color-mix(in oklab,var(--t-ink) 9%,transparent),color-mix(in oklab,var(--t-ink) 3%,transparent));
+  border-color:var(--sky-glass-border-strong);
+  box-shadow:inset 2px 0 var(--t-accent);
+  color:var(--t-ink);
+}
+
+/* Smoked-glass cards inside Automations/Library, Memory, Tools, Settings */
+html[data-theme="skynet"] :is(.popover,.model-popover,.composer-options-panel,.chat-actions-menu,dialog.context-modal,.toast,.question-card,.morning-strip,.system-health-strip,.workbench-editor,.messaging-card,.palette-editor,.first-run-flow,.memory-overview,.memory-card,.research-workspace,.modal){
+  border-radius:var(--sky-glass-radius);
+  border:1px solid var(--sky-glass-border-strong);
+  background:var(--sky-glass-elevated);
+  -webkit-backdrop-filter:blur(22px) saturate(132%);
+  backdrop-filter:blur(22px) saturate(132%);
+  box-shadow:var(--sky-glass-shadow);
+}
+html[data-theme="skynet"] :is(.primary-button,.secondary-button,.text-button,.segmented,.segmented button,.theme-card,.theme-filters button,.settings-search,.settings-input,.settings-row>select,.theme-import,.theme-search,.theme-expand,.workbench-tabs>button,.connection-types>button,.first-run-step){
+  border-radius:9px;
+}
+html[data-theme="skynet"] .primary-button{
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-accent) 95%,var(--t-ink)) 0%,color-mix(in oklab,var(--t-accent) 74%,var(--t-ground)) 100%);
+  border:1px solid color-mix(in oklab,var(--t-ink) 28%,var(--t-accent));
+  color:var(--t-ink);
+  font-weight:550;
+  letter-spacing:.02em;
+  box-shadow:0 6px 20px -6px var(--sky-ruby-glow),inset 0 1px 0 color-mix(in oklab,var(--t-ink) 36%,transparent);
+}
+html[data-theme="skynet"] .primary-button:hover:not(:disabled){
+  filter:brightness(1.08);
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-accent) 98%,var(--t-ink)) 0%,color-mix(in oklab,var(--t-accent) 78%,var(--t-ground)) 100%);
+}
+html[data-theme="skynet"] .secondary-button{
+  background:color-mix(in oklab,var(--t-ink) 6%,transparent);
+  border-color:var(--sky-glass-border-strong);
+  color:var(--t-ink);
+}
+html[data-theme="skynet"] .secondary-button:hover:not(:disabled){
+  background:color-mix(in oklab,var(--t-ink) 12%,transparent);
+  border-color:color-mix(in oklab,var(--t-ink) 28%,transparent);
+}
+html[data-theme="skynet"] .segmented{
+  background:color-mix(in oklab,var(--t-ground) 64%,transparent);
+  border-color:var(--sky-glass-border);
+}
+html[data-theme="skynet"] .segmented button.selected{
+  background:var(--sky-ruby-soft);
+  color:var(--t-ink);
+  box-shadow:inset 0 0 0 1px var(--sky-ruby-border);
+}
+html[data-theme="skynet"] .theme-card{
+  background:var(--sky-glass-bg);
+  border-color:var(--sky-glass-border);
+}
+html[data-theme="skynet"] .theme-card.selected{
+  border-color:var(--sky-ruby-border);
+  box-shadow:0 0 0 1px var(--sky-ruby-border),0 14px 32px -12px var(--sky-ruby-glow);
+}
+html[data-theme="skynet"] .theme-filters button[aria-pressed="true"]{
+  border-color:var(--sky-ruby-border);
+  background:var(--sky-ruby-soft);
+  color:var(--t-ink);
+}
+
+/* Mercury-Bead Optical Toggle Switches */
+html[data-theme="skynet"] .toggle{
+  width:42px;
+  height:22px;
+  border-radius:999px;
+  border:1px solid var(--sky-glass-border-strong);
+  background:color-mix(in oklab,var(--t-ground) 86%,transparent);
+  box-shadow:inset 0 2px 6px color-mix(in oklab,var(--t-shadow) 85%,transparent);
+  transition:border-color .2s ease,background .2s ease;
+}
+html[data-theme="skynet"] .toggle>span{
+  width:14px;
+  height:14px;
+  top:3px;
+  left:3px;
+  border-radius:50%;
+  background:radial-gradient(circle at 32% 28%,var(--t-ink) 0%,var(--t-lilac) 44%,var(--n-35) 84%,var(--t-ground) 100%);
+  box-shadow:0 2px 6px color-mix(in oklab,var(--t-shadow) 85%,transparent);
+  transition:left .22s cubic-bezier(.22,1,.36,1),background .22s ease,box-shadow .22s ease;
+}
+html[data-theme="skynet"] .toggle.on,
+html[data-theme="skynet"] .toggle[aria-checked="true"]{
+  border-color:var(--sky-ruby-border);
+  background:var(--sky-ruby-soft);
+}
+html[data-theme="skynet"] .toggle.on>span,
+html[data-theme="skynet"] .toggle[aria-checked="true"]>span{
+  left:23px;
+  background:radial-gradient(circle at 34% 30%,var(--t-ink) 0%,var(--t-accent) 46%,color-mix(in oklab,var(--t-accent) 44%,var(--t-ground)) 84%,var(--t-ground) 100%);
+  box-shadow:0 0 12px var(--sky-ruby-glow);
+}
+
+/* Precision Vernier Hairline Sliders (Echoing the Laser-Etched Chrome Gyroscope Ticks) */
+html[data-theme="skynet"] input[type="range"]{
+  appearance:none;
+  -webkit-appearance:none;
+  background:transparent;
+  cursor:pointer;
+  padding:4px 0 9px;
+  background-image:
+    repeating-linear-gradient(90deg,color-mix(in oklab,var(--t-ink) 26%,transparent) 0 1px,transparent 1px 8px),
+    repeating-linear-gradient(90deg,color-mix(in oklab,var(--t-ink) 52%,transparent) 0 1px,transparent 1px 40px);
+  background-size:100% 3px,100% 6px;
+  background-position:left bottom,left bottom;
+  background-repeat:no-repeat;
+}
+html[data-theme="skynet"] input[type="range"]::-webkit-slider-runnable-track{
+  height:2px;
+  border-radius:999px;
+  background:color-mix(in oklab,var(--t-ink) 20%,transparent);
+}
+html[data-theme="skynet"] input[type="range"]::-webkit-slider-thumb{
+  -webkit-appearance:none;
+  width:13px;
+  height:13px;
+  border-radius:50%;
+  margin-top:-5.5px;
+  background:radial-gradient(circle at 32% 28%,var(--t-ink) 0%,var(--t-lilac) 46%,var(--n-35) 86%,var(--t-ground) 100%);
+  border:1px solid color-mix(in oklab,var(--t-ink) 55%,transparent);
+  box-shadow:0 2px 8px color-mix(in oklab,var(--t-shadow) 85%,transparent);
+}
+html[data-theme="skynet"] .quick-ask{
+  background:var(--t-ground);
+  font-family:var(--sky-ui);
+}
+
+/* ==========================================================================
+   10. HUD-HIDDEN CORE MODE (CENTERED ABYSSAL MERCURY SANCTUARY)
+   ========================================================================== */
+html[data-theme="skynet"] [data-hud="hidden"] .main-shell{
+  background:var(--t-ground);
+}
+html[data-theme="skynet"] [data-hud="hidden"] .window-header{
+  background:transparent;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  box-shadow:none;
+  border-bottom-color:transparent;
+}
+html[data-theme="skynet"] [data-hud="hidden"] .feature-loop-toggle,
+html[data-theme="skynet"] [data-hud="hidden"] .hud-pulse{
+  display:none;
+}
+html[data-theme="skynet"] .app-frame[data-hud="hidden"] .chat-page.is-home{
+  justify-content:flex-end;
+  overflow:hidden;
+}
+html[data-theme="skynet"] .app-frame[data-hud="hidden"] .chat-page.is-home .standard-home{
+  display:none;
+}
+html[data-theme="skynet"] .app-frame[data-hud="hidden"][data-skynet-view="grid"] .chat-scroll{
+  overflow:hidden;
+  pointer-events:none;
+}
+html[data-theme="skynet"] .app-frame[data-hud="hidden"][data-skynet-view="grid"] .chat-scroll>.messages{
+  display:none;
+}
+html[data-theme="skynet"] .app-frame[data-hud="hidden"][data-skynet-view="chat"] .chat-scroll{
+  -webkit-mask-image:none;
+  mask-image:none;
+}
+html[data-theme="skynet"] .app-frame[data-hud="hidden"] .composer-region{
+  max-width:min(620px,88vw);
+  margin-inline:auto;
+  padding-bottom:4vh;
+}
+html[data-theme="skynet"] .app-frame[data-hud="hidden"] .composer-region .composer{
+  background:var(--sky-glass-elevated);
+}
+
+.skynet-hud{
+  position:absolute;
+  z-index:4;
+  pointer-events:auto;
+}
+.skynet-ident{
+  left:28px;
+  top:52px;
+  max-width:min(360px,42vw);
+  padding:10px 15px;
+  border-radius:11px;
+  border:1px solid var(--sky-glass-border);
+  background:var(--sky-glass-bg);
+  -webkit-backdrop-filter:blur(20px) saturate(130%);
+  backdrop-filter:blur(20px) saturate(130%);
+  box-shadow:var(--sky-glass-shadow);
+}
+.skynet-kicker{
+  margin:0 0 4px;
+  font-family:var(--sky-mono);
+  font-size:9.5px;
+  font-weight:500;
+  letter-spacing:.16em;
+  text-transform:uppercase;
+  color:var(--text-3);
+}
+.skynet-status-line{
+  margin:0;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-family:var(--sky-mono);
+  font-size:11.5px;
+  font-weight:500;
+  letter-spacing:.14em;
+  text-transform:uppercase;
+  color:var(--t-ink);
+}
+.skynet-beacon{
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  display:inline-block;
+  flex-shrink:0;
+  background:radial-gradient(circle at 34% 30%,var(--t-ink) 0%,var(--t-accent) 44%,color-mix(in oklab,var(--t-accent) 42%,var(--t-ground)) 82%,var(--t-ground) 100%);
+  box-shadow:0 0 10px var(--sky-ruby-glow);
+}
+.skynet-status-line[data-state="working"] .skynet-beacon{
+  animation:skynet-pulse 1.3s ease-in-out infinite;
+}
+.skynet-status-line[data-state="waiting"] .skynet-beacon{
+  background:radial-gradient(circle at 34% 30%,var(--t-ink) 0%,var(--t-warn) 46%,color-mix(in oklab,var(--t-warn) 45%,var(--t-ground)) 84%,var(--t-ground) 100%);
+  box-shadow:0 0 10px color-mix(in oklab,var(--t-warn) 72%,transparent);
+  animation:skynet-pulse 1.1s ease-in-out infinite;
+}
+.skynet-count{
+  margin-left:4px;
+  padding:2px 7px;
+  border-radius:999px;
+  border:1px solid var(--sky-ruby-border);
+  background:var(--sky-ruby-soft);
+  font-family:var(--sky-mono);
+  font-size:9.5px;
+  letter-spacing:.1em;
+  color:var(--t-ink);
+}
+.skynet-meta{
+  margin:5px 0 0;
+  font-family:var(--sky-mono);
+  font-size:10px;
+  letter-spacing:.08em;
+  color:var(--text-3);
+}
+
+.skynet-rnd{
+  right:28px;
+  top:52px;
+  width:min(300px,28vw);
+  padding:11px 15px;
+  text-align:right;
+  border-radius:11px;
+  border:1px solid var(--sky-glass-border);
+  background:var(--sky-glass-bg);
+  -webkit-backdrop-filter:blur(20px) saturate(130%);
+  backdrop-filter:blur(20px) saturate(130%);
+  box-shadow:var(--sky-glass-shadow);
+}
+.skynet-rnd h2{
+  margin:2px 0 0;
+  font-family:var(--sky-ui);
+  font-size:14.5px;
+  font-weight:550;
+  color:var(--t-ink);
+}
+.skynet-meter{margin-top:9px}
+.skynet-meter-head{
+  display:flex;
+  justify-content:space-between;
+  gap:10px;
+  font-family:var(--sky-mono);
+  font-size:10px;
+  letter-spacing:.08em;
+  color:var(--text-2);
+  margin-bottom:5px;
+}
+.skynet-meter-track{
+  height:2px;
+  border-radius:999px;
+  background:color-mix(in oklab,var(--t-ink) 10%,transparent);
+  overflow:hidden;
+}
+.skynet-meter-track>i{
+  display:block;
+  height:100%;
+  border-radius:inherit;
+  background:linear-gradient(90deg,color-mix(in oklab,var(--t-lilac) 52%,transparent),var(--t-ink));
+}
+.skynet-btn{
+  margin-top:9px;
+  padding:5px 11px;
+  border-radius:999px;
+  border:1px solid var(--sky-glass-border-strong);
+  background:color-mix(in oklab,var(--t-ink) 6%,transparent);
+  color:var(--t-ink);
+  font-family:var(--sky-mono);
+  font-size:10px;
+  letter-spacing:.1em;
+  text-transform:uppercase;
+  cursor:pointer;
+}
+.skynet-btn:hover{
+  border-color:var(--sky-ruby-border);
+  background:var(--sky-ruby-soft);
+}
+
+.skynet-readout{
+  left:50%;
+  bottom:calc(12vh + 58px);
+  transform:translateX(-50%);
+  width:min(460px,80vw);
+  padding:11px 18px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:3px;
+  text-align:center;
+  border-radius:13px;
+  border:1px solid var(--sky-glass-border-strong);
+  background:var(--sky-glass-elevated);
+  -webkit-backdrop-filter:blur(22px) saturate(130%);
+  backdrop-filter:blur(22px) saturate(130%);
+  box-shadow:var(--sky-glass-shadow);
+  color:var(--t-ink);
+  cursor:pointer;
+  transition:border-color .2s ease,background .2s ease;
+}
+.skynet-readout:hover{
+  border-color:var(--sky-ruby-border);
+}
+.skynet-readout-tag{
+  font-family:var(--sky-mono);
+  font-size:9.5px;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--t-accent);
+}
+.skynet-readout[data-state="waiting"] .skynet-readout-tag{color:var(--t-warn)}
+.skynet-readout[data-state="idle"] .skynet-readout-tag{color:var(--text-2)}
+.skynet-readout strong{
+  font-family:var(--sky-ui);
+  font-size:16.5px;
+  font-weight:550;
+  color:var(--t-ink);
+}
+.skynet-readout-detail{
+  font-family:var(--sky-prose);
+  font-size:13.5px;
+  line-height:1.45;
+  color:var(--text-2);
+}
+.skynet-readout-trace{
+  margin-top:3px;
+  font-family:var(--sky-mono);
+  font-size:10.5px;
+  color:var(--text-3);
+  max-width:100%;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+
+/* Machined Smoked-Glass Optical Switch (Core | Chat) — always above chat-page */
+.skynet-switch{
+  z-index:5;
+  right:28px;
+  bottom:4vh;
+  display:inline-flex;
+  gap:3px;
+  padding:3px;
+  border-radius:11px;
+  border:1px solid var(--sky-glass-border-strong);
+  background:var(--sky-glass-elevated);
+  -webkit-backdrop-filter:blur(20px) saturate(130%);
+  backdrop-filter:blur(20px) saturate(130%);
+  box-shadow:var(--sky-glass-shadow);
+}
+.skynet-switch button{
+  padding:6px 13px;
+  border-radius:8px;
+  border:1px solid transparent;
+  background:transparent;
+  color:var(--text-3);
+  font-family:var(--sky-mono);
+  font-size:10px;
+  font-weight:500;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  cursor:pointer;
+  transition:all .16s ease;
+}
+.skynet-switch button:hover:not(:disabled){color:var(--t-ink)}
+.skynet-switch button[aria-pressed="true"]{
+  background:var(--sky-ruby-soft);
+  border-color:var(--sky-ruby-border);
+  color:var(--t-ink);
+  box-shadow:inset 0 1px 0 color-mix(in oklab,var(--t-ink) 22%,transparent);
+}
+.skynet-switch button:disabled{opacity:.38;cursor:default}
+
+/* ==========================================================================
+   11. APPEARANCE PICKER MINIATURE PREVIEW (.tp-skynet)
+   ========================================================================== */
+.tp-skynet{
+  position:relative;
+  background:var(--g);
+  border-radius:8px;
+  border-color:color-mix(in oklab,var(--i) 18%,var(--g));
+}
+.tp-skynet .tp-side{
+  margin:4px 0 4px 4px;
+  border-radius:4px;
+  background:color-mix(in oklab,var(--g) 76%,var(--i) 6%);
+  border:1px solid color-mix(in oklab,var(--i) 16%,transparent);
+}
+.tp-skynet .tp-main{
+  background-size:cover;
+  background-position:68% 50%;
+}
+.tp-skynet .tp-bubble{
+  border-radius:4px;
+  background:color-mix(in oklab,var(--g) 74%,var(--i) 6%);
+  border:1px solid color-mix(in oklab,var(--i) 18%,transparent);
+}
+.tp-skynet .tp-composer{
+  border-radius:999px;
+  background:color-mix(in oklab,var(--g) 78%,var(--i) 6%);
+  border-color:color-mix(in oklab,var(--i) 22%,transparent);
+}
+.tp-skynet .tp-composer b{border-radius:50%}
+
+/* ==========================================================================
+   12. ANIMATIONS, RESPONSIVE FALLBACKS & REDUCED MOTION
+   ========================================================================== */
+@keyframes skynet-pulse{0%,100%{opacity:.48;transform:scale(.92)}50%{opacity:1;transform:scale(1.12)}}
+@keyframes skynet-mercury-sweep{0%{transform:translateX(0);opacity:0}18%{opacity:1}82%{opacity:1}100%{transform:translateX(175%);opacity:0}}
+
+@media (max-width:860px){
+  html[data-theme="skynet"] .app-frame .sidebar{
+    position:fixed;
+    margin:0;
+    border-radius:0 14px 14px 0;
+  }
+  .skynet-rnd{display:none}
+  .skynet-readout{bottom:calc(12vh + 56px)}
+  .skynet-switch{top:52px;right:16px;bottom:auto}
+}
+@media (prefers-reduced-motion:reduce){
+  .skynet-beacon,
+  html[data-theme="skynet"] .message.assistant.is-streaming::after{animation:none!important}
+  .skynet-stage-inner{transform:none!important;transition:none!important}
+}
+html[data-motion="reduced"] .skynet-beacon,
+html[data-motion="reduced"][data-theme="skynet"] .message.assistant.is-streaming::after{animation:none!important}
+html[data-motion="reduced"] .skynet-stage-inner{transform:none!important;transition:none!important}

@@ -60,7 +60,11 @@ export function applyAppearance(value, { animate = false } = {}) {
   const chatWidth = CHAT_WIDTHS.find(item => item.id === appearance.chatWidth).px;
   root.style.setProperty('--chat-width', chatWidth === null ? '100%' : `${chatWidth}px`);
   root.dataset.theme = theme.id;
+  // Scene themes share one layout; the theme only says which side the feed takes.
+  if (theme.effect === 'scene') { root.dataset.effect = 'scene'; root.dataset.sceneFeed = theme.feed === 'left' ? 'left' : 'right'; } else { delete root.dataset.effect; delete root.dataset.sceneFeed; }
+  if(theme.live&&theme.effect==='scene'&&(theme.chrome==='visor'||theme.chrome==='meridian'))root.dataset.sceneChrome=theme.chrome;else delete root.dataset.sceneChrome;
   root.dataset.readingFont = appearance.readingFont;
+  root.dataset.chatLayout = appearance.chatLayout;
   artworkAspect(theme);
   root.dataset.scheme = theme.scheme;
   root.dataset.motion = appearance.motion;

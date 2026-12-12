@@ -1,0 +1,6 @@
+.scene-video{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;background:#03070d;opacity:.5}
+[data-effect="scene"] [data-hud="hidden"] .scene-video{opacity:1}
+.scene-video-frame{position:absolute;z-index:1}
+.scene-video-frame>img,.scene-video-frame>video{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+.scene-video-frame>video{opacity:0}
+.scene-video[data-playing]>div>video{opacity:1}

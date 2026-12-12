@@ -180,3 +180,15 @@ test('question tools are available in lean chat without granting permissions',()
   for(const tool of QUESTION_TOOLS)assert.equal(LEAN_TOOLS.test(tool.name),true);
   assert.match(questionInstructions,/separate approval controls/);assert.match(questionInstructions,/Never treat/);assert.match(questionInstructions,/ask_user_question/);assert.match(questionInstructions,/Do not substitute a question and bullet list/);
 });
+
+test('pending question reminder strips trailing next-prompt metadata even when question text has a fence',async()=>{
+  const f=fixture();
+  const fenced={questions:[{id:'choice',question:'Keep ```yaml\nmode: fast?'}]};
+  await f.questions.ask('chat',fenced,{wait:false});await f.expire();
+  const completed=await f.questions.finish('chat',{text:'Independent work is complete.\n<next-prompt>Run the benchmark</next-prompt>'});
+  assert.equal(completed.text.includes('<next-prompt>'),false);
+  assert.equal(completed.modelText,'Independent work is complete.');
+  assert.equal(completed.nextPrompt,'Run the benchmark');
+  assert.equal(completed.hostNotices.length,1);
+  assert.match(completed.text,/^Independent work is complete\.\n\nQuestions still awaiting your answer:/);
+});

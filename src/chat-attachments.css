@@ -1,4 +1,15 @@
 .attachment-draft{margin-bottom:10px;display:flex;flex-wrap:wrap;gap:6px}
+.attachment-feedback {
+  margin: 4px 0 6px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
 .attachment-chip{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--text-2);font-size:12px}
 .attachment-chip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}
 .attachment-chip>svg,.attachment-chip>button{flex-shrink:0}

@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
 /** Follow a growing inner scroll pane until the reader moves away from its bottom. */
-export default function useFollowScroll(active, resetKey) {
-  const ref = useRef(null), following = useRef(true);
+export default function useFollowScroll(active, resetKey, {intentOnly=false}={}) {
+  const ref = useRef(null), following = useRef(true), interaction = useRef(0);
   const [paused, setPaused] = useState(false);
   const onScroll = event => {
     const el = event.currentTarget;
+    if(intentOnly&&following.current&&performance.now()>interaction.current){if(el.scrollHeight-el.scrollTop-el.clientHeight>2)el.scrollTop=el.scrollHeight;return;}
     following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 2;
     setPaused(!following.current);
   };
@@ -25,5 +26,6 @@ export default function useFollowScroll(active, resetKey) {
     mutations.observe(el, { childList: true, subtree: true, characterData: true });
     return () => { resize.disconnect(); mutations.disconnect(); };
   }, [active]);
-  return { ref, onScroll, paused, resume };
+  const onIntent=()=>{interaction.current=performance.now()+1000;};
+  return { ref, onScroll, paused, resume, onIntent };
 }

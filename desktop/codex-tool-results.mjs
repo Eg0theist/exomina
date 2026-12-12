@@ -1,3 +1,4 @@
+import {sameJsonCopy} from './tool-json-copy.mjs';
 const MAX_TEXT_BYTES = 8 * 1024 * 1024;
 const MAX_WIRE_BYTES = 32 * 1024 * 1024;
 
@@ -7,6 +8,7 @@ export function codexToolResult(result) {
   if (!result || typeof result !== 'object' || !Array.isArray(result.content)) throw Error('The tool returned an invalid MCP result.');
   const contentItems = [];
   let textBytes = 0, unsupported = false;
+  const sourceTexts = [];
   const text = value => {
     if (typeof value !== 'string') throw Error('The tool returned invalid text content.');
     textBytes += Buffer.byteLength(value);
@@ -16,7 +18,7 @@ export function codexToolResult(result) {
   const metadata = value => JSON.stringify(value);
   for (const block of result.content) {
     if (!block || typeof block !== 'object') throw Error('The tool returned an invalid content block.');
-    if (block.type === 'text') text(block.text);
+    if (block.type === 'text') { const value = block.text; text(value); sourceTexts.push(value); }
     else if (block.type === 'image' || block.type === 'audio') {
       if (typeof block.mimeType !== 'string' || !/^[a-z]+\/[a-z0-9.+-]+$/i.test(block.mimeType) || typeof block.data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(block.data)) throw Error('The tool returned invalid media content.');
       contentItems.push(block.type === 'image'
@@ -43,7 +45,9 @@ export function codexToolResult(result) {
     if (!result.structuredContent || typeof result.structuredContent !== 'object' || Array.isArray(result.structuredContent)) throw Error('The tool returned invalid MCP structured content.');
     const serialized = metadata(result.structuredContent);
     // MCP servers sometimes include the same JSON in both representations.
-    if (!contentItems.some(item => item.type === 'inputText' && item.text === serialized)) text(`MCP structured content (source data):\n${serialized}`);
+    const duplicate = contentItems.some(item => item.type === 'inputText' && item.text === serialized) ||
+      sourceTexts.some(value => sameJsonCopy(value, serialized));
+    if (!duplicate) text(`MCP structured content (source data):\n${serialized}`);
   }
   if (unsupported) text('The tool returned, but some output could not be delivered. Its effects may already be complete. Inspect the target before repeating any action.');
   const converted = { success: !result.isError && !unsupported, contentItems };

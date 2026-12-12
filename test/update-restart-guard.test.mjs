@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {UpdateRestartGuard,UpdateInstallAction,updateRestartBlockers,VOICE_START_METHODS} from '../desktop/update-restart-guard.mjs';
+import {UpdateRestartGuard,UpdateInstallAction,updateRestartBlockers,applyUpdateAroundBackground,VOICE_START_METHODS} from '../desktop/update-restart-guard.mjs';
 import {SubscriptionRealtimeVoice} from '../desktop/realtime-voice.mjs';
 
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
@@ -121,4 +121,33 @@ test('failed terminal closure leaves the application open',async()=>{
   let launches=0;const guard=new UpdateRestartGuard({blockers:()=>updateRestartBlockers({terminals:1}),launch:async()=>{launches++;},finish:()=>{}});
   const action=new UpdateInstallAction({guard,terminalIds:()=>['shell'],confirm:async()=>true,close:async()=>{throw Error('still closing');}});
   await assert.rejects(action.run(),/still closing/);assert.equal(launches,0);assert.equal(guard.completed,false);
+});
+
+test('Apply update pauses running R&D, waits for its checkpoint, then installs',async()=>{
+  let counts={rnd:1},yielding=[],installs=0,polls=0;
+  const guard=new UpdateRestartGuard({blockers:()=>updateRestartBlockers(counts),launch:async()=>{},finish:()=>{}});
+  assert.deepEqual(guard.status().blockers.map(item=>item.kind),['rnd']);assert.equal(guard.idle,false);
+  const result=await applyUpdateAroundBackground({guard,setYield:value=>yielding.push(value),install:async()=>{installs++;assert.equal(guard.status().idle,true);return {restarting:true};},sleep:async()=>{if(++polls===3)counts={};}});
+  assert.deepEqual(result,{restarting:true});assert.equal(installs,1);assert.equal(polls,3);
+  assert.deepEqual(yielding,[true],'R&D stays paused through the restart');
+});
+
+test('Apply update releases R&D again when the install is cancelled, refused or times out',async()=>{
+  let counts={rnd:1},yielding=[];const guard=new UpdateRestartGuard({blockers:()=>updateRestartBlockers(counts),launch:async()=>{},finish:()=>{}});
+  const options={guard,setYield:value=>yielding.push(value),sleep:async()=>{counts={};}};
+  assert.deepEqual(await applyUpdateAroundBackground({...options,install:async()=>({cancelled:true})}),{cancelled:true});assert.deepEqual(yielding,[true,false]);
+  counts={rnd:1};yielding=[];
+  await assert.rejects(applyUpdateAroundBackground({...options,install:async()=>{throw Error('declined');}}),/declined/);assert.deepEqual(yielding,[true,false]);
+  counts={rnd:1};yielding=[];let clock=0;
+  await assert.rejects(applyUpdateAroundBackground({guard,setYield:value=>yielding.push(value),install:async()=>assert.fail('must not install'),now:()=>clock,sleep:async()=>{clock+=30000;}}),/did not reach its checkpoint/);assert.deepEqual(yielding,[true,false]);
+});
+
+test('Apply update never pauses a chat reply, and installs directly without R&D',async()=>{
+  let counts={rnd:1,replies:1},yielding=[],installs=0;const guard=new UpdateRestartGuard({blockers:()=>updateRestartBlockers(counts),launch:async()=>{},finish:()=>{}});
+  const options={guard,setYield:value=>yielding.push(value),install:async()=>{installs++;return {restarting:true};},sleep:async()=>{}};
+  await assert.rejects(applyUpdateAroundBackground(options),/Finish or stop 1 active reply/);assert.deepEqual(yielding,[]);assert.equal(installs,0);
+  counts={rnd:1};
+  await assert.rejects(applyUpdateAroundBackground({...options,sleep:async()=>{counts={rnd:1,replies:1};}}),/Finish or stop 1 active reply/);assert.deepEqual(yielding,[true,false]);assert.equal(installs,0);
+  counts={terminals:1};yielding=[];
+  assert.deepEqual(await applyUpdateAroundBackground(options),{restarting:true});assert.deepEqual(yielding,[]);assert.equal(installs,1);
 });

@@ -1,4 +1,12 @@
-EXOMINA BETA 0.5.0-beta.94
+EXOMINA 0.8 BETA • QUICK START
+
+Exomina is a desktop workspace for working with AI on a project over time.
+Keep the conversation on your computer, switch models in the same chat and
+bring your notes, browser or terminal alongside the work.
+
+Updates are manual. Back up your library and projects before upgrading.
+Compare the installer with SHA256SUMS.txt from the same GitHub release.
+Windows installers are unsigned. The Mac app is not notarized.
 
 1. Install the file for your computer.
    Windows 10/11 x64, including Home: run the Windows Setup.exe.
@@ -19,8 +27,12 @@ EXOMINA BETA 0.5.0-beta.94
 
 3. Review tools and access, then try a small question.
    Ask lets you approve actions. Broader access is available beside Send.
-   Try: "Explain what Exomina can help me do in everyday language."
-   Keep talking in the same chat, or return to it from the sidebar.
+   Try "Help me plan a sound walk. Ask me about the route before making
+   a recording checklist." Open Notes beside the chat to keep your own list.
+   You choose which notes to share with AI.
+   Later, search Topics for "sound walk" to return to the original request.
+   If you have another model connected, try asking it to review the plan
+   in the same chat. Cloud providers process the context shared with them.
 
 4. Choose Learn Exomina on the home screen.
    Your first conversation comes first. Other walkthroughs cover files, permissions,
@@ -46,11 +58,11 @@ System dictation and spoken replies require Windows. Realtime voice needs eligib
 access; live microphone/audio behavior has not been qualified for this beta.
 Phone access requires your computer and Exomina to stay running, plus a private relay.
 Native analysis supports Windows x86/x64 EXE files with separately installed Ghidra
-and a full JDK. DLLs and inspection of running applications are unsupported.
+and a full JDK. Native DLL and live process analysis are not available in Exomina.
 
 DOWNLOADS AND FEEDBACK
-https://github.com/Eg0theist/exomina/releases/tag/v0.7.0
-Installers and guides are available directly from the release page.
+https://github.com/Eg0theist/exomina/releases
+Choose the newest public beta for your operating system and processor.
 Report problems with OS, processor, app version, exact steps, expected result and what
 happened. Remove credentials and private conversations before sharing screenshots.
 https://github.com/Eg0theist/exomina/issues

@@ -29,8 +29,10 @@
     switchHint: 'Wechsle die KI. Die Arbeit bleibt.', leave: 'Schließen und in vier Wochen wiederkommen', leaveHint: 'Oder lass es liegen',
     continueWith: m => `Weiter mit ${m}`, switched: (a, b) => `Von ${a} zu ${b} gewechselt. Gleicher Chat, gleiches Projekt.`,
     later: 'Vier Wochen später', back: 'Wo waren wir stehen geblieben?',
-    recall: (x, n, a, b) => `Du wolltest: „${x}“ Das Projekt steht bei Version ${n}. Unterwegs sind wir von ${a} zu ${b} gewechselt.`,
-    recallSame: (x, n) => `Du wolltest: „${x}“ Das Projekt steht bei Version ${n}.`,
+    recall: x => `Du wolltest: „${x}“`,
+    latestVersion: n => `Die neueste Version ist ${n}.`,
+    previewWhenLeft: n => `Beim Schließen war in der Vorschau Version ${n} geöffnet.`,
+    modelHistory: (a, b) => `Unterwegs sind wir von ${a} zu ${b} gewechselt.`,
     open: 'Originalnachricht öffnen', srcLabel: 'Deine Nachricht, vor vier Wochen', srcNote: 'Jede Zusammenfassung führt zur Quelle zurück.',
     endText: 'Beschreiben, ändern, und nichts geht verloren. Weiter unten siehst du, wie das funktioniert.', get: 'Exomina holen', another: 'Etwas anderes bauen',
     version: 'Version', viewing: n => `Zurück auf Version ${n}. Die anderen sind noch da.`, latest: 'Wieder auf dem neuesten Stand.',
@@ -44,8 +46,10 @@
     switchHint: 'Switch AI. The work stays.', leave: 'Close it and come back in four weeks', leaveHint: 'Or leave it for now',
     continueWith: m => `Continue with ${m}`, switched: (a, b) => `Switched from ${a} to ${b}. Same chat, same project.`,
     later: 'Four weeks later', back: 'Where did we leave this?',
-    recall: (x, n, a, b) => `You asked for: “${x}” The project is at version ${n}. We moved from ${a} to ${b} along the way.`,
-    recallSame: (x, n) => `You asked for: “${x}” The project is at version ${n}.`,
+    recall: x => `You asked for: “${x}”`,
+    latestVersion: n => `The latest version is ${n}.`,
+    previewWhenLeft: n => `When you left, the preview was on version ${n}.`,
+    modelHistory: (a, b) => `We moved from ${a} to ${b} along the way.`,
     open: 'Open the original message', srcLabel: 'Your message, four weeks ago', srcNote: 'Every summary leads back to its source.',
     endText: 'Describe it, change it, lose nothing. Further down the page you can see how.', get: 'Get Exomina', another: 'Build something else',
     version: 'Version', viewing: n => `Back on version ${n}. The others are still there.`, latest: 'Back on the latest version.',
@@ -442,7 +446,6 @@
   function change(c, words) {
     say('user', esc(words || c.text));
     S.done.push(c); S.viewing = S.done.length + 1;
-    if (!S.first) S.first = words || c.text;
     setStep(S.switched ? 3 : 1);
     S.toy.set(applied(S.viewing)); renderVersions();
     const p = PROJECTS[S.project];
@@ -465,12 +468,17 @@
     say('time', esc(T.later));
     say('user', esc(T.back));
     setStep(3);
-    const said = S.first || PROJECTS[S.project].ask;
-    const line = S.from ? T.recall(said, S.done.length + 1, S.from, MODELS[S.model][0]) : T.recallSame(said, S.done.length + 1);
-    ai(`${esc(line)} <button type="button" class="text-link" data-src>${esc(T.open)}</button>`, m => {
-      m.querySelector('[data-src]').addEventListener('click', e => {
-        e.target.replaceWith(h('span', 'm-src', `<small>${esc(T.srcLabel)}</small>“${esc(said)}”<small style="margin-top:6px">${esc(T.srcNote)}</small>`));
-        toEnd();
+    const said = S.originalRequest;
+    const latest = S.done.length + 1;
+    const lines = [T.recall(said), T.latestVersion(latest)];
+    if (S.viewing !== latest) lines.push(T.previewWhenLeft(S.viewing));
+    if (S.from) lines.push(T.modelHistory(S.from, MODELS[S.model][0]));
+    const source = `<details class="m-tool" data-source><summary>${esc(T.open)}</summary>
+      <span class="m-src"><small>${esc(T.srcLabel)}</small><q>${esc(said)}</q><small style="margin-top:6px">${esc(T.srcNote)}</small></span></details>`;
+    ai(esc(lines.join(' ')) + source, m => {
+      const details = m.querySelector('[data-source]');
+      details.addEventListener('toggle', () => {
+        if (details.open) toEnd();
       });
       steps.lastElementChild.className = 'done';
       const end = h('div', 'd-end', `<p>${esc(T.endText)}</p><div><a class="btn btn-solid btn-sm" href="#download">${esc(T.get)}</a><button type="button" class="btn btn-sm" data-again>${esc(T.another)}</button></div>`);
@@ -481,11 +489,11 @@
   function pick(id, words) {
     const p = PROJECTS[id];
     S.project = id; S.viewing = 1;
+    S.originalRequest = words || p.ask;
     toyEl.replaceChildren();
     S.toy = p.make(toyEl);
     renderVersions();
-    say('user', esc(words || p.ask));
-    if (words) S.first = words;
+    say('user', esc(S.originalRequest));
     input.setAttribute('placeholder', T.place);
     setStep(1);
     ai(esc(p.first), renderNext);
@@ -513,7 +521,7 @@
   });
   function start() {
     if (S && S.toy) S.toy.destroy();
-    S = { run: (S ? S.run : 0) + 1, model: 0, done: [], switched: false, first: null, from: null, viewing: 1, toy: null, project: null, ended: false };
+    S = { run: (S ? S.run : 0) + 1, model: 0, done: [], switched: false, originalRequest: null, from: null, viewing: 1, toy: null, project: null, ended: false };
     log.replaceChildren(); next.replaceChildren();
     bar.querySelector('[data-model]').textContent = MODELS[0][0];
     bar.querySelector('.dot').style.setProperty('--c', MODELS[0][1]);
