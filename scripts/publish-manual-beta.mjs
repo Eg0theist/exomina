@@ -59,7 +59,36 @@ async function main(){
  const summary={...qualified,sourceRevision:commit,workflowRun:process.env.GITHUB_RUN_ID,installers:qualified.installers.map(({file,...item})=>item)};
  await writeFile(receipt,JSON.stringify(summary,null,2)+'\n','utf8');
  await writeFile(checksums,qualified.installers.map(item=>item.sha256+'  '+item.name).join('\n')+'\n','utf8');
- await writeFile(notes,`# Exomina ${version} public beta\n\n**Change models. Keep the conversation.**\n\nExomina is a free, open-source desktop workspace for writing, research and software development with AI. Your conversation history lives on your computer. Connect your own account or local model server. Cloud providers process the context you share with them.\n\nIn 0.8 you can find the question that settled a decision weeks ago, check a source in the browser beside the chat and test a change in the terminal below it. Switch models at any point in that conversation, or ask Council to compare approaches and identify what would change its recommendation.\n\n## What changed in 0.8\n\n- Arrange panels beside or below a conversation and find past requests by their wording in Topics.\n- Recover unsent drafts, inspect images at full size and review selected conversation text before sharing it with another app.\n- Keep routine progress brief in Standard view and open the detailed work history when needed.\n- Reuse versioned skills and run tasks on configured Docker or SSH workers.\n- Workspace edits preserve UTF-8 formatting and check for conflicting changes. Revised schedules clear obsolete delays.\n- Automations brings schedules, watches and work plans together. Library backups retain model choices.\n- R&D reports show how often paused work includes a checkpoint.\n\n## Downloads\n\n${qualified.installers.map(item=>`- [${item.platform} ${item.arch}](${`https://github.com/${repository}/releases/download/${tag}/${item.name}`})`).join('\n')}\n\nSee SHA256SUMS.txt and QUALIFICATION.json for exact installer hashes and automated checks.\n\n## Beta status\n\nWindows installers are unsigned. Mac installers are ad-hoc signed and are not notarized. The automated checks cover fresh installation, packaged startup and removal. Windows also checks opening a library from the previous release, reinstallation${qualified.qualification.windowsConnectorInput?' and no-HUD connector input':''}. Physical devices, live provider sign-in, microphone use, third-party antivirus acceptance and upgrades of customized installations remain unverified.${qualified.knownIssues.length?`\n\nKnown issue: ${qualified.knownIssues.join(' ')}`:''}\n\nUpdates are manual. Back up your library before upgrading. Signed automatic delivery remains disabled in this beta.\n`,'utf8');
+ await writeFile(notes,`# Exomina ${version} public beta\n\n**Put several AI models on one project. Give each a different job.**
+
+Exomina is a free, open-source desktop workspace for writing, research and building software with AI. Your chats live on your computer. You can change models mid-project and return to the original messages behind a decision.
+
+In 0.7 you could switch from one model to another. **In 0.8 they can work together, and you can change what Exomina itself can do.**
+
+## What’s new in 0.8
+
+**Ask for independent judgments with Council.** Is a chapter giving away the ending too soon? Put the question to up to three other models. Each answers before seeing the others’ replies. Your lead model compares their arguments and points to what could settle the disagreement.
+
+**Divide up the work.** A lead model can hand a research question, a code change and a test run to different helpers. They use the tools allowed in your chat. You can add a constraint while they work, see what they did and check the result.
+
+**Build your own Features in chat.** Ask for a panel that tracks which characters know each secret, a page for comparing sources or a tool your AI can call. Try the preview, review permissions and enable it without restarting. Share compatible Features as a single file or roll back a revision while keeping your data.
+
+**Give R&D mode a standing brief.** Ask it to investigate a slow import, try alternatives and measure the difference. It works on a separate copy of the project and presents changes for you to review and adopt. R&D needs a supported subscription and an awake computer with Exomina running. Commands still follow your tool permissions.
+
+## More control over long projects
+
+- Find the original request in **Topics**, check which memories depend on a corrected note and carry selected conversation text to another app with **Continue elsewhere**.
+- Open images at full size, mark a region or passage for revision and recover unsent text in supported chats after a restart.
+- Arrange the browser, Notes and terminal around your chat. Standard view keeps routine steps brief and leaves questions visible.
+- Manage schedules, folder watches and work plans in **Automations**. Review scheduled reports before sending them to Discord or Telegram.
+- Save versioned skills and run approved commands on configured Docker or SSH workers. Inspect selected rows in CSV and SQLite files or read individual entries in ZIP archives.
+- File edits preserve UTF-8 formatting and check for conflicting changes. Editing a schedule clears obsolete delays. Library backups retain model choices.
+
+[Quick start](https://github.com/Eg0theist/exomina/blob/${tag}/START-HERE.txt) · [Connections and tools](https://github.com/Eg0theist/exomina/blob/${tag}/PROVIDER-TOOLS.md) · [Installation and data](https://github.com/Eg0theist/exomina/blob/${tag}/BETA.md)
+
+Bring your own account, API key or local model server. Model availability, tools, costs and usage limits depend on your setup. Cloud providers process the messages, files and context you share with them.
+
+## Downloads\n\n${qualified.installers.map(item=>`- [${item.platform} ${item.arch}](${`https://github.com/${repository}/releases/download/${tag}/${item.name}`})`).join('\n')}\n\nSee SHA256SUMS.txt and QUALIFICATION.json for exact installer hashes and automated checks.\n\n## Beta status\n\nWindows installers are unsigned. Mac installers are ad-hoc signed and are not notarized. The automated checks cover fresh installation, packaged startup and removal. Windows also checks opening a library from the previous release, reinstallation${qualified.qualification.windowsConnectorInput?' and no-HUD connector input':''}. Physical devices, live provider sign-in, microphone use, third-party antivirus acceptance and upgrades of customized installations remain unverified.${qualified.knownIssues.length?`\n\nKnown issue: ${qualified.knownIssues.join(' ')}`:''}\n\nUpdates are manual. Back up your library before upgrading. Signed automatic delivery remains disabled in this beta.\n`,'utf8');
  try{
   await gh('api','--method','POST',`repos/${repository}/git/refs`,'-f',`ref=refs/tags/${tag}`,'-f',`sha=${commit}`);
   const reference=JSON.parse((await gh('api',`repos/${repository}/git/ref/tags/${tag}`)).stdout);

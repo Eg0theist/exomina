@@ -96,7 +96,7 @@ const fixtureRules=/^const fixtureReplacements=\[[\s\S]*?^\];/m;
 if(!fixtureRules.test(exporterText))throw Error('The exported fixture rules declaration needs review.');
 await writeFile(exportedExporter,exporterText.replace(fixtureRules,'const fixtureReplacements=[\n];'),'utf8');
 const pkg=JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
-pkg.description=publicRelease?'Local-first AI workspace for writing, research and software development across models':publicSource?'Exomina cross-platform beta':'Exomina private Windows beta';pkg.author='Exomina';pkg.homepage=repository;
+pkg.description=publicRelease?'Open-source desktop workspace where AI models collaborate on projects, share context and help you build your own tools':publicSource?'Exomina cross-platform beta':'Exomina private Windows beta';pkg.author='Exomina';pkg.homepage=repository;
 delete pkg.dependencies['@anthropic-ai/claude-code-win32-x64'];
 pkg.scripts={...(publicContents?pkg.scripts:{}),prebuild:'node scripts/prepare-version.mjs',build:'vite build',start:'electron .',test:'node --test --test-concurrency=1 "test/feature-*-app.test.mjs" && node --test --test-concurrency=3 "test/!(feature-*-app).test.mjs"','version:sync':'node scripts/prepare-version.mjs',
  'prepare:runtimes':'node scripts/prepare-beta-vendor.mjs && node scripts/prepare-grok-runtime.mjs && node scripts/prepare-analysis-node.mjs',

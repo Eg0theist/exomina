@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Exomina",
   "short_name": "Exomina",
-  "description": "Your favourite AI tools in one place.",
+  "description": "Work with different AI models in the same conversation and return to your projects from your phone.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -1,18 +1,25 @@
 Exomina 0.8.0
 
-Pick up a project where you left it, even when you change AI models. Find
-the question behind a decision, check a source beside the conversation and
-work on the files themselves. You choose which tools the AI can use.
+You can now give several AI models different jobs on one project, build tools
+inside Exomina and leave an ongoing research brief for the app to work on.
 
-- Find schedules, watches and work plans together in Automations. Review proposed changes and backups before applying them.
-- Recover unsent drafts, open chat images at full size and annotate text or image regions for revision.
-- Choose a workspace layout or place each panel beside or below chat. Return to chat alone in one click.
-- Search Topics by section title or the words in a request. Jump to the latest message or browse earlier requests.
-- Standard view keeps live progress brief and leaves questions visible. Review details after a reply.
-- Continue elsewhere lets you review recent text, copy it into another chat and bring an exchange back as an editable quote. Paired phones can share text through the device where supported.
-- Long replies, quotations and the sidebar are easier to read.
-- Text edits preserve UTF-8 formatting and check for conflicting changes. Revised schedules clear obsolete delays.
-- R&D reports show how often paused work includes a checkpoint.
-- Council reviews highlight important disagreements and what would change a recommendation.
-- Library backups keep model preferences. Cloud tasks check client support before asking for approval.
-- Updated connection compatibility and dependencies. Windows startup protection and existing model choices remain in place.
+Council and delegation
+- Choose up to three other models to answer independently. Your lead model compares their reasoning and shows what could change the decision.
+- Delegate research, edits and tests to helpers under the chat’s permissions. Add a follow-up while the work continues.
+
+Build your own tools
+- Describe a Feature in chat, preview it and review access before enabling it. Add a page, a panel, an automation or a tool your AI can use.
+- Share compatible Features as a single file. Restore a previous version while keeping your Feature data.
+
+Work over time
+- Give R&D mode a project brief and set an allowance reserve. Review proposed changes on a separate copy and choose which files to adopt. Requires a supported subscription and an awake computer with Exomina open.
+- Find schedules, folder watches and work plans in Automations. Review scheduled reports before sending them to Discord or Telegram.
+- Reuse versioned skills and run approved commands on configured Docker or SSH workers.
+
+Keep the details straight
+- Search Topics by the words of a request. Link facts to dates and check which memories depend on a corrected note.
+- Mark a passage or part of a full-size image for revision. Recover unsent text in supported chats after restarting.
+- Place Notes, the browser or a terminal beside or below chat. Standard view keeps questions visible while routine steps stay brief.
+- Review text in Continue elsewhere before copying it to another app. Bring a response back as an editable draft.
+- Inspect individual ZIP entries and selected JSON, CSV and SQLite data. Text edits preserve UTF-8 formatting and check for conflicting changes.
+- Revised schedules clear obsolete delays. Library backups retain model choices. Cloud tasks check client support before requesting approval.

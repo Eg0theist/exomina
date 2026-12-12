@@ -1,8 +1,8 @@
 EXOMINA 0.8 BETA • QUICK START
 
-Exomina is a desktop workspace for working with AI on a project over time.
-Keep the conversation on your computer, switch models in the same chat and
-bring your notes, browser or terminal alongside the work.
+Exomina brings your AI models into one desktop workspace. They can challenge
+each other’s conclusions, work on your files and help you build tools you can
+keep. Your chat history lives on this computer when you switch models.
 
 Updates are manual. Back up your library and projects before upgrading.
 Compare the installer with SHA256SUMS.txt from the same GitHub release.
@@ -17,8 +17,8 @@ Windows installers are unsigned. The Mac app is not notarized.
 
 2. Open Exomina Beta. Fresh profiles start in Standard view.
    Choose Connect AI, then follow the connection card.
-   ChatGPT and Grok clients are included. Claude is off until you turn it on; it uses
-   your own official Claude Code installation and can install it from Anthropic.
+   ChatGPT and Grok clients are included. For Claude, choose Set up to download
+   the official Claude Code runtime if needed, or Sign in if it is ready.
    Gemini uses Google's separately installed Antigravity CLI. Muse uses your own
    official Muse Code client. Their cards explain missing installation or access.
    Provider account requirements, allowances and charges apply. An API key is
@@ -27,17 +27,19 @@ Windows installers are unsigned. The Mac app is not notarized.
 
 3. Review tools and access, then try a small question.
    Ask lets you approve actions. Broader access is available beside Send.
-   Try "Help me plan a sound walk. Ask me about the route before making
-   a recording checklist." Open Notes beside the chat to keep your own list.
-   You choose which notes to share with AI.
-   Later, search Topics for "sound walk" to return to the original request.
-   If you have another model connected, try asking it to review the plan
-   in the same chat. Cloud providers process the context shared with them.
+   Try “I’m writing a mystery. Make me a table of who knows each secret
+   and when. Ask me about the first three scenes before filling it in.”
+   With other models connected, turn on Council and ask “Where might a
+   reader guess the ending? Cite the scene.” Compare their answers.
+   Now try “Build this table as an Exomina Feature beside the chat.
+   Let me filter by chapter.” Review the preview and access before enabling it.
+   Cloud providers process the context shared with them. Each model you
+   involve can use its own account allowance.
 
 4. Choose Learn Exomina on the home screen.
    Your first conversation comes first. Other walkthroughs cover files, permissions,
    memory, backup/restore, automatic work plans, phone access and voice.
-   Settings > Appearance & audio > Appearance includes Interface size, high contrast
+   Settings > Look & feel > Appearance includes Interface size, high contrast
    and reduced motion. Ctrl/Cmd + plus or minus zooms; Ctrl/Cmd + 0 resets.
    Tab moves through controls; the first link skips to main content.
 
@@ -57,8 +59,8 @@ Trusted publisher status and antivirus acceptance have not been established.
 System dictation and spoken replies require Windows. Realtime voice needs eligible account
 access; live microphone/audio behavior has not been qualified for this beta.
 Phone access requires your computer and Exomina to stay running, plus a private relay.
-Native analysis supports Windows x86/x64 EXE files with separately installed Ghidra
-and a full JDK. Native DLL and live process analysis are not available in Exomina.
+Native EXE inspection reports need Windows x64, Ghidra and a full JDK.
+They cover Windows x86/x64 executables. Native DLL and live process analysis are not available in Exomina.
 
 DOWNLOADS AND FEEDBACK
 https://github.com/Eg0theist/exomina/releases
