@@ -147,7 +147,7 @@ app.whenReady().then(async()=>{
       await page.keyboard.press('Escape');await page.keyboard.press('Control+n');
       check('pending-export-stays-open',await dialog.isVisible()&&await dialog.getByRole('button',{name:'Close export',exact:true}).isDisabled());
       await app.evaluate(()=>qa.release(true));
-      await dialog.getByRole('alert').filter({hasText:'Synthetic context operation failed'}).waitFor();
+      await dialog.getByRole('alert').filter({hasText:'Synthetic context operation failed'}).waitFor({timeout:15000});
       check('export-failure-preserves-selections',await dialog.getByLabel('Include',{exact:true}).inputValue()==='memory'&&await dialog.getByLabel('Format',{exact:true}).inputValue()==='markdown');
       await app.evaluate(()=>qa.setMode('success'));
       await dialog.getByRole('button',{name:'Export',exact:true}).click();

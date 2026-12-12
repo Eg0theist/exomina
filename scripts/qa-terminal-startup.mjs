@@ -93,23 +93,18 @@ try{
    assert.equal(session.startDirectory,expectedCwd);
    const nonce=randomBytes(8).toString('hex');
    const markerPrefix='MARKER_'+nonce+'_',cwdPrefix='CWD_'+nonce+'_';
-   // The expected marker/cwd are not present in echoed input: the shell must
-   // read the file and encode its actual Get-Location to produce them.
-   // Wait for each real prompt. Keep input below one console row, even with
-   // the prompt and working directory, and distinguish command and exit failures.
+   // The Get-Content probe stalled on Windows Server after input was echoed.
+   // Use the shell's actual location for both the file read and cwd report.
+   // Do not interpolate the expected contents or the expected path.
    const target={conversationId:session.conversationId,id:session.id};
    const stage=route+' '+start+' ';
-   const promptCount=()=>session.buffer.split(']9;9;').length-1;
-   await until(()=>promptCount()>0 && session.buffer.includes('PS '),stage+'prompt');
-   async function submit(command,expected,label){
-    const count=promptCount();
-    await terminals.input({...target,text:command+'\r'});
-    await until(()=>session.buffer.includes(expected),stage+label);
-    await until(()=>promptCount()>count,stage+label+' prompt');
-   }
-   await submit("'"+markerPrefix+"' + (Get-Content -LiteralPath marker.txt -Raw)",markerPrefix+'reviewed','marker');
-   await submit("'"+cwdPrefix+"' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($PWD.ProviderPath))",cwdPrefix+Buffer.from(expectedCwd,'utf8').toString('base64'),'cwd');
-   await terminals.input({...target,text:'exit 0\r'});
+   await until(()=>session.buffer.includes(']9;9;') && session.buffer.includes('PS '),stage+'prompt');
+   const command=[
+    '[Console]::WriteLine(("'+markerPrefix+'" + [IO.File]::ReadAllText([IO.Path]::Combine($PWD.ProviderPath,"marker.txt"))))',
+    '[Console]::WriteLine(("'+cwdPrefix+'" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($PWD.ProviderPath))))',
+    'exit 0'
+   ].join('; ')+'\r';
+   await terminals.input({...target,text:command});
    await until(()=>!session.pty,stage+'shell exit');
    const read=await terminals.read({conversationId:session.conversationId,id:session.id});
    assert.ok(read.text.includes(markerPrefix+'reviewed'),'The shell must read the reviewed marker.');

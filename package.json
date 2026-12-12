@@ -10,7 +10,7 @@
     "prebuild": "node scripts/prepare-version.mjs",
     "build": "vite build",
     "start": "electron .",
-    "test": "node --test --test-concurrency=8 test/*.test.mjs",
+    "test": "node --test --test-concurrency=4 test/*.test.mjs",
     "pretest": "node scripts/prepare-dependency-compat.mjs",
     "package": "node scripts/package-local.mjs",
     "stage": "node scripts/stage-build.mjs",

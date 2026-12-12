@@ -207,7 +207,7 @@ async function verifyTrial(page, trial, { stock, diagnostics, capture }) {
   const bearing = new Set();
   const primaryReply = replyFor(page, row);
   const primaryChat = page.locator('[data-chat-id="c1"] .chat-open');
-  if (await primaryChat.isVisible() && !await primaryReply.isVisible()) await primaryChat.press('Enter');
+  if (await primaryChat.isVisible() && !await primaryReply.isVisible()) await primaryChat.press('Enter', { timeout: 12000 });
   await primaryReply.waitFor();
   assert.equal((await page.evaluate(() => window.qaLookups.length)), 0);
   const disclosure = await openRow(page, row, diagnostics);
