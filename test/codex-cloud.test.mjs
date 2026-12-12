@@ -6,13 +6,17 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { CodexCloud, cloudTaskUrl, CODEX_CLOUD_TOOLS } from '../desktop/codex-cloud.mjs';
 
-function fixture(t, overrides = {}) {
+function fixture(t, overrides = {}, help = '  cloud  Tasks') {
   const calls = [], approvals = [], store = { state: {}, saves: 0, async save() { this.saves++; } };
   let response = ['{}', 0], account = { type: 'chatgpt', planType: 'pro' }, handler;
   const providers = {
     requireProvider() {}, async getCodex() { return { request: async () => ({ account }) }; }, async executable() { return 'synthetic-codex'; },
     spawn(exe, args, provider, cwd) {
       const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+      if (args.length === 1 && args[0] === '--help') {
+        queueMicrotask(() => { child.stdout.write(help); child.emit('close', 0); });
+        return child;
+      }
       child.kill = () => { child.emit('close', 1); }; const call = { exe, args, provider, cwd, child, stdin: '' }; calls.push(call);
       child.stdin.on('data', chunk => { call.stdin += chunk; });
       queueMicrotask(() => { const result = handler ? handler(call) : response; if (result === null) return; const [text, code = 0, error = ''] = result; child.stdout.write(text); child.stderr.write(error); child.emit('close', code); });
@@ -26,6 +30,15 @@ function fixture(t, overrides = {}) {
 const submit = { environmentId: 'env-test', prompt: 'Fix this bug.', requestId: 'request-1' };
 async function configured(f) { await f.cloud.configure({ id: 'env-test', name: 'Test repository' }); }
 
+test('a session flag alone cannot authorize a cloud task or create an unknown receipt', async t => {
+  const f = fixture(t, {}, 'Commands:\n  app-server\nOptions:\n  --cloud\n    Open on cloud');
+  await configured(f);
+  assert.equal((await f.cloud.info()).connected, false);
+  await assert.rejects(f.cloud.submit(submit), /Open Codex web/);
+  assert.equal(f.approvals.length, 0);
+  assert.equal(f.calls.length, 0);
+  assert.deepEqual(f.cloud.view().submissions, []);
+});
 test('cloud task links reject credential, query and foreign-origin URLs', () => {
   assert.equal(cloudTaskUrl('https://chatgpt.com/codex/tasks/task-one'), 'https://chatgpt.com/codex/tasks/task-one');
   for (const url of ['https://evil.example/codex/tasks/task-one', 'https://chatgpt.com.evil.example/codex/tasks/task-one', 'https://user:secret@chatgpt.com/codex/task-one', 'https://chatgpt.com/codex/task-one?token=secret', 'http://chatgpt.com/codex/task-one', 'https://chatgpt.com:444/codex/task-one', 'https://chatgpt.com/codex/tasks/../settings']) assert.equal(cloudTaskUrl(url), null);

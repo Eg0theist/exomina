@@ -34,3 +34,21 @@ test('a blocked HTML read gives a clear error, and tool errors always carry text
   for(const error of [undefined,null,{},new Error(''),{message:42}])assert.equal(typeof toolErrorResult(error).content[0].text,'string');
   assert.equal(toolErrorText(new Error('kept')),'kept');assert.equal(toolErrorText('plain'),'plain');
 });
+
+test('inspection lists loaded raster images, reads them without new fetches, and rejects SVG or unloaded URLs', async () => {
+  const pngBase64 = Buffer.from([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82]).toString('base64');
+  const jpgBase64 = Buffer.from([0xff,0xd8,0xff,0xe0,0,16,74,70,73,70]).toString('base64');
+  const imgFrame = { frame: { id: 'one', loaderId: 'a', url: 'https://example.test/post' }, resources: [{ url: 'https://cdn.example.test/d1.png', type: 'Image', mimeType: 'image/png' }, { url: 'https://cdn.example.test/d1.png', type: 'Image', mimeType: 'image/png' }, { url: 'https://cdn.example.test/d2.jpg', type: 'Image', mimeType: 'image/jpeg' }, { url: 'https://cdn.example.test/icon.svg', type: 'Image', mimeType: 'image/svg+xml' }, { url: 'https://example.test/app.js', type: 'Script', mimeType: 'text/javascript' }] };
+  const calls = [];
+  const adapter = { send: async (method, args) => { calls.push({ method, args }); if (method === 'Page.enable') return {}; if (method === 'Page.getResourceTree') return { frameTree: imgFrame }; if (method === 'Page.getResourceContent') return { content: args.url.endsWith('.png') ? pngBase64 : jpgBase64, base64Encoded: true }; throw Error('unexpected'); }, evaluate: () => assert.fail('no script') };
+  const list = JSON.parse(JSON.parse((await inspectPage(adapter, { operation: 'images' })).content[0].text).text);
+  assert.deepEqual(list.map(i => i.url), ['https://cdn.example.test/d1.png', 'https://cdn.example.test/d2.jpg']);
+  const readPng = await inspectPage(adapter, { operation: 'image', url: 'https://cdn.example.test/d1.png' });
+  assert.deepEqual(readPng.content[1], { type: 'image', data: pngBase64, mimeType: 'image/png' });
+  const readJpg = await inspectPage(adapter, { operation: 'image', url: 'https://cdn.example.test/d2.jpg' });
+  assert.equal(readJpg.content[1].mimeType, 'image/jpeg');
+  const before = calls.filter(c => c.method === 'Page.getResourceContent').length;
+  await assert.rejects(inspectPage(adapter, { operation: 'image', url: 'https://cdn.example.test/icon.svg' }), /not loaded/);
+  await assert.rejects(inspectPage(adapter, { operation: 'image', url: 'https://cdn.example.test/unloaded.png' }), /not loaded/);
+  assert.equal(calls.filter(c => c.method === 'Page.getResourceContent').length, before);
+});

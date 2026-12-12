@@ -12,11 +12,12 @@ function closeEvents() { source?.close(); source = null; opened = false; }
 function requireAuth() { auth = null; closeEvents(); emit({ type: 'auth.required' }); }
 
 async function jsonResponse(response) {
+  // An expired session must not depend on an error page having a JSON body.
+  if (response.status === 401) requireAuth();
   let body;
   try { body = await response.json(); }
   catch { throw new Error(response.ok ? 'The server returned an unreadable response.' : `The server could not complete this request (${response.status}).`); }
   if (!response.ok) {
-    if (response.status === 401) requireAuth();
     throw new Error(typeof body.error === 'string' ? body.error : body.error?.message || body.message || `Request failed (${response.status}).`);
   }
   return body;

@@ -1,41 +1,41 @@
-# Exomina 0.7
+# Exomina 0.8
 
-**The age of personal software is here. Make the software you wish existed.**
+**Change models. Keep the conversation.**
 
-Build ambitious personal applications, replace SaaS workflows and adapt existing software and games around the way you work and play. The feature you keep wishing for, the tools that should be one, the app nobody would build for an audience of one: these can become projects you develop, test and keep improving.
+Exomina is a free, open-source desktop workspace for working with AI over the life of a project. Write, research and build software with AI. Keep the history on your computer, bring another model into the same chat and give it access to the parts of your project you choose.
 
-Exomina brings ChatGPT, Claude, Antigravity, Grok, Muse and local models into one free, open-source desktop workspace that remembers your work, edits your real files, browses the web and keeps going when one AI runs out of messages. Your idea can grow across sessions, models and revisions, with the code and context kept together.
+**[Download the public beta](https://github.com/Eg0theist/exomina/releases)** · [Website](https://exomina.egotheist.org/) · [Quick start](START-HERE.txt) · [Installation](BETA.md) · [Platform support](SUPPORT.md)
 
-- **Stop re-explaining yourself.** Long conversations keep a memory with links back to the original messages, and shared notes carry your preferences and decisions into new chats.
-- **Stop copy-pasting between AIs.** Switch the model or provider inside a conversation; the history, attachments and project context stay where they are.
-- **Stop waiting for limits to reset.** When one plan runs dry, continue with another connected AI in the same chat.
-- **Stop being the AI's hands.** Let it read and edit project files, run commands, research in a visible browser, inspect an application or follow a work plan under the access you choose.
+[![Exomina with a harbour recording plan beside the volunteer’s checklist in Notes](docs/assets/site/workspace-080.webp)](docs/assets/site/workspace-080.webp)
 
-Your chat library stays on your computer; content sent to a cloud provider is processed by that provider.
+*Planning a harbour sound walk in the Nightshift theme. The conversation is on the left. The volunteer’s field notes are on the right.*
 
-**[Website](https://eg0theist.github.io/exomina/)** · **[Download the current beta](https://github.com/Eg0theist/exomina/releases/tag/v0.7.1)** · [Quick start](START-HERE.txt) · [Installation](BETA.md) · [Platform support](SUPPORT.md)
+## Come back to a decision, even weeks later
 
-Open source under [Apache-2.0](LICENSE). Forks, modifications and your own versions are welcome.
+“Why did we move the recording session to dawn?” Find the original question in **Topics**, reopen the exchange and check the ferry timetable in the browser beside it. Share the field notes with the AI and ask it to turn the new plan into a checklist. If you switch models halfway through, you can carry on in that chat.
 
-## New in 0.7
+That continuity matters just as much when you’re revising a novel or tracking down the change that broke a build. Exomina keeps the original messages behind its summaries. You can check who said what, when a decision changed and which evidence it rested on.
 
-Navigation, settings and first-run guidance have been redesigned around everyday use. Tools and connected extensions can be disabled or removed without restarting, and supported ChatGPT, Claude and computer-driver updates can be installed independently with verification and rollback.
+## Take the work beyond the conversation
 
-Voice sharing asks for consent before sending microphone audio or conversation context. New controls support reviewed app changes, connected MCP services and local WAV inspection. Search, notebook cleanup and continuing conversation memory are more precise.
+- **Get a second opinion.** Ask Council to compare approaches across connected models. Look for the point they disagree on and the test that could settle it.
+- **Work on the actual project.** Let the AI read a folder, propose an edit and run a test in a terminal you can watch. Ask a follow-up or change direction while the work continues.
+- **Make a tool you can keep.** Ask for a recording log with a row for each stop, a place for take numbers and a checkbox for missing audio. Preview it beside the chat, review its permissions and decide whether to enable it. You can share compatible Features with other people.
+- **Repeat a useful process.** Save a procedure as a skill or schedule a recurring task. A folder watch can start a review when new files arrive. Exomina and the computer need to be available for scheduled work.
 
-This release updates dependencies, binds tool credentials to the originating conversation and run, preserves existing encrypted profiles, and checks that the workspace responds before confirming an in-app Windows update. Public beta installers retain manual updates; authenticated automatic delivery requires separate publisher setup. See [publishing updates](PUBLIC-UPDATES.md).
+Connect ChatGPT, Claude, Gemini through Antigravity, Grok, Muse or a supported local model server. You supply the account or server. Provider plans and limits apply. Cloud services process the content you share with them. [See which tools each connection supports](PROVIDER-TOOLS.md).
 
-## What could you make?
+You can also build a standalone application. Start with one part you can try, such as a searchable catalogue of recordings. Give Exomina a project folder, describe how you want the catalogue to work and ask it to build and test a first version. As you use it, bring real examples back to the same conversation and refine it there.
 
-- **Build a complete personal system.** A writing studio that connects chapters, characters, timelines, research and revision history. A dashboard that combines your data with imports, search and automation. Develop the interface, storage and workflows together, then adapt them as your needs change.
-- **Replace a SaaS workflow.** Build your own workspace for clients, quotes, invoices and follow-ups, or combine several paid tools into one application. Map the requirements, migrate data, connect services and test each workflow before depending on it. Hosting, APIs and maintenance can still have costs.
-- **Adapt existing software.** Investigate an application, understand its data and behaviour, and find a route to a missing feature. Source analysis and reverse engineering can inform an extension, integration, patch or companion tool, depending on the software and available access. For example, add a batch export or connect an app to another workflow.
-- **Research and decide.** Let it read the pages in a browser you can watch, collect what matters for your question with sources, and give a recommendation you can check.
-- **Reshape a game.** Develop changes to movement, inventory, interfaces or other mechanics, using the game's available modding tools and accessible files. Playtest each stage, refine the behaviour and keep a way to roll changes back.
+## What changed in 0.8
 
-**Keep changing it as you use it.** Ask for a new view, a different workflow, an import or an integration while the project is in progress. Exomina gives the connected AI the tools and context to investigate, implement and check the next change.
+**Arrange the workspace around the task.** Put Notes or a browser beside the conversation, open a terminal below it, or give the whole window back to your draft. Standard view keeps routine progress brief and brings questions forward. Open the work history for the details.
 
-Start with your imagination, then work through what the project needs. Feasibility depends on the software, access, integrations and available tools. Larger applications need testing, security, deployment and ongoing care. The same workspace also supports writing, file work, browser tasks and other everyday work.
+**Revise in place.** Recover an unsent draft after a restart. Open an image at full size and mark the region you want changed, or select a passage in a reply to explain exactly what needs another pass.
+
+**Find your way through long projects.** Search Topics using the words in a request, even before a section has a title. Use **Context → Continue elsewhere** to review text before copying it into another app. Bring a response back as an editable draft. External chat histories do not sync automatically.
+
+**Review and repeat work.** Council highlights disagreements that could change its recommendation. Automations brings schedules, watches and work plans together. Editing a schedule clears obsolete delays. Library backups retain model choices. Workspace edits preserve UTF-8 formatting and check for conflicting changes.
 
 ## Start with a new conversation
 
@@ -43,9 +43,9 @@ Start with your imagination, then work through what the project needs. Feasibili
 2. Connect the provider you want to use and complete its setup or official sign-in.
 3. Review tools and access, then send your first message.
 
-**You do not need to import conversations, context or memories.** Start with an empty library; importing earlier material is optional. Fresh profiles open in Standard view, with **Learn Exomina** on the home screen. Its 13 walkthroughs begin with your first conversation. Advanced view adds controls for models, tools and workflows without changing your permissions.
+**You do not need to import conversations, context or memories.** Start with an empty library; importing earlier material is optional. Fresh profiles open in Standard view, with **Learn Exomina** on the home screen. Its walkthroughs begin with your first conversation. Advanced view adds controls for models, tools and workflows without changing your permissions.
 
-The current beta provides installers for Windows 10/11 x64 including Home, Intel and Apple Silicon Macs, and Debian/Ubuntu x64 or ARM64. New 0.6 installers require separate qualification. You do not need Node.js or developer tools to use the app. ChatGPT and Grok clients are included. Claude is an opt-in connection through your own official Claude Code client; Antigravity and Muse need their clients installed separately. Provider access, plans, limits and API charges apply to your own account. Local models need a separate server and model download.
+The current beta provides installers for Windows 10/11 x64 including Home, Intel and Apple Silicon Macs, and Debian/Ubuntu x64 or ARM64. Each new installer requires separate qualification. You do not need Node.js or developer tools to use the app. ChatGPT and Grok clients are included. Claude is an opt-in connection through your own official Claude Code client; Antigravity and Muse need their clients installed separately. Provider access, plans, limits and API charges apply to your own account. Local models need a separate server and model download.
 
 ## What you can do
 
@@ -107,7 +107,7 @@ Fresh profiles use private user permissions and protected operating-system stora
 
 ## Beta status
 
-Exomina is in active development. Windows builds are unsigned and Mac builds are not notarized. Some features require a compatible provider account, separately installed tools or platform permissions. The exact release's **VALIDATION.md** records the checks performed and remaining limits, including live-account, audio and physical-device testing.
+Exomina is in active development. Windows builds are unsigned and Mac builds are not notarized. Some features require a compatible provider account, separately installed tools or platform permissions. Each 0.8 release includes **QUALIFICATION.json** for automated checks and **SHA256SUMS.txt** for installer hashes. See the release notes for limits on live-account, audio and physical-device testing.
 
 - [Installation and updates](BETA.md)
 - [Platform support and troubleshooting](SUPPORT.md)

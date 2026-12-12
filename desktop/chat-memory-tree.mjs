@@ -1,7 +1,14 @@
 import {mkdir, lstat, chmod} from 'node:fs/promises';
 import path from 'node:path';
+import {isUtf8} from 'node:buffer';
 import {createHash, randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
+import {sqlitePath} from './sqlite-path.mjs';
+import {chatTextReader} from './chat-memory-text.mjs';
+import {formatChatView} from './chat-memory-context.mjs';
+import {repairJoinedCachePage,joinedCacheRepairStatus} from './chat-memory-joined-cache.mjs';
+import {oversizedChatNodes} from './chat-memory-node-size.mjs';
+import {JOINED_MAINTENANCE_SCHEMA,joinedMaintenance,assertJoinedAvailable,beginJoinedMaintenance,finishJoinedMaintenance} from './chat-memory-maintenance.mjs';
 import {Worker} from 'node:worker_threads';
 import {fileURLToPath} from 'node:url';
 import { SEARCH_ONLY_CHARS, searchOnlyNote, searchOnlyRangeNote, isMachineKind, machineExcerpt, machineRangeNote, toolName, characters } from './chat-memory-classification.mjs';
@@ -17,13 +24,16 @@ const validRange=(id,count)=>{integer(id,'node id');integer(count,'node count',1
 const prefix=event=>`[${event.role}/${event.kind}]`;
 const pendingText='[Summary pending; original remains available through conversation_zoom.]';
 const entryBytes=(id,count,text)=>bytes(`${id}+${count} ${text}\n`);
+const VOICE_FRAME_ROWS = 32768;
 const DETERMINISTIC='deterministic-tool-entries-v1:';
+const CARRIED_TAG=/ \[\+[\d,]+ tool steps\]$/;
 
 /** Original events are append-only; binary summaries and independent views are persistent caches. */
 export class ChatMemoryTree {
   #db=null;
   #initializing=null;
   #statements=new Map();
+  #textReader=null;
   #repairQueue=Promise.resolve();
   constructor(dataDir,options={}){
     this.dir=path.join(path.resolve(dataDir),'chat-memory');
@@ -39,7 +49,7 @@ export class ChatMemoryTree {
       if((await lstat(this.dir)).isSymbolicLink())throw Error('Chat memory cannot use a linked directory.');
       const filename=path.join(this.dir,'tree.sqlite');
       try{if(!(await lstat(filename)).isFile()||(await lstat(filename)).isSymbolicLink())throw Error('Chat memory database must be a regular file.');}catch(error){if(error.code!=='ENOENT')throw error;}
-      const db=new DatabaseSync(filename);
+      const db=new DatabaseSync(sqlitePath(filename));
       try{
         db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY; PRAGMA foreign_keys=ON;
           CREATE TABLE IF NOT EXISTS tree_chats(chat_id TEXT PRIMARY KEY,next_id INTEGER NOT NULL DEFAULT 0,generation INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0,original_bytes INTEGER NOT NULL DEFAULT 0,node_count INTEGER NOT NULL DEFAULT 0,built_count INTEGER NOT NULL DEFAULT 0,ready_count INTEGER NOT NULL DEFAULT 0,running_count INTEGER NOT NULL DEFAULT 0,failed_count INTEGER NOT NULL DEFAULT 0);
@@ -58,7 +68,8 @@ export class ChatMemoryTree {
           CREATE TABLE IF NOT EXISTS tree_view_entries(chat_id TEXT NOT NULL,mode TEXT NOT NULL,id INTEGER NOT NULL,count INTEGER NOT NULL,bytes INTEGER NOT NULL,PRIMARY KEY(chat_id,mode,id),FOREIGN KEY(chat_id,mode) REFERENCES tree_views(chat_id,mode) ON DELETE CASCADE);
           CREATE TABLE IF NOT EXISTS tree_view_candidates(chat_id TEXT NOT NULL,mode TEXT NOT NULL,id INTEGER NOT NULL,count INTEGER NOT NULL,last_id INTEGER NOT NULL,saved_bytes INTEGER NOT NULL,PRIMARY KEY(chat_id,mode,id,count),FOREIGN KEY(chat_id,mode) REFERENCES tree_views(chat_id,mode) ON DELETE CASCADE);
           CREATE INDEX IF NOT EXISTS tree_candidate_view ON tree_view_candidates(chat_id,mode,id,count);`);
-        if(this.options.recoverRunningJobs!==false)db.exec("UPDATE tree_jobs SET state='ready',token=NULL WHERE state='running'");
+        db.exec(JOINED_MAINTENANCE_SCHEMA);
+        if(this.options.recoverRunningJobs!==false)db.exec("UPDATE tree_jobs SET state='ready',token=NULL WHERE state='running' AND NOT EXISTS(SELECT 1 FROM tree_join_maintenance m WHERE m.chat_id=tree_jobs.chat_id AND m.state<>'done')");
         const columns=new Set(db.prepare('PRAGMA table_info(tree_chats)').all().map(column=>column.name));let addedJobCounts=false;
         if(!columns.has('retired_count'))db.exec('ALTER TABLE tree_chats ADD COLUMN retired_count INTEGER NOT NULL DEFAULT 0');
         if(!columns.has('repair_revision'))db.exec('ALTER TABLE tree_chats ADD COLUMN repair_revision INTEGER NOT NULL DEFAULT 0');
@@ -75,6 +86,7 @@ export class ChatMemoryTree {
             INSERT OR IGNORE INTO tree_migrations VALUES('job-counts-v1'); COMMIT;`);
         }
         this.#db=db;
+        this.#textReader=chatTextReader(db);
         const jobColumns=new Set(db.prepare('PRAGMA table_info(tree_jobs)').all().map(column=>column.name));
         if(!jobColumns.has('retry_after')){
           db.exec('ALTER TABLE tree_jobs ADD COLUMN retry_after INTEGER NOT NULL DEFAULT 0');
@@ -89,7 +101,7 @@ export class ChatMemoryTree {
     })();
     try{return await this.#initializing;}finally{this.#initializing=null;}
   }
-  #sql(sql){let statement=this.#statements.get(sql);if(!statement){statement=this.#db.prepare(sql);this.#statements.set(sql,statement);}return statement;}
+  #sql(sql){let statement=this.#statements.get(sql);if(!statement){statement=this.#textReader.prepare(sql);this.#statements.set(sql,statement);}return statement;}
   #transaction(run){this.#db.exec('BEGIN IMMEDIATE');try{const result=run();this.#db.exec('COMMIT');return result;}catch(error){this.#db.exec('ROLLBACK');throw error;}}
   async #writable(){
     await this.init();
@@ -138,7 +150,7 @@ export class ChatMemoryTree {
     if(first?.count!==count)return;
     const second=this.#sql('SELECT count,bytes FROM tree_view_entries WHERE chat_id=? AND mode=? AND id=?').get(chatId,mode,left+count);
     if(second?.count!==count)return;
-    const parent=this.#sql('SELECT text FROM tree_nodes WHERE chat_id=? AND id=? AND count=?').get(chatId,left,width);
+    const parent=this.#sql('SELECT CAST(text AS BLOB) AS text FROM tree_nodes WHERE chat_id=? AND id=? AND count=?').get(chatId,left,width);
     if(parent?.text==null)return;
     const saved=first.bytes+second.bytes-entryBytes(left,width,parent.text);
     if(saved>0)this.#sql('INSERT INTO tree_view_candidates(chat_id,mode,id,count,last_id,saved_bytes) VALUES(?,?,?,?,?,?)').run(chatId,mode,left,width,left+width-1,saved);
@@ -166,30 +178,53 @@ export class ChatMemoryTree {
   #refreshParent(chatId,id,count){
     const width=count*2,left=Math.floor(id/width)*width;
     if(!Number.isSafeInteger(left+width)||left+width>this.#chat(chatId).next_id)return;
-    const children=this.#sql('SELECT id,text,content_hash,built_as FROM tree_nodes WHERE chat_id=? AND count=? AND id IN (?,?) ORDER BY id').all(chatId,count,left,left+count);
+    const children=this.#sql('SELECT id,CAST(text AS BLOB) AS text,content_hash,built_as FROM tree_nodes WHERE chat_id=? AND count=? AND id IN (?,?) ORDER BY id').all(chatId,count,left,left+count);
     if(children.length!==2||children.some(child=>child.text==null))return;
     const sourceHash=hash(canonical(children.map(child=>({id:child.id,count,hash:child.content_hash}))));
     this.#ensureNode(chatId,left,width,sourceHash);
-    if(this.#sql('SELECT text FROM tree_nodes WHERE chat_id=? AND id=? AND count=?').get(chatId,left,width).text!==null)return;
+    if(this.#sql('SELECT CAST(text AS BLOB) AS text FROM tree_nodes WHERE chat_id=? AND id=? AND count=?').get(chatId,left,width).text!==null)return;
     // Retired stream fragments are pointers, not material for model summaries.
     const retained=children.filter(child=>child.built_as!=='duplicate');
     const joined=retained.map(child=>child.text).join('\n');
     if(!retained.length)this.#buildNode(chatId,left,width,'[Duplicate streamed fragments removed; old source links resolve to the retained answer.]',sourceHash,'duplicate');
     else if(children.every(child=>child.built_as==='search-only') && bytes(searchOnlyRangeNote)<=this.options.maxSummaryBytes)this.#buildNode(chatId,left,width,searchOnlyRangeNote,sourceHash,'search-only');
     else if(bytes(joined)<=this.options.maxSummaryBytes)this.#buildNode(chatId,left,width,joined,sourceHash,'joined');
-    else{const note=this.#machineRangeNote(chatId,left,width);if(note)this.#buildNode(chatId,left,width,note,sourceHash,'machine');else this.#sql('INSERT OR IGNORE INTO tree_jobs(chat_id,id,count,source_hash) VALUES(?,?,?,?)').run(chatId,left,width,sourceHash);}
+    else{
+      const note=this.#machineRangeNote(chatId,left,width)||this.#carriedNote(chatId,left,width,count,children);
+      if(note)this.#buildNode(chatId,left,width,note.text||note,sourceHash,note.as||'machine');
+      else this.#sql('INSERT OR IGNORE INTO tree_jobs(chat_id,id,count,source_hash) VALUES(?,?,?,?)').run(chatId,left,width,sourceHash);
+    }
+  }
+  // One half is only tool steps and the other holds everything said: the words are kept exactly as
+  // they are and the steps become a count. Asking a model to merge the two spent a request to
+  // shorten text that already fits.
+  #carriedNote(chatId,left,width,count,children){
+    const machine=child=>['machine','search-only','excerpt'].includes(child.built_as)||['exact','joined'].includes(child.built_as)&&!this.#sql("SELECT 1 FROM tree_originals WHERE chat_id=? AND id>=? AND id<? AND kind NOT IN ('tool','echo') LIMIT 1").get(chatId,child.id,child.id+count);
+    const flags=children.map(child=>child.built_as!=='duplicate'&&machine(child));
+    if(flags[0]===flags[1])return null;
+    const said=children[flags[0]?1:0];if(said.built_as==='duplicate')return null;
+    const steps=this.#sql("SELECT COUNT(*) AS n FROM tree_originals WHERE chat_id=? AND id>=? AND id<? AND kind IN ('tool','echo')").get(chatId,left,left+width).n;
+    const text=`${said.text.replace(CARRIED_TAG,'')} [+${steps.toLocaleString('en-US')} tool steps]`;
+    return bytes(text)<=this.options.maxSummaryBytes?{text,as:'carried'}:null;
   }
   // Null unless every original in the range is a tool call or tool output.
   #machineRangeNote(chatId,id,count){
     if(this.#sql("SELECT 1 FROM tree_originals WHERE chat_id=? AND id>=? AND id<? AND kind NOT IN ('tool','echo') LIMIT 1").get(chatId,id,id+count))return null;
     const counts=new Map();
-    for(const row of this.#sql("SELECT substr(text,1,200) AS head FROM tree_originals WHERE chat_id=? AND id>=? AND id<? AND kind='tool'").all(chatId,id,id+count)){const name=toolName(row.head);counts.set(name,(counts.get(name)||0)+1);}
+    for(const row of this.#sql("SELECT substr(CAST(text AS BLOB),1,800) AS head FROM tree_originals WHERE chat_id=? AND id>=? AND id<? AND kind='tool'").all(chatId,id,id+count)){const name=toolName(this.#textReader.part(row.head,200));counts.set(name,(counts.get(name)||0)+1);}
     const echo=this.#sql("SELECT COUNT(*) AS outputs,SUM(json_extract(metadata,'$.status')='error' OR substr(text,1,11)='Tool error:') AS errors FROM tree_originals WHERE chat_id=? AND id>=? AND id<? AND kind='echo'").get(chatId,id,id+count);
     const names=[...counts].map(([name,n])=>({name,count:n})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
     const calls=names.reduce((sum,item)=>sum+item.count,0);
-    const first=this.#sql(`SELECT substr(text,1,1200) AS head FROM tree_originals WHERE chat_id=? AND id>=? AND id<? AND kind=? ORDER BY id LIMIT 1`).get(chatId,id,id+count,calls?'tool':'echo')?.head??'';
-    const last=calls?this.#sql("SELECT substr(text,-1200) AS end FROM tree_originals WHERE chat_id=? AND id>=? AND id<? AND kind='echo' ORDER BY id DESC LIMIT 1").get(chatId,id,id+count)?.end??'':'';
-    return machineRangeNote({calls,outputs:echo.outputs,errors:echo.errors||0,names,first,last},this.options.maxSummaryBytes);
+    const first=this.#sql(`SELECT substr(CAST(text AS BLOB),1,4800) AS head FROM tree_originals WHERE chat_id=? AND id>=? AND id<? AND kind=? ORDER BY id LIMIT 1`).get(chatId,id,id+count,calls?'tool':'echo')?.head;
+    const last=calls?this.#sql("SELECT substr(CAST(text AS BLOB),-4800) AS end FROM tree_originals WHERE chat_id=? AND id>=? AND id<? AND kind='echo' ORDER BY id DESC LIMIT 1").get(chatId,id,id+count)?.end:undefined;
+    return machineRangeNote({calls,outputs:echo.outputs,errors:echo.errors||0,names,first:first?this.#textReader.part(first,1200):'',last:last?this.#textReader.part(last,1200,{tail:true}):''},this.options.maxSummaryBytes);
+  }
+  // SQLite length(TEXT) stops at NUL. Legacy classification needs the full
+  // code-point count; bound each JS read instead of decoding the whole output.
+  #originalCharacters(chatId,id,bytes){
+    const read=this.#sql('SELECT substr(CAST(text AS BLOB),?,65536) AS chunk FROM tree_originals WHERE chat_id=? AND id=?');
+    function* chunks(){for(let offset=0;offset<bytes;offset+=65536)yield read.get(offset+1,chatId,id).chunk;}
+    return this.#textReader.count(chunks());
   }
   #leafNote(row,head){
     const label=prefix(row);
@@ -205,7 +240,7 @@ export class ChatMemoryTree {
       const time=this.#chat(chatId).next_id-1;
       const candidate=this.#sql('SELECT id,count,saved_bytes FROM tree_view_candidates WHERE chat_id=? AND mode=? ORDER BY CAST(?-last_id AS REAL)/count DESC,last_id ASC,id ASC LIMIT 1').get(chatId,mode,time);
       if(!candidate)break;
-      const parent=this.#sql('SELECT text FROM tree_nodes WHERE chat_id=? AND id=? AND count=?').get(chatId,candidate.id,candidate.count);
+      const parent=this.#sql('SELECT CAST(text AS BLOB) AS text FROM tree_nodes WHERE chat_id=? AND id=? AND count=?').get(chatId,candidate.id,candidate.count);
       const half=candidate.count/2;
       this.#sql('DELETE FROM tree_view_candidates WHERE chat_id=? AND mode=? AND id=? AND count=?').run(chatId,mode,candidate.id,candidate.count);
       this.#sql('DELETE FROM tree_view_entries WHERE chat_id=? AND mode=? AND id IN (?,?)').run(chatId,mode,candidate.id,candidate.id+half);
@@ -219,6 +254,7 @@ export class ChatMemoryTree {
   }
   #settle(chatId){for(const mode of ['turn','compaction'])this.#settleView(chatId,mode);}
   #append(chatId,event){
+    assertJoinedAvailable(this.#db,chatId);
     const existing=this.#sql('SELECT id,source_hash FROM tree_originals WHERE chat_id=? AND event_key=?').get(chatId,event.key)||this.#sql('SELECT id,source_hash FROM tree_event_aliases WHERE chat_id=? AND event_key=?').get(chatId,event.key);
     if(existing){if(existing.source_hash!==event.sourceHash)throw Object.assign(Error('An event key already exists with different immutable content.'),{code:'CHAT_MEMORY_EVENT_CONFLICT'});return {chatId,id:existing.id,appended:false};}
     // A legacy complete answer already has its chronological position. Give the
@@ -264,6 +300,7 @@ export class ChatMemoryTree {
     identifier(chatId,'chat id');
     if(!Array.isArray(cards)||cards.length>10000)throw Error('Invalid follow-up repair batch.');
     await this.#writable();
+    assertJoinedAvailable(this.#db,chatId);
     const markers=[],planned=new Map();
     for(const {followupId,parts,createdAt=null} of cards){
       identifier(followupId,'follow-up id');
@@ -285,7 +322,7 @@ export class ChatMemoryTree {
         if(legacy)return this.#repairInWorker({chatId,cards});
         continue;
       }
-      for(const row of this.#sql("SELECT id,event_key,text,created_at,metadata,source_hash FROM tree_originals WHERE chat_id=? AND event_key>=? AND event_key<? AND kind='assistant' ORDER BY id").iterate(chatId,prefix,prefix+'\uffff')){
+      for(const row of this.#sql("SELECT id,event_key,CAST(text AS BLOB) AS text,created_at,metadata,source_hash FROM tree_originals WHERE chat_id=? AND event_key>=? AND event_key<? AND kind='assistant' ORDER BY id").iterate(chatId,prefix,prefix+'\uffff')){
         const suffix=row.event_key.slice(prefix.length),match=/^[0-9a-f]{64}:part:(\d+)(?::revision:[0-9a-f]{64})?$/.exec(suffix);
         if(!match)continue;
         const part=Number(match[1]),metadata=JSON.parse(row.metadata);
@@ -330,7 +367,7 @@ export class ChatMemoryTree {
       const entries=[],recent=Math.max(0,chat.next_id-16);
       for(let id=0;id<chat.next_id;){
         const max=id<recent?recent-id:1;
-        const node=this.#sql('SELECT count,text FROM tree_nodes WHERE chat_id=? AND id=? AND count<=? AND text IS NOT NULL ORDER BY count DESC LIMIT 1').get(chatId,id,max);
+        const node=this.#sql('SELECT count,CAST(text AS BLOB) AS text FROM tree_nodes WHERE chat_id=? AND id=? AND count<=? AND text IS NOT NULL ORDER BY count DESC LIMIT 1').get(chatId,id,max);
         const count=node?.count||1,text=node?.text??pendingText;
         entries.push({id,count,bytes:entryBytes(id,count,text)});id+=count;
       }
@@ -349,15 +386,33 @@ export class ChatMemoryTree {
    * Jobs are visited once in (count,id) order; parents completed meanwhile join later pages.
    * Pass the returned cursor back to continue. Originals are never edited.
    */
+  /** Explicit page of historical deterministic-join maintenance; never starts providers. */
+  async beginJoinedMaintenance(chatId){
+    identifier(chatId,'chat id');await this.#writable();return this.#transaction(()=>beginJoinedMaintenance(this.#db,chatId));
+  }
+  async finishJoinedMaintenance(chatId){
+    identifier(chatId,'chat id');await this.#writable();return this.#transaction(()=>finishJoinedMaintenance(this.#db,chatId));
+  }
+  async joinedMaintenanceStatus(chatId,options={}){
+    identifier(chatId,'chat id');await this.init();return {...joinedMaintenance(this.#db,chatId),repair:joinedCacheRepairStatus(this.#db,chatId,options)};
+  }
+  async joinedCacheRepairStatus(chatId,options={}){
+    identifier(chatId,'chat id');await this.init();return joinedCacheRepairStatus(this.#db,chatId,options);
+  }
+  async repairJoinedCaches(chatId,options={}){
+    identifier(chatId,'chat id');await this.#writable();
+    return repairJoinedCachePage(this.#db,chatId,{...options,maxSummaryBytes:this.options.maxSummaryBytes});
+  }
   async classifyDeterministic(chatId,{limit=64,cursor=null}={}){
     identifier(chatId,'chat id');integer(limit,'classification batch',1,1024);await this.#writable();
     const [afterCount,afterId]=cursor??[0,-1];integer(afterCount,'cursor count');integer(afterId+1,'cursor id');
     return this.#transaction(()=>{
+      assertJoinedAvailable(this.#db,chatId);
       const jobs=this.#sql("SELECT id,count,source_hash FROM tree_jobs WHERE chat_id=? AND state IN ('ready','failed') AND (count>? OR count=? AND id>?) ORDER BY count,id LIMIT ?").all(chatId,afterCount,afterCount,afterId,limit);
       let classified=0;
       for(const job of jobs){
         let note=null,as='machine';
-        if(job.count===1){const row=this.#sql('SELECT role,kind,length(text) AS length,substr(text,1,4000) AS head FROM tree_originals WHERE chat_id=? AND id=?').get(chatId,job.id);const leaf=row&&this.#leafNote(row,row.head);if(leaf)({note,as}=leaf);}
+        if(job.count===1){const row=this.#sql('SELECT role,kind,length(text) AS length,instr(text,char(0)) AS nul,length(CAST(text AS BLOB)) AS bytes,substr(CAST(text AS BLOB),1,16000) AS head FROM tree_originals WHERE chat_id=? AND id=?').get(chatId,job.id);if(row?.nul)row.length=this.#originalCharacters(chatId,job.id,row.bytes);const leaf=row&&this.#leafNote(row,this.#textReader.part(row.head,4000));if(leaf)({note,as}=leaf);}
         else note=this.#machineRangeNote(chatId,job.id,job.count);
         if(note&&this.#buildNode(chatId,job.id,job.count,note,job.source_hash,as))classified++;
       }
@@ -374,31 +429,33 @@ export class ChatMemoryTree {
   async classifySearchOnly(chatId,{limit=64}={}){return this.classifyDeterministic(chatId,{limit});}
   async sync(chatId,events){
     identifier(chatId,'chat id');if(!Array.isArray(events))throw Error('Chat events must be an array.');const normalized=events.map(event=>this.#normalize(event));await this.#writable();
-    return this.#transaction(()=>{const results=normalized.map(event=>this.#append(chatId,event));if(this.#chat(chatId))this.#settle(chatId);return {chatId,appended:results.filter(result=>result.appended).length,total:this.#chat(chatId)?.next_id??0,results};});
+    return this.#transaction(()=>{assertJoinedAvailable(this.#db,chatId);const results=normalized.map(event=>this.#append(chatId,event));if(this.#chat(chatId))this.#settle(chatId);return {chatId,appended:results.filter(result=>result.appended).length,total:this.#chat(chatId)?.next_id??0,results};});
   }
-  async resume(chatId){identifier(chatId,'chat id');await this.#writable();return this.#transaction(()=>{const changed=this.#sql('UPDATE tree_chats SET generation=generation+1 WHERE chat_id=?').run(chatId).changes;const generation=this.#chat(chatId)?.generation??0;this.#sql("UPDATE tree_jobs SET state='ready',retry_after=0 WHERE chat_id=? AND state='failed' AND blocked_generation<?").run(chatId,generation);return {chatId,resumed:!!changed,generation};});}
+  async resume(chatId){identifier(chatId,'chat id');await this.#writable();return this.#transaction(()=>{assertJoinedAvailable(this.#db,chatId);const changed=this.#sql('UPDATE tree_chats SET generation=generation+1 WHERE chat_id=?').run(chatId).changes;const generation=this.#chat(chatId)?.generation??0;this.#sql("UPDATE tree_jobs SET state='ready',retry_after=0 WHERE chat_id=? AND state='failed' AND blocked_generation<?").run(chatId,generation);return {chatId,resumed:!!changed,generation};});}
   async nextRetry({chatId}={}){
     if(chatId!==undefined)identifier(chatId,'chat id');await this.init();
-    return this.#sql(`SELECT MIN(retry_after) AS at FROM tree_jobs WHERE retry_after>0 AND state IN ('ready','failed')${chatId===undefined?'':' AND chat_id=?'}`).get(...(chatId===undefined?[]:[chatId])).at||0;
+    return this.#sql(`SELECT MIN(retry_after) AS at FROM tree_jobs WHERE retry_after>0 AND state IN ('ready','failed') AND NOT EXISTS(SELECT 1 FROM tree_join_maintenance m WHERE m.chat_id=tree_jobs.chat_id AND m.state<>'done')${chatId===undefined?'':' AND chat_id=?'}`).get(...(chatId===undefined?[]:[chatId])).at||0;
   }
   async readyJobs(limit=8,{chatId,now=Date.now()}={}){
     integer(limit,'job limit',1,1024);integer(now,'retry time');if(chatId!==undefined)identifier(chatId,'chat id');await this.#writable();
     return this.#transaction(()=>{
-      this.#sql(`UPDATE tree_jobs SET state='ready' WHERE state='failed' AND retry_after>0 AND retry_after<=?${chatId===undefined?'':' AND chat_id=?'}`).run(now,...(chatId===undefined?[]:[chatId]));
+      this.#sql(`UPDATE tree_jobs SET state='ready' WHERE state='failed' AND retry_after>0 AND retry_after<=? AND NOT EXISTS(SELECT 1 FROM tree_join_maintenance m WHERE m.chat_id=tree_jobs.chat_id AND m.state<>'done')${chatId===undefined?'':' AND chat_id=?'}`).run(now,...(chatId===undefined?[]:[chatId]));
       // Keep the normal eight-leaf window, but failed/cooling sources cannot
       // block independent later work. sourceTask still stops context at a gap.
-      const rows=this.#sql(`SELECT j.chat_id,j.id,j.count,j.source_hash,j.attempts,c.generation FROM tree_jobs j JOIN tree_chats c ON c.chat_id=j.chat_id WHERE j.state='ready' AND j.retry_after<=?${chatId===undefined?'':' AND j.chat_id=?'} AND (j.count>1 OR NOT EXISTS(SELECT 1 FROM tree_nodes earlier INDEXED BY tree_leaf_pending JOIN tree_jobs waiting ON waiting.chat_id=earlier.chat_id AND waiting.id=earlier.id AND waiting.count=1 WHERE earlier.chat_id=j.chat_id AND earlier.count=1 AND earlier.text IS NULL AND earlier.id<j.id AND waiting.state<>'failed' AND waiting.retry_after<=? ORDER BY earlier.id LIMIT 1 OFFSET 7)) ORDER BY j.count,j.id,j.chat_id LIMIT ?`).all(now,...(chatId===undefined?[]:[chatId]),now,limit);
-      return rows.map(row=>{const token=randomUUID();this.#sql("UPDATE tree_jobs SET state='running',token=?,attempts=attempts+1,last_error=NULL,retry_after=0 WHERE chat_id=? AND id=? AND count=?").run(token,row.chat_id,row.id,row.count);return {chatId:row.chat_id,id:row.id,count:row.count,sourceHash:row.source_hash,attempt:row.attempts+1,eventGeneration:row.generation,token};});
+      const rows=this.#sql(`SELECT j.chat_id,j.id,j.count,j.source_hash,j.attempts,c.generation FROM tree_jobs j JOIN tree_chats c ON c.chat_id=j.chat_id WHERE j.state='ready' AND j.retry_after<=? AND NOT EXISTS(SELECT 1 FROM tree_join_maintenance m WHERE m.chat_id=j.chat_id AND m.state<>'done')${chatId===undefined?'':' AND j.chat_id=?'} AND (j.count>1 OR NOT EXISTS(SELECT 1 FROM tree_nodes earlier INDEXED BY tree_leaf_pending JOIN tree_jobs waiting ON waiting.chat_id=earlier.chat_id AND waiting.id=earlier.id AND waiting.count=1 WHERE earlier.chat_id=j.chat_id AND earlier.count=1 AND earlier.text IS NULL AND earlier.id<j.id AND waiting.state<>'failed' AND waiting.retry_after<=? ORDER BY earlier.id LIMIT 1 OFFSET 7)) ORDER BY j.count,j.id,j.chat_id LIMIT ?`).all(now,...(chatId===undefined?[]:[chatId]),now,limit);
+      return rows.map(row=>{const token=randomUUID();this.#sql("UPDATE tree_jobs SET state='running',token=?,attempts=attempts+1,last_error=NULL,retry_after=0 WHERE chat_id=? AND id=? AND count=?").run(token,row.chat_id,row.id,row.count);return {chatId:row.chat_id,id:row.id,count:row.count,sourceHash:row.source_hash,attempt:row.attempts+1,eventGeneration:row.generation,maintenanceEpoch:joinedMaintenance(this.#db,row.chat_id).epoch,token};});
     });
   }
   #currentJob(job){
     if(!plain(job)||typeof job.chatId!=='string'||typeof job.token!=='string')return null;
     validRange(job.id,job.count);
+    const maintenance=joinedMaintenance(this.#db,job.chatId);
+    if(maintenance.fenced||maintenance.epoch!==(job.maintenanceEpoch??0))return null;
     const row=this.#sql('SELECT * FROM tree_jobs WHERE chat_id=? AND id=? AND count=? AND state=\'running\' AND token=? AND source_hash=?').get(job.chatId,job.id,job.count,job.token,job.sourceHash);
     return row??null;
   }
   #entry(chatId,id,count){
-    const node=this.#sql('SELECT text,source_hash,built_as FROM tree_nodes WHERE chat_id=? AND id=? AND count=?').get(chatId,id,count);
+    const node=this.#sql('SELECT CAST(text AS BLOB) AS text,source_hash,built_as FROM tree_nodes WHERE chat_id=? AND id=? AND count=?').get(chatId,id,count);
     const text=node?.text??pendingText;
     return {id,count,text,pending:node?.text==null,sourceHash:node?.source_hash??null,builtAs:node?.built_as??null};
   }
@@ -406,7 +463,7 @@ export class ChatMemoryTree {
     await this.init();if(!this.#currentJob(job))return {stale:true};
     let source,bodyMaxBytes=this.options.maxSummaryBytes;
     if(job.count===1){
-      const original=this.#sql('SELECT * FROM tree_originals WHERE chat_id=? AND id=?').get(job.chatId,job.id);
+      const original=this.#sql('SELECT chat_id,id,event_key,role,kind,created_at,CAST(text AS BLOB) AS text,metadata,source_hash FROM tree_originals WHERE chat_id=? AND id=?').get(job.chatId,job.id);
       source=[{id:job.id,count:1,text:original.text,role:original.role,kind:original.kind,date:original.created_at||null,metadata:JSON.parse(original.metadata),prefix:prefix(original)}];
       bodyMaxBytes-=bytes(`${prefix(original)} `);
     }else{
@@ -421,7 +478,7 @@ export class ChatMemoryTree {
     const contextEnd=hole?.id??end;
     const context=[];let contextBytes=0,before=contextEnd,contextTruncated=false,done=false;
     while(!done){
-      const batch=this.#sql('SELECT e.id,e.count,n.text FROM tree_view_entries e JOIN tree_nodes n ON n.chat_id=e.chat_id AND n.id=e.id AND n.count=e.count WHERE e.chat_id=? AND e.mode=\'compaction\' AND e.id<? AND e.id+e.count<=? AND n.text IS NOT NULL ORDER BY e.id DESC LIMIT 128').all(job.chatId,before,contextEnd);
+      const batch=this.#sql('SELECT e.id,e.count,CAST(n.text AS BLOB) AS text FROM tree_view_entries e JOIN tree_nodes n ON n.chat_id=e.chat_id AND n.id=e.id AND n.count=e.count WHERE e.chat_id=? AND e.mode=\'compaction\' AND e.id<? AND e.id+e.count<=? AND n.text IS NOT NULL ORDER BY e.id DESC LIMIT 128').all(job.chatId,before,contextEnd);
       if(!batch.length)break;
       for(const row of batch){const size=entryBytes(row.id,row.count,row.text);if(contextBytes+size>this.options.compactionHigh){contextTruncated=true;done=true;break;}context.push({...row});contextBytes+=size;before=row.id;}
       if(batch.length<128)done=true;
@@ -464,32 +521,145 @@ export class ChatMemoryTree {
       entries=this.#sql(`SELECT chat_id AS chatId,id,count,state,attempts FROM tree_jobs WHERE chat_id IN (SELECT value FROM json_each(?)) ORDER BY CASE state WHEN 'running' THEN 0 WHEN 'failed' THEN 1 ELSE 2 END,chat_id,count,id LIMIT ? OFFSET ?`).all(selected,limit,offset);
     }else{
       total=chats.filter(row=>chatId===null||row.chatId===chatId).reduce((n,row)=>n+(state==='catchup'?row.savedCatchUp:row.saved),0);
-      entries=this.#sql(`SELECT n.chat_id AS chatId,n.id,n.count,n.text,s.origin,s.provider,s.model,s.saved_at AS savedAt FROM tree_nodes n LEFT JOIN tree_summary_commits s USING(chat_id,id,count) WHERE n.built_as='summary' AND n.chat_id IN (SELECT value FROM json_each(?)) ${state==='catchup'?"AND s.origin='catchup'":''} ORDER BY COALESCE(s.saved_at,'') DESC,n.chat_id,n.id DESC,n.count DESC LIMIT ? OFFSET ?`).all(selected,limit,offset);
+      entries=this.#sql(`SELECT n.chat_id AS chatId,n.id,n.count,CAST(n.text AS BLOB) AS text,s.origin,s.provider,s.model,s.saved_at AS savedAt FROM tree_nodes n LEFT JOIN tree_summary_commits s USING(chat_id,id,count) WHERE n.built_as='summary' AND n.chat_id IN (SELECT value FROM json_each(?)) ${state==='catchup'?"AND s.origin='catchup'":''} ORDER BY COALESCE(s.saved_at,'') DESC,n.chat_id,n.id DESC,n.count DESC LIMIT ? OFFSET ?`).all(selected,limit,offset);
     }
     return {capturedAt:new Date().toISOString(),totals,chats,entries,state,chatId,offset,total,nextOffset:offset+entries.length<total?offset+entries.length:null};
   }
   async failJob(job,error='Summary unavailable.',{retryAt=0}={}){
     integer(retryAt,'retry deadline');await this.#writable();return this.#transaction(()=>{if(!this.#currentJob(job))return {failed:false,stale:true};const generation=this.#chat(job.chatId).generation;const message=String(error?.message??error).slice(0,400);this.#sql("UPDATE tree_jobs SET state='failed',token=NULL,blocked_generation=?,last_error=?,retry_after=? WHERE chat_id=? AND id=? AND count=?").run(generation,message,retryAt,job.chatId,job.id,job.count);return {failed:true,retryAfterEventGeneration:generation,retryAt};});
   }
+  *#viewEntries(chatId,kind){
+    // Find the first known time in each range and skip undated legacy originals.
+    const dated=this.#sql(`
+      SELECT created_at FROM tree_originals
+      WHERE chat_id=? AND id>=? AND id<? AND created_at<>''
+      ORDER BY id LIMIT 1`);
+    const rows=this.#sql(`
+      SELECT id,count FROM tree_view_entries WHERE chat_id=? AND mode=? ORDER BY id
+    `).iterate(chatId,kind);
+    for(const {id,count} of rows){
+      const date=dated.get(chatId,id,id+count)?.created_at||null;
+      yield {...this.#entry(chatId,id,count),date};
+    }
+  }
+  async #readTurn(chatId,read){
+    identifier(chatId,'chat id');
+    await this.init();
+    this.#db.exec('BEGIN DEFERRED');
+    try{
+      assertJoinedAvailable(this.#db,chatId);
+      return read();
+    }finally{
+      this.#db.exec('ROLLBACK');
+    }
+  }
+  turnPrompt(chatId){
+    return this.#readTurn(chatId,()=>{
+      const total=this.#chat(chatId)?.next_id??0;
+      const formatted=formatChatView({entries:this.#viewEntries(chatId,'turn')});
+      return {...formatted,total};
+    });
+  }
+  #packedVoiceView(chatId, rows) {
+    if (this.#textReader.encoding !== 'utf-8') {
+      return null;
+    }
+    const state = this.#sql(
+      "SELECT bytes FROM tree_views WHERE chat_id=? AND mode='turn'",
+    ).get(chatId);
+    if (!state || state.bytes > VOICE_FRAME_ROWS * 512) {
+      return null;
+    }
+    // The aggregates consume one ordered stream. Negative widths mark pending
+    // ranges. An extra separator forces the row reader for an oversized value.
+    const frame = this.#sql(`
+      SELECT group_concat(id) AS ids, group_concat(width) AS widths,
+        CAST(group_concat(coalesce(body, ''), char(31)) AS BLOB) AS payload
+      FROM (
+        SELECT e.id, CASE WHEN n.text IS NULL THEN -e.count ELSE e.count END AS width,
+          CASE WHEN e.count < 1 OR octet_length(n.text) > 512 THEN char(31)
+            ELSE n.text END AS body
+        ${rows} LIMIT ?
+      )
+    `).get(chatId, VOICE_FRAME_ROWS + 1);
+    if (frame.ids === null) {
+      return {entries: []};
+    }
+    const ids = frame.ids.split(',');
+    const widths = frame.widths.split(',');
+    if (ids.length > VOICE_FRAME_ROWS || ids.length !== widths.length) {
+      return null;
+    }
+
+    const {buffer, byteOffset, byteLength} = frame.payload;
+    const bytes = Buffer.from(buffer, byteOffset, byteLength);
+    // Latin-1 gives one index per byte without decoding every summary.
+    const latin1 = bytes.toString('latin1');
+    const ends = new Uint32Array(ids.length);
+    let start = 0;
+    let previousId = -1;
+    for (let index = 0; index < ends.length; index++) {
+      const id = Number(ids[index]);
+      const width = Number(widths[index]);
+      const end = latin1.indexOf('\x1f', start);
+      if (!Number.isSafeInteger(id) || id <= previousId || !Number.isSafeInteger(width)
+          || !width || (end < 0) !== (index === ends.length - 1)) {
+        return null;
+      }
+      previousId = id;
+      ends[index] = end < 0 ? latin1.length : end;
+      start = ends[index] + 1;
+    }
+    if (!isUtf8(bytes)) {
+      return null;
+    }
+    return {packed: {ids, widths, bytes, latin1, ends}};
+  }
+  voiceView(chatId){
+    return this.#readTurn(chatId,()=>{
+      const rows = `
+        FROM tree_view_entries e LEFT JOIN tree_nodes n USING(chat_id,id,count)
+        WHERE e.chat_id=? AND e.mode='turn' ORDER BY e.id`;
+      const packed = this.#packedVoiceView(chatId, rows);
+      if (packed) {
+        return packed;
+      }
+      const entries = this.#sql(`
+        SELECT e.id,e.count,CAST(n.text AS BLOB) AS text ${rows}
+      `).all(chatId);
+      return {entries};
+    });
+  }
   async view(chatId,{kind='turn'}={}){
-    identifier(chatId,'chat id');if(!['turn','compaction'].includes(kind))throw Error('Invalid chat memory view.');await this.init();
-    const chat=this.#chat(chatId),state=this.#sql('SELECT * FROM tree_views WHERE chat_id=? AND mode=?').get(chatId,kind);
-    if(!chat)return {chatId,kind,entries:[],text:'',bytes:0,revision:0,total:0,compacting:false};
-    // First known time in each range; undated legacy sources are skipped.
-    const dated=this.#sql("SELECT created_at FROM tree_originals WHERE chat_id=? AND id>=? AND id<? AND created_at<>'' ORDER BY id LIMIT 1");
-    const entries=this.#sql('SELECT id,count FROM tree_view_entries WHERE chat_id=? AND mode=? ORDER BY id').all(chatId,kind).map(row=>({...this.#entry(chatId,row.id,row.count),date:dated.get(chatId,row.id,row.id+row.count)?.created_at||null}));
+    identifier(chatId,'chat id');
+    if(!['turn','compaction'].includes(kind)){
+      throw Error('Invalid chat memory view.');
+    }
+    await this.init();
+    assertJoinedAvailable(this.#db,chatId);
+    const chat=this.#chat(chatId);
+    if(!chat){
+      return {chatId,kind,entries:[],text:'',bytes:0,revision:0,total:0,compacting:false};
+    }
+    const state=this.#sql(
+      'SELECT * FROM tree_views WHERE chat_id=? AND mode=?'
+    ).get(chatId,kind);
+    const entries=Array.from(this.#viewEntries(chatId,kind));
     const text=entries.map(entry=>`${entry.id}+${entry.count} ${entry.text}\n`).join('');
-    return {chatId,kind,entries,text,bytes:state.bytes,revision:state.revision,total:chat.next_id,compacting:!!state.compacting,eventGeneration:chat.generation};
+    return {
+      chatId,kind,entries,text,bytes:state.bytes,revision:state.revision,total:chat.next_id,
+      compacting:!!state.compacting,eventGeneration:chat.generation,
+    };
   }
   async zoom(chatId,id,count=1,{offset=0,limit=16000}={}){
     identifier(chatId,'chat id');validRange(id,count);integer(offset,'source offset');integer(limit,'source limit',1,32000);await this.init();
     if(!this.#chat(chatId)||id+count>this.#chat(chatId).next_id)throw Error('Chat memory range does not exist.');
-    if(count>1){const half=count/2;return {chatId,id,count,children:[this.#entry(chatId,id,half),this.#entry(chatId,id+half,half)]};}
-    let row=this.#sql('SELECT * FROM tree_originals WHERE chat_id=? AND id=?').get(chatId,id);
+    if(count>1){assertJoinedAvailable(this.#db,chatId);const half=count/2;return {chatId,id,count,children:[this.#entry(chatId,id,half),this.#entry(chatId,id+half,half)]};}
+    let row=this.#sql('SELECT chat_id,id,event_key,role,kind,created_at,CAST(text AS BLOB) AS text,metadata,source_hash FROM tree_originals WHERE chat_id=? AND id=?').get(chatId,id);
     let redirectedFrom;
     if(row.kind==='duplicate'){
       const target=JSON.parse(row.metadata).duplicateOf;
-      const retained=this.#sql('SELECT * FROM tree_originals WHERE chat_id=? AND id=?').get(chatId,target);
+      const retained=this.#sql('SELECT chat_id,id,event_key,role,kind,created_at,CAST(text AS BLOB) AS text,metadata,source_hash FROM tree_originals WHERE chat_id=? AND id=?').get(chatId,target);
       if(!retained||retained.kind==='duplicate')throw Error('The retained follow-up answer is unavailable.');
       redirectedFrom=id;row=retained;
     }
@@ -502,10 +672,16 @@ export class ChatMemoryTree {
     identifier(chatId,'chat id');integer(offset,'original cursor');integer(limit,'original page size',1,128);await this.init();
     const chat=this.#chat(chatId),snapshot=through===undefined?chat?.next_id??0:integer(through,'original snapshot');
     if(snapshot>(chat?.next_id??0)||offset>snapshot)throw Error('Original cursor exceeds its chat snapshot.');
-    const rows=this.#sql('SELECT id,event_key,role,kind,created_at,text,metadata,source_hash FROM tree_originals WHERE chat_id=? AND id>=? AND id<? ORDER BY id LIMIT ?').all(chatId,offset,snapshot,limit);
+    const rows=this.#sql('SELECT id,event_key,role,kind,created_at,CAST(text AS BLOB) AS text,metadata,source_hash FROM tree_originals WHERE chat_id=? AND id>=? AND id<? ORDER BY id LIMIT ?').all(chatId,offset,snapshot,limit);
     const originals=rows.map(row=>({id:row.id,count:1,eventKey:row.event_key,role:row.role,kind:row.kind,date:row.created_at||null,metadata:JSON.parse(row.metadata),sourceHash:row.source_hash,text:row.text}));
     const next=rows.length?rows.at(-1).id+1:snapshot;
     return {chatId,total:snapshot,snapshot,originals,nextOffset:next<snapshot?next:null};
+  }
+  /** Where each saved user message sits in this chat's memory: message id → first position. */
+  async userAnchors(chatId){
+    identifier(chatId,'chat id');await this.init();const anchors=new Map();
+    for(const row of this.#sql("SELECT id,event_key FROM tree_originals WHERE chat_id=? AND role='user' AND event_key LIKE 'message:%' ORDER BY id").all(chatId)){const messageId=row.event_key.split(':')[1];if(messageId&&!anchors.has(messageId))anchors.set(messageId,row.id);}
+    return anchors;
   }
   async date(chatId,id,count=1){identifier(chatId,'chat id');validRange(id,count);await this.init();const first=this.#sql('SELECT created_at FROM tree_originals WHERE chat_id=? AND id=?').get(chatId,id),last=this.#sql('SELECT created_at FROM tree_originals WHERE chat_id=? AND id=?').get(chatId,id+count-1);if(!first||!last)throw Error('Chat memory range does not exist.');return {chatId,id,count,first:first.created_at||null,last:last.created_at||null};}
   async stats(chatId){
@@ -520,10 +696,10 @@ export class ChatMemoryTree {
     const originals=this.#sql('SELECT id FROM tree_originals WHERE chat_id=? ORDER BY id').all(chatId);
     let valid=originals.length===chat.next_id&&originals.every((row,index)=>row.id===index);const coverage=[];
     for(const kind of ['turn','compaction']){const view=await this.view(chatId,{kind});let next=0;for(const entry of view.entries){if(entry.id!==next)valid=false;next+=entry.count;}if(next!==chat.next_id||bytes(view.text)!==view.bytes)valid=false;coverage.push({kind,covered:next,bytes:view.bytes,entries:view.entries.length});}
-    const oversized=this.#sql('SELECT COUNT(*) AS n FROM tree_nodes WHERE chat_id=? AND text IS NOT NULL AND length(CAST(text AS BLOB))>?').get(chatId,this.options.maxSummaryBytes).n;
+    const oversized=oversizedChatNodes(this.#db,chatId,this.options.maxSummaryBytes);
     return {chatId,valid:valid&&!oversized,originals:originals.length,oversizedNodes:oversized,coverage};
   }
   async removeChat(chatId){identifier(chatId,'chat id');await this.#writable();return this.#transaction(()=>{this.#sql('DELETE FROM tree_migrations WHERE name=?').run(DETERMINISTIC+chatId);const prefix='followup-streams-v1:'+hash(chatId)+':';this.#sql('DELETE FROM tree_migrations WHERE name>=? AND name<?').run(prefix,prefix+'\uffff');return {chatId,removed:!!this.#sql('DELETE FROM tree_chats WHERE chat_id=?').run(chatId).changes};});}
   async clear(){await this.#writable();return this.#transaction(()=>{this.#sql("DELETE FROM tree_migrations WHERE name LIKE 'followup-streams-v1:%'").run();return {removedChats:this.#sql('DELETE FROM tree_chats').run().changes};});}
-  async close(){await this.#repairQueue;if(this.#initializing)await this.#initializing;if(this.#db){this.#db.close();this.#db=null;this.#statements.clear();}}
+  async close(){await this.#repairQueue;if(this.#initializing)await this.#initializing;if(this.#db){this.#db.close();this.#db=null;this.#textReader=null;this.#statements.clear();}}
 }

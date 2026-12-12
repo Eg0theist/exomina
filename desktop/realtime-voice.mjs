@@ -100,13 +100,28 @@ export class SubscriptionRealtimeVoice {
     if(name==='turn-completed'&&typeof details.turnElapsedMs==='number')event.turnElapsedMs=clampTiming(details.turnElapsedMs);
     this.emit({type:'voice.realtime.event',sessionId:state.sessionId,conversationId:state.conversationId,preview:false,event});
   }
-  notification(method,params={}) {
-    const state=this.active?.threadId===params.threadId||method==='runtime/closed'?this.active:this.closing.get(params.threadId);
-    const turn=method==='turn/started'||method==='turn/completed';
-    if(!state||(!method.startsWith('thread/realtime/')&&method!=='runtime/closed'&&!turn))return;
-    if(method!=='runtime/closed'&&(!state.threadId||params.threadId!==state.threadId))return;
-    if(state.phase==='stopping'){
-      if(['thread/realtime/item/completed','thread/realtime/transcript/done'].includes(method))this.emitTranscripts(state,{method,params},method==='thread/realtime/transcript/done'?'native-flat':'native-canonical');
+  notification(method, params = {}) {
+    const runtimeClosed = method === 'runtime/closed';
+    const state = runtimeClosed || this.active?.threadId === params.threadId
+      ? this.active
+      : this.closing.get(params.threadId);
+    if (!state) {
+      return;
+    }
+    const realtime = method.startsWith('thread/realtime/');
+    const turn = method === 'turn/started' || method === 'turn/completed';
+    if (!realtime && !runtimeClosed && !turn) {
+      return;
+    }
+    if (!runtimeClosed && (!state.threadId || params.threadId !== state.threadId)) {
+      return;
+    }
+    if (realtime) {
+      const source = method.startsWith('thread/realtime/transcript/')
+        ? 'native-flat' : 'native-canonical';
+      this.emitTranscripts(state, {method, params}, source);
+    }
+    if (state.phase === 'stopping') {
       return;
     }
     const event=(name,value={})=>this.emit({type:'voice.realtime.event',sessionId:state.sessionId,conversationId:state.conversationId,preview:state.preview,event:{type:name,...value}});
@@ -139,15 +154,24 @@ export class SubscriptionRealtimeVoice {
     }
     if(method==='thread/realtime/itemAdded'&&params.item?.type==='handoff_request')this.timing(state,'handoff-request');
     else if(method==='thread/realtime/sdp'){state.phase='connected';event('sdp',{sdp:params.sdp});}
-    else if(['thread/realtime/item/started','thread/realtime/item/transcript/delta','thread/realtime/item/completed','thread/realtime/transcript/delta','thread/realtime/transcript/done','thread/realtime/itemAdded'].includes(method))this.emitTranscripts(state,{method,params},method.startsWith('thread/realtime/transcript/')?'native-flat':'native-canonical');
     else if(method==='thread/realtime/error'||method==='runtime/closed') {event('error',{message:cleanError(params.message)});this.stop(state.sessionId).catch(()=>{});}
     else if(method==='thread/realtime/closed'){event('closed',{reason:cleanError(params.reason||'Voice ended.')});this.stop(state.sessionId).catch(()=>{});}
   }
-  emitTranscripts(state,event,source) {
-    if(state.preview)return false;
-    const transcripts=state.transcripts.consume(event,{source});
-    for(const transcript of transcripts)this.emit({type:'voice.realtime.event',sessionId:state.sessionId,conversationId:state.conversationId,preview:false,event:transcript});
-    return transcripts.length>0;
+  emitTranscripts(state, event, source) {
+    if (state.preview) {
+      return false;
+    }
+    const transcripts = state.transcripts.consume(event, {
+      source,
+      finalOnly: state.phase === 'stopping',
+    });
+    for (const transcript of transcripts) {
+      this.emit({
+        type: 'voice.realtime.event', sessionId: state.sessionId,
+        conversationId: state.conversationId, preview: false, event: transcript,
+      });
+    }
+    return transcripts.length > 0;
   }
   transcript(sessionId,event) {
     const state=this.active;

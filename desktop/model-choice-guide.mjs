@@ -1,3 +1,13 @@
+// Retire old GPT choices only in Codex pickers. Saved chats, schedules and
+// routing retain their original IDs. New releases come from the provider.
+export function currentPickerModel(provider, id) {
+  if (provider !== 'codex') return true;
+  const version = /^gpt-(\d+)(?:\.(\d+))?(?:-|$)/i.exec(id);
+  if (!version) return true;
+  const major = Number(version[1]), minor = Number(version[2] || 0);
+  return major > 6 || (major === 6 && minor >= 2);
+}
+
 // Starting suggestions, not benchmarks. Only models and efforts reported by the
 // selected connection, and left visible by the user, may be offered by the UI.
 export const MODEL_TASKS = [

@@ -60,6 +60,17 @@ export function mergeChatAsset(conversations, event, provisional) {
   const pending = provisional && (!provisional.id || provisional.id === event.conversationId) ? provisional : null;
   let conversation = conversations.find(item => item.id === event.conversationId);
   if (!conversation && pending) conversation = conversations.find(item => item.id === pending.temporaryId);
+  if (event.messageId) {
+    const index = conversation?.messages?.findIndex(message => message.id === event.messageId && message.role === 'assistant') ?? -1;
+    // A compact or stale chat may not have this reply mounted. The normal
+    // completion refresh will load the persisted attachment on the right reply.
+    if (index < 0) return conversations;
+    const message = conversation.messages[index];
+    if (message.attachments?.some(item => item.id === attachment.id)) return conversations;
+    const messages = [...conversation.messages];
+    messages[index] = { ...message, attachments: [...(message.attachments || []), attachment] };
+    return conversations.map(item => item === conversation ? { ...item, messages } : item);
+  }
   conversation ||= { title: pending?.text?.slice(0, 54) || 'New conversation', provider: pending?.provider || 'codex', messages: pending ? [{ role: 'user', content: pending.text }] : [] };
   const messages = [...(conversation.messages || [])];
   const last = messages.at(-1);

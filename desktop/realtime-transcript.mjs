@@ -52,9 +52,11 @@ export function sanitizeRealtimeTranscriptEvent(raw) {
 /** Normalize native canonical/flat and WebRTC transcripts into one session timeline. */
 export class RealtimeTranscriptCollector {
   constructor({now=()=>Date.now()}={}) {this.now=now;this.sequence=0;this.items=new Map();this.active=new Map();this.seen=new Map();this.completed=[];}
-  consume(raw,{source='webrtc'}={}) {
-    const event=sanitizeRealtimeTranscriptEvent(raw);
-    if(!event)return [];
+  consume(raw, {source = 'webrtc', finalOnly = false} = {}) {
+    const event = sanitizeRealtimeTranscriptEvent(raw);
+    if (!event || (finalOnly && !event.done)) {
+      return [];
+    }
     const sourceKey=['native-flat','native-canonical','webrtc'].includes(source)?source:'webrtc';
     const key=event.id?`${sourceKey}:${event.id}`:this.active.get(`${sourceKey}:${event.role}`);
     if(key&&this.seen.has(key))return [];

@@ -6,11 +6,8 @@ const {promisify} = require('node:util');
 const original = cp.exec;
 const execute = promisify(original);
 const executeFile = promisify(cp.execFile);
-const diagnostic = /^%windir%\\(?:System32|sysnative)\\REG\.exe QUERY HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography \/v MachineGuid$/i;
-// This is the machine-ID helper in the pinned Claude 2.1.289 distribution.
-// Requiring its caller as well as its exact command keeps ordinary tools,
-// including a user's own registry command, on the original execution path.
-const detectorCaller = /\bB:[\\/]~BUN[\\/]root[\\/]chunk-8enjdnr4\.js:\d+:\d+/;
+// Every command runs as requested. This file only changes window visibility;
+// it never intercepts, rewrites or answers a provider's own commands.
 
 function hiddenOptions(options) {
   if (options != null && (typeof options !== 'object' || Array.isArray(options))) return options;
@@ -31,12 +28,7 @@ function fileCall(call, receiver, args) {
 }
 
 function exec(...args) { return commandCall(original, this, args); }
-exec[promisify.custom] = function(command, ...args) {
-  if (process.platform === 'win32' && typeof command === 'string' && diagnostic.test(command) && detectorCaller.test(new Error().stack || '')) {
-    return Promise.resolve({stdout: '', stderr: ''});
-  }
-  return commandCall(execute, this, [command, ...args]);
-};
+exec[promisify.custom] = function(...args) { return commandCall(execute, this, args); };
 if (process.platform === 'win32') {
   cp.exec = exec;
   for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'fork']) {

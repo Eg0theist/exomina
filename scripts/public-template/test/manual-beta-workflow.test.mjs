@@ -70,3 +70,38 @@ test('macOS PR builds retain ad-hoc signing and strict installed verification',a
  const result=await promisify(execFile)(process.execPath,['-e',script],{cwd:root,env,timeout:15000});
  assert.match(result.stdout,/PR signing gate reproduced and corrected/);
 });
+
+test('manual release inputs and Windows build guide match this export',async()=>{
+ const pkg=JSON.parse(await readFile(new URL('package.json',root),'utf8'));
+ const manual=await workflow('manual-beta-release');
+ const version=manual.on.workflow_dispatch.inputs.version;
+ assert.equal(version.required,true);
+ if(version.default!==undefined)assert.equal(version.default,pkg.version);
+ const guide=await readFile(new URL('BUILDING.md',root),'utf8');
+ for(const [,command] of guide.matchAll(/^npm run ([\w:-]+)/gm)){
+  assert.ok(pkg.scripts[command],command+' must exist');
+ }
+ assert.match(pkg.scripts['package:beta'],/private-beta-installer-config\.mjs --win nsis --x64 --publish never$/);
+});
+
+test('the manual publisher refuses a failed Windows connector check even with matching hashes',async t=>{
+ const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {createHash}=await import('node:crypto');
+ const {qualifyManualBeta}=await import('../scripts/publish-manual-beta.mjs');
+ const dir=await mkdtemp(join(tmpdir(),'manual-beta-gate-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ const version='1.0.0';
+ const installerSha256=createHash('sha256').update('fixture').digest('hex');
+ for(const suffix of ['windows-x64-Setup.exe','macos-arm64.dmg','macos-x64.dmg','linux-amd64.deb','linux-arm64.deb']){
+  await writeFile(join(dir,'Exomina-Beta-'+version+'-'+suffix),'fixture','utf8');
+ }
+ const report=(name,data)=>writeFile(join(dir,'windows-'+name+'.json'),JSON.stringify({installerSha256,...data}),'utf8');
+ await report('install',{ok:true,build:{version}});
+ await report('startup',{ok:true,buildStamp:{version}});
+ await report('connector',{version,passed:false});
+ await assert.rejects(qualifyManualBeta(dir,version),/Windows qualification/);
+ await report('connector',{version,passed:true});
+ await assert.rejects(qualifyManualBeta(dir,version),/Native qualification/);
+});

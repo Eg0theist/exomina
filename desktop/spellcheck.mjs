@@ -33,8 +33,16 @@ export function applySpellcheck(session, value, preferred = []) {
 }
 
 /** Native context menu with spelling suggestions and standard edit actions. */
-export function attachContextMenu(webContents, { Menu, clipboard, getSpellcheck, setSpellcheckEnabled }) {
+export function attachContextMenu(webContents, { Menu, clipboard, getSpellcheck, setSpellcheckEnabled,
+  onError = () => console.warn('A native context-menu action could not finish.'),
+}) {
+  // Native menu dispatch does not await callbacks. Keep the error hook terminal,
+  // including an asynchronous or faulty reporter, without logging copied values.
+  const reportError = error => {
+    try { return Promise.resolve(onError(error)).catch(() => {}); } catch { /* The reporter must not escape native dispatch. */ }
+  };
   webContents.on('context-menu', (_event, params) => {
+    if (webContents.isDestroyed()) return;
     const template = [];
     if (params.misspelledWord) {
       for (const suggestion of params.dictionarySuggestions.slice(0, 5)) template.push({ label: suggestion, click: () => webContents.replaceMisspelling(suggestion) });
@@ -48,6 +56,15 @@ export function attachContextMenu(webContents, { Menu, clipboard, getSpellcheck,
         { label: 'Check spelling', type: 'checkbox', checked: getSpellcheck().enabled !== false, click: item => setSpellcheckEnabled(item.checked) });
     } else if (params.selectionText?.trim()) template.push({ role: 'copy' }, { role: 'selectAll' });
     if (params.linkURL && /^https?:/i.test(params.linkURL)) template.push(...(template.length ? [{ type: 'separator' }] : []), { label: 'Copy link address', click: () => clipboard.writeText(params.linkURL) });
+    for (const item of template) if (item.click) {
+      const click = item.click;
+      item.click = function (...args) {
+        if (webContents.isDestroyed()) return;
+        return Promise.resolve().then(() => {
+          if (!webContents.isDestroyed()) return Reflect.apply(click, this, args);
+        }).catch(reportError);
+      };
+    }
     if (template.length) Menu.buildFromTemplate(template).popup();
   });
 }

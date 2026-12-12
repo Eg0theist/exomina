@@ -21,12 +21,16 @@ export function parseBlocks(text) {
   const all = lines(text), blocks = [];
   for (let i = 0; i < all.length;) {
     const line = all[i], value = line.value;
-    const fence = value.match(/^(\s*)(```+|~~~+)\s*([\w+#.-]*)\s*$/);
-    if (fence) {
+    // Info strings may carry opaque annotations. A backtick anywhere in a
+    // backtick fence's suffix instead denotes inline/literal text, not a fence.
+    const fence = value.match(/^(\s*)(`{3,}|~{3,})([\s\S]*)$/);
+    if (fence && (fence[2][0] !== '`' || !fence[3].includes('`'))) {
+      const language = fence[3].trim().match(/^\S*/)[0];
+      const languageAt = language ? value.indexOf(language, fence[1].length + fence[2].length) : 0;
       const close = new RegExp(`^\\s*${fence[2][0] === '`' ? '`' : '~'}{${fence[2].length},}\\s*$`);
       let j = i + 1; while (j < all.length && !close.test(all[j].value)) j++;
       const body = all.slice(i + 1, j);
-      blocks.push({ type: 'code', language: fence[3], text: body.map(item => item.value).join('\n'), start: body[0]?.start ?? line.start + value.length, languageStart: line.start + value.indexOf(fence[3]) });
+      blocks.push({ type: 'code', language, text: body.map(item => item.value).join('\n'), start: body[0]?.start ?? line.start + value.length, languageStart: line.start + languageAt });
       i = Math.min(all.length, j + 1); continue;
     }
     if (!value.trim()) { i++; continue; }

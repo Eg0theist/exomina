@@ -2,9 +2,13 @@ import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from '
 import {createPortal} from 'react-dom';
 import {ChevronDown, Columns2, ExternalLink, GripVertical, MoreHorizontal, RotateCcw, X} from 'lucide-react';
 import {api} from './transport.js';
-import {WORKFLOW_PANELS, WORKFLOW_PANEL_LABELS, createWorkflowLayout, createWorkflowPreset, workflowDropIndex, normalizeWorkflowLayout, moveWorkflowPanel, removeWorkflowPanel, setWorkflowActive, floatWorkflowPanel, readWorkflowPreferences, writeWorkflowPreferences} from './workflow-layout.js';
+import {
+  WORKFLOW_PANELS, WORKFLOW_PANEL_LABELS, createWorkflowLayout, createWorkflowPreset,
+  workflowDropIndex, normalizeWorkflowLayout, moveWorkflowPanel, removeWorkflowPanel,
+  getWorkflowPanelPosition, setWorkflowPanelPosition, setWorkflowActive, floatWorkflowPanel,
+  readWorkflowPreferences, writeWorkflowPreferences,
+} from './workflow-layout.js';
 import './workflow-workspace.css';
-import {LayoutPreview} from './WorkspaceMap.jsx';
 
 const labels=WORKFLOW_PANEL_LABELS;
 const groups=['right','bottom'];
@@ -42,8 +46,17 @@ export function useWorkflowWorkspace({available=false,suspended=false,onError}) 
     setWindows(previous=>{const next={...previous};delete next[panel];return next;});
     try{await api.invoke('workspace.window.close',{id:item.id});}catch{try{item.child.close();}catch{}}
   },[]);
-  const move=useCallback((panel,group,index)=>{panelGeneration.current[panel]=(panelGeneration.current[panel]||0)+1;changeLayout(layout=>moveWorkflowPanel(layout,panel,group,index));closeWindow(panel);},[changeLayout,closeWindow]);
-  const hide=useCallback(panel=>{panelGeneration.current[panel]=(panelGeneration.current[panel]||0)+1;changeLayout(layout=>removeWorkflowPanel(layout,panel));closeWindow(panel);},[changeLayout,closeWindow]);
+  const updatePanel=useCallback((panel,update)=>{
+    panelGeneration.current[panel]=(panelGeneration.current[panel]||0)+1;
+    changeLayout(update);
+    closeWindow(panel);
+  },[changeLayout,closeWindow]);
+  const move=useCallback((panel,group,index)=>updatePanel(panel,
+    layout=>moveWorkflowPanel(layout,panel,group,index)),[updatePanel]);
+  const hide=useCallback(panel=>updatePanel(panel,
+    layout=>removeWorkflowPanel(layout,panel)),[updatePanel]);
+  const setPanelPosition=useCallback((panel,position)=>updatePanel(panel,
+    layout=>setWorkflowPanelPosition(layout,panel,position)),[updatePanel]);
   const hasPanel=panel=>groups.some(name=>preferences.current.groups[name].panels.includes(panel))||preferences.current.floating.some(item=>item.panel===panel);
   const show=useCallback(panel=>{
     const current=preferencesRef.current.current;
@@ -114,7 +127,7 @@ export function useWorkflowWorkspace({available=false,suspended=false,onError}) 
     layout.floating=layout.floating.map(item=>({...item,bounds:windowsRef.current[item.panel]?boundsOf(windowsRef.current[item.panel].child):item.bounds}));
     return layout;
   };
-  return {available,enabled,active,suspended,layout:preferences.current,saved:preferences.saved,windows,menuOpen,setMenuOpen,panelMenuOpen,setPanelMenuOpen,resizing,setResizing,changeLayout,move,hide,show,dock,detach:openFloating,hasPanel,reset,restore,preset,
+  return {available,enabled,active,suspended,layout:preferences.current,saved:preferences.saved,windows,menuOpen,setMenuOpen,panelMenuOpen,setPanelMenuOpen,resizing,setResizing,changeLayout,move,hide,setPanelPosition,show,dock,detach:openFloating,hasPanel,reset,restore,preset,
     visible:panel=>active&&(groups.some(name=>preferences.current.groups[name].active===panel)||!!windows[panel]),
     browserOwner:active?windows.browser?.id||null:null,
     save:name=>{const title=name.trim().slice(0,60);if(!title)return;const layout=snapshot();commit(previous=>({...previous,saved:[...previous.saved.filter(item=>item.name.toLocaleLowerCase()!==title.toLocaleLowerCase()),{name:title,layout}].slice(-20)}));},
@@ -122,19 +135,170 @@ export function useWorkflowWorkspace({available=false,suspended=false,onError}) 
   };
 }
 
+const presets=[
+  {id:'chat-only',title:'Chat only'},
+  {id:'research',title:'Research',hint:'Browser right, Notes below'},
+  {id:'writing',title:'Writing',hint:'Notes right, Projects & prompts below'},
+  {id:'coding',title:'Coding',hint:'Browser and Projects & prompts right, Terminal below'},
+].map(preset=>({...preset,layout:createWorkflowPreset(preset.id)}));
+
 export function WorkflowControls({workspace,standard=false}) {
-  const [name,setName]=useState(''),[selected,setSelected]=useState(''),[status,setStatus]=useState('');
-  const wrapper=useRef(null),popup=useRef(null),position=usePopupAnchor(workspace.menuOpen,wrapper,350);
-  useEffect(()=>{if(!workspace.menuOpen)return;const dismiss=event=>{if(!wrapper.current?.contains(event.target)&&!popup.current?.contains(event.target))workspace.setMenuOpen(false);};document.addEventListener('pointerdown',dismiss);return()=>document.removeEventListener('pointerdown',dismiss);},[workspace.menuOpen]);
+  const [name,setName]=useState(''),[selected,setSelected]=useState(''),
+    [status,setStatus]=useState('');
+  const wrapper=useRef(null),popup=useRef(null),trigger=useRef(null),closeButton=useRef(null);
+  const position=usePopupAnchor(workspace.menuOpen,wrapper,410);
+  const {layout}=workspace;
+
+  useEffect(()=>{
+    if(!workspace.menuOpen)return;
+    const dismiss=event=>{
+      if(!wrapper.current?.contains(event.target)&&!popup.current?.contains(event.target)){
+        workspace.setMenuOpen(false);
+      }
+    };
+    closeButton.current?.focus({preventScroll:true});
+    document.addEventListener('pointerdown',dismiss);
+    return()=>document.removeEventListener('pointerdown',dismiss);
+  },[workspace.menuOpen,workspace.setMenuOpen]);
+
   if(!workspace.available)return null;
-  return <div className="workflow-controls" ref={wrapper} onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();workspace.setMenuOpen(false);wrapper.current?.querySelector('button')?.focus();}}}>
-    <button type="button" className={`browser-toggle workflow-trigger ${workspace.enabled?'active':''}`} aria-label="Workspaces" aria-haspopup="dialog" aria-expanded={workspace.menuOpen} disabled={workspace.suspended} onClick={()=>workspace.setMenuOpen(!workspace.menuOpen)}><Columns2 size={15}/><span>{standard?'Layout':'Workspaces'}</span><ChevronDown size={12}/></button>
-    {workspace.menuOpen&&createPortal(<section className="workflow-menu" style={position} ref={popup} role="dialog" aria-label="Workflow workspaces"><div className="workflow-menu-heading"><strong>Workspace layout</strong><button type="button" className="icon-button" aria-label="Close workspaces" onClick={()=>workspace.setMenuOpen(false)}><X size={16}/></button></div><p>Choose a starting layout, then drag panel tabs where you want them. Your chat stays open.</p>
-      <div className="workflow-presets" aria-label="Starting layouts">{[['research','Research','Browser beside chat, notes below'],['writing','Writing','Notes beside chat, projects below'],['coding','Coding','Browser beside chat, terminal below']].map(([id,title,hint])=><button type="button" key={id} className="secondary-button" title={hint} onClick={()=>{workspace.preset(id);workspace.setMenuOpen(false);}}><LayoutPreview kind={id}/><strong>{title}</strong><span>{hint}</span></button>)}</div>
-      {!workspace.enabled?<button type="button" className="secondary-button" onClick={()=>workspace.changeLayout(layout=>({...layout,enabled:true}))}>Customize workspace</button>:<><label>Visible panels</label><div className="workflow-panel-switches">{WORKFLOW_PANELS.map(panel=><label key={panel}><input type="checkbox" checked={workspace.hasPanel(panel)} onChange={event=>event.target.checked?workspace.show(panel):workspace.hide(panel)}/>{labels[panel]}</label>)}</div><p className="workflow-menu-hint">Drag tabs to another tab group or the highlighted right/bottom areas. The ↗ button opens a separate window. Drag its panel header back to dock it. The tab menu offers the same moves.</p></>}
-      <form onSubmit={event=>{event.preventDefault();if(!name.trim())return;workspace.save(name);setSelected(name.trim().slice(0,60));setStatus('Workspace saved.');}}><label>Save this arrangement<input aria-label="Workspace name" maxLength={60} value={name} onChange={event=>setName(event.target.value)} placeholder="Name your layout…"/></label><button type="submit" className="secondary-button" disabled={!name.trim()}>Save workspace</button></form>
-      {!!workspace.saved.length&&<div className="workflow-saved"><label>Saved workspace<select aria-label="Saved workspace" value={selected} onChange={event=>{setSelected(event.target.value);setStatus('');}}><option value="">Choose a workspace</option>{workspace.saved.map(item=><option key={item.name}>{item.name}</option>)}</select></label><div><button type="button" className="secondary-button" disabled={!selected} onClick={()=>{workspace.restore(selected);setStatus('Workspace restored.');}}>Restore workspace</button><button type="button" className="text-button" disabled={!selected} onClick={()=>{workspace.deleteSaved(selected);setSelected('');setStatus('Saved workspace deleted.');}}>Delete saved workspace</button></div></div>}
-      <button type="button" className="text-button workflow-reset" onClick={()=>{workspace.reset();setStatus('Default layout restored. Your saved workspaces are kept.');}}><RotateCcw size={14}/>Reset layout</button>{status&&<p role="status">{status}</p>}
+  const currentPreset=layout.enabled&&!layout.floating.length&&presets.find(preset=>
+    groups.every(group=>{
+      const panels=layout.groups[group].panels;
+      const expected=preset.layout.groups[group].panels;
+      return panels.length===expected.length&&panels.every((panel,index)=>panel===expected[index]);
+    }));
+  const currentTitle=currentPreset?.title||(layout.enabled?'Custom':'Default');
+  const closeMenu=()=>{
+    workspace.setMenuOpen(false);
+    trigger.current?.focus({preventScroll:true});
+  };
+  const applyPreset=id=>{
+    workspace.preset(id);
+    setStatus('');
+    closeMenu();
+  };
+
+  return <div className="workflow-controls" ref={wrapper} onKeyDown={event=>{
+    if(event.key!=='Escape'||!workspace.menuOpen)return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeMenu();
+  }}>
+    <button type="button" ref={trigger}
+      className={`browser-toggle workflow-trigger ${workspace.enabled?'active':''}`}
+      aria-label="Workspaces" aria-haspopup="dialog" aria-expanded={workspace.menuOpen}
+      disabled={workspace.suspended} onClick={()=>workspace.setMenuOpen(!workspace.menuOpen)}>
+      <Columns2 size={15}/><span>{standard?'Layout':'Workspaces'}</span><ChevronDown size={12}/>
+    </button>
+    {workspace.menuOpen&&createPortal(<section className="workflow-menu" style={position}
+      ref={popup} role="dialog" aria-label="Workflow workspaces" onKeyDown={event=>{
+        if(event.key!=='Tab')return;
+        const edge=event.shiftKey?closeButton.current:popup.current?.querySelector('.workflow-reset');
+        if(event.target!==edge)return;
+        event.preventDefault();
+        closeMenu();
+      }}>
+      <div className="workflow-menu-heading">
+        <strong>Workspace layout</strong>
+        <button type="button" ref={closeButton} className="icon-button"
+          aria-label="Close workspaces" onClick={closeMenu}><X size={16}/></button>
+      </div>
+      <div className="workflow-layout-status">
+        <span aria-live="polite">Current layout <strong>{currentTitle}</strong></span>
+        <button type="button" className="secondary-button"
+          aria-pressed={currentPreset?.id==='chat-only'} onClick={()=>applyPreset('chat-only')}>
+          Chat only
+        </button>
+      </div>
+      <div className="workflow-presets" role="group" aria-label="Starting layouts">
+        {presets.slice(1).map(({id,title,hint,layout:presetLayout})=>
+          <button type="button" key={id} className="secondary-button" title={hint}
+            aria-pressed={currentPreset?.id===id} onClick={()=>applyPreset(id)}>
+            <strong>{title}</strong>
+            <span className="workflow-preset-preview" aria-hidden="true">
+              <span className="workflow-preview-chat">Chat</span>
+              {groups.map(group=>
+                <span key={group} className={`workflow-preview-${group}`}>
+                  {presetLayout.groups[group].panels.map(panel=>
+                    <span key={panel}>{panel==='workbench'?'Projects':labels[panel]}</span>)}
+                </span>)}
+            </span>
+          </button>)}
+      </div>
+      <div className="workflow-panel-switches" role="group" aria-label="Panel positions">
+        {WORKFLOW_PANELS.map(panel=>{
+          const place=getWorkflowPanelPosition(layout,panel);
+          const group=layout.groups[place];
+          const docked=!!group;
+          const activeTab=group?.panels.length>1&&group.active===panel;
+          return <div className="workflow-panel-position" key={panel}>
+            <label>
+              <span>{labels[panel]}{activeTab&&<small>Active tab</small>}</span>
+              <select aria-label={`${labels[panel]} position`} value={place}
+                onChange={event=>{
+                  workspace.setPanelPosition(panel,event.target.value);
+                  setStatus('');
+                }}>
+                <option value="hidden">Hidden</option>
+                <option value="right">Right</option>
+                <option value="bottom">Below</option>
+                {place==='floating'&&<option value="floating" disabled>Detached</option>}
+              </select>
+            </label>
+            {docked&&<button type="button" className="icon-button"
+              aria-label={`Detach ${labels[panel]}`} title="Open in separate window"
+              onClick={()=>{closeMenu();workspace.detach(panel);}}>
+              <ExternalLink size={14}/>
+            </button>}
+          </div>;
+        })}
+      </div>
+      <p className="workflow-menu-hint">
+        {layout.enabled
+          ?'Drag panel tabs to rearrange them, or drag a detached panel’s header back to dock it.'
+          :'Choose a panel position to start with just that panel.'}
+      </p>
+      <form onSubmit={event=>{
+        event.preventDefault();
+        if(!name.trim())return;
+        workspace.save(name);
+        setSelected(name.trim().slice(0,60));
+        setStatus('Workspace saved.');
+      }}>
+        <label>Save this arrangement
+          <input aria-label="Workspace name" maxLength={60} value={name}
+            onChange={event=>setName(event.target.value)} placeholder="Name your layout…"/>
+        </label>
+        <button type="submit" className="secondary-button" disabled={!name.trim()}>
+          Save workspace
+        </button>
+      </form>
+      {!!workspace.saved.length&&<div className="workflow-saved">
+        <label>Saved workspace
+          <select aria-label="Saved workspace" value={selected}
+            onChange={event=>{setSelected(event.target.value);setStatus('');}}>
+            <option value="">Choose a workspace</option>
+            {workspace.saved.map(item=><option key={item.name}>{item.name}</option>)}
+          </select>
+        </label>
+        <div>
+          <button type="button" className="secondary-button" disabled={!selected} onClick={()=>{
+            workspace.restore(selected);
+            setStatus('Workspace restored.');
+          }}>Restore workspace</button>
+          <button type="button" className="text-button" disabled={!selected} onClick={()=>{
+            workspace.deleteSaved(selected);
+            setSelected('');
+            setStatus('Saved workspace deleted.');
+          }}>Delete saved workspace</button>
+        </div>
+      </div>}
+      <button type="button" className="text-button workflow-reset" onClick={()=>{
+        workspace.reset();
+        setStatus('Default layout restored. Your saved workspaces are kept.');
+      }}><RotateCcw size={14}/>Reset layout</button>
+      {status&&<p role="status">{status}</p>}
     </section>,document.body)}
   </div>;
 }

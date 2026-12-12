@@ -9,6 +9,9 @@ import {EventEmitter} from 'node:events';
 import {Updater,readStamp,STAMP,canPromoteInstalledSource} from '../desktop/updates.mjs';
 import {readUpdateState,writeUpdateState} from '../desktop/update-state.mjs';
 import {PermissionPolicy,hostAction} from '../desktop/permissions.mjs';
+import {programImageHash} from '../desktop/update-holds.mjs';
+import {localReceiptBytes,localReceiptPath,hashReceipt} from '../desktop/local-update-receipt.mjs';
+import {packageInventory} from '../desktop/update-package.mjs';
 
 async function layout({installed,staged,shipped=true}={}){
   const home=await mkdtemp(path.join(tmpdir(),'exomina-update-'));
@@ -22,6 +25,21 @@ async function layout({installed,staged,shipped=true}={}){
   return {home,stateDir,build,updater,calls,cleanup:()=>rm(home,{recursive:true,force:true})};
 }
 const A={id:'aaaaaaaa-1111',version:'0.4.0',builtAt:'2026-10-01T10:00:00.000Z'},B={id:'bbbbbbbb-2222',version:'0.4.0',builtAt:'2026-10-06T10:00:00.000Z'};
+
+test('current-user handoff keeps Source and profile at home while installing program elsewhere',{skip:process.platform!=='win32'},async()=>{
+  const t=await layout({installed:A,staged:B});
+  try{
+    t.updater.localAppData=path.join(t.home,'SyntheticLocal');
+    const status=await t.updater.status();assert.equal(status.installation.mode,'current-user');
+    await t.updater.launch({expectedBuildId:B.id});
+    const {args}=t.calls[0];assert.ok(args.includes('-CurrentUser'));
+    assert.equal(args[args.indexOf('-InstallHome')+1],status.installation.installHome);
+    assert.equal(args[args.indexOf('-ProfileHome')+1],t.home);
+    assert.equal(args[args.indexOf('-PreviousApp')+1],t.updater.appDir);
+    assert.equal(args[args.indexOf('-Build')+1],t.build);
+    assert.equal(args[args.indexOf('-Installer')+1],t.updater.installer);
+  }finally{await t.cleanup();}
+});
 
 test('a differently stamped packaged build is an available update', async()=>{
   const t=await layout({installed:A,staged:B});
@@ -58,12 +76,12 @@ test('launch awaits the hidden shipped runner, records it, and blocks a second r
   try{
     await t.updater.launch({conversationId:'chat-1'});
     assert.equal(t.calls.length,1);const {args,options}=t.calls[0];
-    assert.equal(options.detached,true);assert.equal(options.windowsHide,true);
-    assert.equal(options.env.ELECTRON_RUN_AS_NODE,'1');
-    assert.equal(t.calls[0].command,path.join(t.build,'Exomina.exe'));
-    assert.ok(args[0].endsWith('update-launcher.cjs'));
+    // Windows PowerShell does not run when created detached; the coordinator relays itself instead.
+    assert.equal(options.detached,false);assert.equal(options.windowsHide,true);assert.equal(args[args.indexOf('-File')+2],'-Relay');
+    assert.equal(options.env.ELECTRON_RUN_AS_NODE,undefined);
+    assert.equal(t.calls[0].command,t.updater.powershell);
     assert.ok(!args.includes('Bypass'));
-    assert.ok(args[args.indexOf('-File')+1].endsWith(path.join('app.asar.unpacked','desktop','update-runner.ps1')));
+    assert.equal(args[args.indexOf('-File')+1],path.join(t.updater.appDir,'resources','app.asar.unpacked','desktop','update-supervisor.ps1'));
     // The elevated installer comes from the protected App folder, never from Source.
     assert.ok(args[args.indexOf('-Installer')+1].startsWith(path.join(t.home,'App')));
     assert.equal(args[args.indexOf('-Build')+1],t.build);assert.equal(args[args.indexOf('-BuildId')+1],B.id);
@@ -71,6 +89,113 @@ test('launch awaits the hidden shipped runner, records it, and blocks a second r
     assert.equal((await t.updater.status()).inProgress,true);
     const other=new Updater({...t.updater,resourcesDir:path.join(t.home,'App','resources'),spawnImpl:()=>{throw Error('second runner');}});
     await other.launch();
+  }finally{await t.cleanup();}
+});
+
+test('withdrawal rejects the same build and the same executable under a new stamp',async t=>{
+  const f=await layout({installed:A,staged:B});t.after(f.cleanup);
+  const release=path.dirname(f.build),entry={id:B.id,exeSha256:await programImageHash(f.build),at:new Date().toISOString()};
+  await writeFile(path.join(release,'withheld-updates.json'),JSON.stringify({format:1,builds:[entry]}));
+  assert.equal((await f.updater.status()).available,false);
+  await writeFile(path.join(f.build,STAMP),JSON.stringify({...B,id:'replacement-stamp'}));
+  await assert.rejects(f.updater.launch(),/withdrawn for security review/);
+  assert.equal(f.calls.length,0);
+  await assert.rejects(readFile(path.join(f.stateDir,'pending-update.json')),{code:'ENOENT'});
+});
+
+test('the recovery window stays open if the normal installation lost its executable',async t=>{
+  const f=await layout({installed:A,staged:B});t.after(f.cleanup);
+  const recovery=path.join(f.home,'App.previous-'+'a'.repeat(32));
+  await fs.cp(f.updater.appDir,recovery,{recursive:true});
+  f.updater.appDir=recovery;f.updater.merge.appDir=recovery;
+  await assert.rejects(f.updater.launch(),/incomplete.*Recovery will stay open/);
+  assert.equal(f.calls.length,0);
+  await assert.rejects(readFile(path.join(f.stateDir,'pending-update.json')),{code:'ENOENT'});
+});
+
+test('a current-user update from Recovery replaces a normal installation that only lost files',async t=>{
+  const f=await layout({installed:A,staged:B});t.after(f.cleanup);
+  const canonical=f.updater.appDir,recovery=path.join(f.home,'App.previous-'+'a'.repeat(32));
+  await writeFile(path.join(canonical,'Exomina.exe'),'installed program');
+  const inventory=await f.updater.merge.programTree(canonical);
+  await writeFile(path.join(canonical,'exomina.program.json'),JSON.stringify({schema:1,buildId:A.id,files:inventory.map(file=>({path:file.path,length:file.size,sha256:Buffer.from(file.sha256,'hex').toString('base64')}))}));
+  await fs.cp(canonical,recovery,{recursive:true});
+  f.updater.appDir=recovery;f.updater.merge.appDir=recovery;
+  f.updater.installPlan=()=>({mode:'current-user',installHome:f.home,profileHome:f.home,previousApp:recovery,migrating:false});
+  // Changed program files are customizations: preserved, and the update stops.
+  await writeFile(path.join(canonical,'Exomina.exe'),'customized program');
+  await assert.rejects(f.updater.launch(),/customized: Exomina\.exe/);
+  assert.equal(f.calls.length,0);
+  // Protection software removed the executable: the installer repairs from Recovery.
+  await rm(path.join(canonical,'Exomina.exe'));
+  await f.updater.launch();
+  assert.equal(f.calls.length,1);
+  const {args}=f.calls[0];
+  assert.equal(args[args.indexOf('-PreviousApp')+1],recovery);
+  assert.ok(args.includes('-CurrentUser'));
+});
+
+test('the update coordinator never inherits a PowerShell 7 module path',async t=>{
+  const f=await layout({installed:A,staged:B});t.after(f.cleanup);
+  const saved=Object.entries(process.env).filter(([key])=>key.toLowerCase()==='psmodulepath');
+  t.after(()=>{for(const [key] of Object.entries(process.env).filter(([key])=>key.toLowerCase()==='psmodulepath'))delete process.env[key];for(const [key,value] of saved)process.env[key]=value;});
+  process.env.PSModulePath='C:\\Users\\someone\\Documents\\PowerShell\\Modules;C:\\Program Files\\PowerShell\\7\\Modules';
+  await f.updater.launch();
+  const {env}=f.calls[0].options;
+  assert.deepEqual(Object.keys(env).filter(key=>key.toLowerCase()==='psmodulepath'),[]);
+  assert.equal(env.ELECTRON_RUN_AS_NODE,undefined);
+  assert.equal(env.PATH??env.Path,process.env.PATH??process.env.Path);
+});
+
+test('modern local updates pin the tested inventory through installer handoff',async t=>{
+  const f=await layout({installed:A,staged:{...B,localQualification:1}});t.after(f.cleanup);
+  const release=path.dirname(f.build),receipt=localReceiptPath(release,B.id);
+  await assert.rejects(f.updater.launch(),/receipt is missing/);
+  const tool=path.join(f.build,'component.bin');
+  await writeFile(tool,'tested bytes');
+  const bytes=localReceiptBytes(B.id,await packageInventory(f.build));
+  await writeFile(receipt,bytes,'utf8');await rm(tool);
+  await assert.rejects(f.updater.launch(),/differs from its tested files/);
+  await writeFile(tool,'altered data');
+  await assert.rejects(f.updater.launch(),/differs from its tested files/);
+  assert.equal(f.calls.length,0);
+  await writeFile(tool,'tested bytes');await f.updater.launch();
+  const args=f.calls[0].args;
+  assert.equal(args[args.indexOf('-ExpectedManifest')+1],receipt);
+  assert.equal(args[args.indexOf('-ExpectedManifestHash')+1],hashReceipt(bytes));
+});
+
+test('a changed expectedBuildId refuses launch before recording or spawning an updater',async()=>{
+  const t=await layout({installed:A,staged:B});
+  try{
+    await assert.rejects(t.updater.launch({conversationId:'chat-1',expectedBuildId:'approved-other-build'}),/staged update changed after restart approval/);
+    assert.equal(t.calls.length,0);assert.equal(t.updater.launched,false);
+    await assert.rejects(readFile(path.join(t.stateDir,'pending-update.json'),'utf8'),{code:'ENOENT'});
+    assert.equal((await t.updater.status()).staged.id,B.id);
+    // A refused stale approval must not poison a later, correctly bound handoff.
+    await t.updater.launch({conversationId:'chat-1',expectedBuildId:B.id});
+    assert.equal(t.calls.length,1);
+    assert.equal(t.calls[0].args[t.calls[0].args.indexOf('-BuildId')+1],B.id);
+  }finally{await t.cleanup();}
+});
+
+test('merged updates bind the selected release and the distinct approved package identity',async()=>{
+  const t=await layout({installed:A,staged:B}),merged={...B,id:'cccccccc-3333'};
+  try{
+    const selected=await t.updater.status();
+    t.updater.status=async()=>({...selected,merge:{required:true}});
+    t.updater.merge.approvedBuild=async current=>{
+      assert.equal(current.staged.id,B.id);
+      return {buildPath:t.build,staged:merged,receipt:path.join(t.stateDir,'merge-receipt.json'),receiptHash:'a'.repeat(64)};
+    };
+    await assert.rejects(t.updater.launch({conversationId:'chat-merged',expectedReleaseId:B.id,expectedBuildId:'wrong-merged-build'}),/prepared update differs from the approved build/);
+    assert.equal(t.calls.length,0);
+    await assert.rejects(readFile(path.join(t.stateDir,'pending-update.json'),'utf8'),{code:'ENOENT'});
+    await t.updater.launch({conversationId:'chat-merged',expectedReleaseId:B.id,expectedBuildId:merged.id});
+    assert.equal(t.calls.length,1);
+    const {args}=t.calls[0];assert.equal(args[args.indexOf('-BuildId')+1],merged.id);
+    const pending=JSON.parse(await readFile(path.join(t.stateDir,'pending-update.json'),'utf8'));
+    assert.equal(pending.buildId,merged.id);assert.equal(pending.conversationId,'chat-merged');
   }finally{await t.cleanup();}
 });
 

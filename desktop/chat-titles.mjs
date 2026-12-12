@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { normalizeChatTitle } from './chat-management.mjs';
 import { getProvider } from './provider-catalog.mjs';
+import { backgroundApiModel } from './model-tiers.mjs';
 
 const MAX_WORDS = 8;
 const MAX_LENGTH = 60;
@@ -59,9 +60,11 @@ export function canGenerateTitle(chat) {
  * a connected account; falls back to an offline heuristic. Never blocks a reply.
  */
 export class TitleService {
-  constructor({ getProviders, getApiAgent, getConnections, timeout = 45000 }) {
-    Object.assign(this, { getProviders, getApiAgent, getConnections, timeout });
+  constructor({ getProviders, getApiAgent, getConnections, getChosenModel = () => '', timeout = 45000 }) {
+    Object.assign(this, { getProviders, getApiAgent, getConnections, getChosenModel, timeout });
     this.pending = new Map();
+    // Light API models an account refused this session; later requests go straight to the chosen model.
+    this.lightRefused = new Set();
   }
   candidates(preferred) {
     const connected = (this.getConnections() || []).filter(item => item.connected || item.configured);
@@ -73,35 +76,85 @@ export class TitleService {
     return [...new Set(order)].filter(id => ids.includes(id) && this.supports(id));
   }
   supports(id) { return id === 'claude' || id === 'codex' || getProvider(id)?.mode === 'api'; }
-  async ask(provider, prompt) {
+  async ask(provider, prompt, canSend) {
     if (provider === 'claude' || provider === 'codex') return this.getProviders().oneShot(provider, prompt, { timeout: this.timeout });
     const agent = this.getApiAgent();
     if (!agent) throw new Error('No API runner.');
+    // Background work runs on the provider's light model; the chat's own model is the fallback.
+    const light = backgroundApiModel(provider, this.getChosenModel(provider)), key = provider + '\n' + light;
+    let lightFailed = false;
+    if (light && !this.lightRefused.has(key)) {
+      try {
+        const result = await agent.run({ provider, conversationId: `title-${randomUUID()}`, prompt, model: light, ephemeral: true });
+        if (result?.text?.trim()) return result.text;
+      } catch { lightFailed = true; }
+    }
+    if (canSend && !canSend()) {
+      return '';
+    }
     const result = await agent.run({ provider, conversationId: `title-${randomUUID()}`, prompt, ephemeral: true });
+    // Only a working fallback shows the light model itself was the problem, not the network.
+    if (lightFailed) this.lightRefused.add(key);
     return result?.text || '';
   }
   /** Any short tool-less request, with the same provider order (style guides). */
-  async askAny(prompt, { preferred } = {}) {
+  async askAny(prompt, { preferred, canSend } = {}) {
     for (const provider of this.candidates(preferred)) {
-      try { const text = await this.ask(provider, prompt); if (text && text.trim()) return text.trim(); } catch { /* try the next connected account */ }
+      if (canSend && !canSend()) {
+        return '';
+      }
+      try {
+        const text = await this.ask(provider, prompt, canSend);
+        if (text && text.trim()) {
+          return text.trim();
+        }
+      } catch { /* try the next connected account */ }
     }
     return '';
   }
-  /** @returns {Promise<{title:string, source:'model'|'heuristic'}>} */
-  async generate(chat, { preferred } = {}) {
-    if (this.pending.has(chat.id)) return this.pending.get(chat.id);
-    const task = (async () => {
+  /** @returns {Promise<{title:string, source:'model'|'heuristic'}|null>} */
+  async generate(chat, { preferred, canSend, force = false } = {}) {
+    const pending = this.pending.get(chat.id);
+    if (pending) {
+      // Explicit naming can keep the shared request relevant after a rename.
+      if (force) {
+        pending.canSend = canSend;
+      }
+      return pending.result;
+    }
+    const request = {canSend};
+    const canContinue = () => request.canSend?.() !== false;
+    request.result = Promise.resolve().then(async () => {
+      if (!canContinue()) {
+        return null;
+      }
       const prompt = titlePrompt(chat);
       for (const provider of this.candidates(preferred ?? chat.provider)) {
+        if (!canContinue()) {
+          return null;
+        }
         try {
-          const title = cleanTitle(await this.ask(provider, prompt));
-          if (title) return { title, source: 'model' };
+          const reply = await this.ask(provider, prompt, canContinue);
+          if (!canContinue()) {
+            return null;
+          }
+          const title = cleanTitle(reply);
+          if (title) {
+            return { title, source: 'model' };
+          }
         } catch { /* try the next connected account */ }
+      }
+      if (!canContinue()) {
+        return null;
       }
       const first = (chat.messages || []).find(message => message.role === 'user')?.content || '';
       return { title: heuristicTitle(first), source: 'heuristic' };
-    })();
-    this.pending.set(chat.id, task);
-    try { return await task; } finally { this.pending.delete(chat.id); }
+    });
+    this.pending.set(chat.id, request);
+    try {
+      return await request.result;
+    } finally {
+      this.pending.delete(chat.id);
+    }
   }
 }

@@ -40,7 +40,7 @@ async function execute(command) {
   if (action === 'navigate') checkedUrl(input.url);
   if (action === 'type' && (typeof input.text !== 'string' || input.text.length > 16000)) throw Error('Invalid text.');
   const tab = await tabFor(chat, action === 'navigate');
-  if (action === 'remove') { await chrome.tabs.remove(tab.id); return {}; }
+  if (action === 'remove') { const owned = await tabs(); delete owned[chat]; await chrome.storage.session.set({ chatTabs: owned }); await chrome.tabs.remove(tab.id).catch(() => {}); return {}; }
   if (action !== 'navigate') checkedUrl(tab.url);
   await chrome.debugger.attach({ tabId: tab.id }, '1.3');
   let detached = false;

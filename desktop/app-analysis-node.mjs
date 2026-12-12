@@ -4,9 +4,9 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 
-export const ANALYSIS_NODE_VERSION='24.22.1';
-export const ANALYSIS_NODE_SHA256='d702daa815eabbff763c7d3808e235cf031cf2ca70211b56847bc72f51e240e5';
-export const ANALYSIS_NODE_LICENSE_SHA256='ed34dd8e3f0a78dbaf00d0444ce8e285b015b765379c2e17880455f70370f8e9';
+export const ANALYSIS_NODE_VERSION="24.24.0";
+export const ANALYSIS_NODE_SHA256="48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e";
+export const ANALYSIS_NODE_LICENSE_SHA256="64baf6633cdbe45fcb8c0cabcb9c278b325b1ff1f828b51481d4e4e2b4c8c7c6";
 const bundledDirectory=fileURLToPath(new URL('../vendor/analysis-node/',import.meta.url)).replace(/app\.asar(?=[\\/])/u,'app.asar.unpacked');
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const samePath=(a,b)=>path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();

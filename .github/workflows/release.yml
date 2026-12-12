@@ -71,14 +71,14 @@ jobs:
           "commit=$commit" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: npm
       - name: Qualify source without signing secrets
         shell: pwsh
         run: |
           npm ci --ignore-scripts
           if ($LASTEXITCODE) { throw 'Dependency installation failed.' }
-          node node_modules/electron/install.js
+          node scripts/prepare-electron.mjs
           if ($LASTEXITCODE) { throw 'Pinned Electron preparation failed.' }
           node scripts/prepare-analysis-node.mjs
           if ($LASTEXITCODE) { throw 'Analysis runtime preparation failed.' }
@@ -182,7 +182,7 @@ jobs:
           "latest=$($latest.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
       - name: Enforce exact-artifact release qualification
         shell: pwsh
         env:

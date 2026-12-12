@@ -104,6 +104,80 @@ test('every resolved copy is checked when multiple parents share a dependency',a
  await f.module(path.join(f.packed,'node_modules','consumer'),'transitive',{main:'index.js'});
  await f.pack();await assert.rejects(verifyPackageDependencies(f.root,f.archive),/missing:.*consumer\/node_modules\/transitive\/index.js/);
 });
+
+const nestedTransitive = 'node_modules/consumer/node_modules/transitive';
+const nestedCodec = nestedTransitive + '/node_modules/codec';
+
+async function duplicatedTransitive(t, {hoisted = false} = {}) {
+ const f = await fixture(t);
+ await writeFile(path.join(f.root, 'package.json'), JSON.stringify({
+  dependencies: {provider: '1.0.0', consumer: '1.0.0'},
+ }));
+ const consumer = {main: 'index.js', dependencies: {transitive: '1.0.0'}};
+ const transitive = {main: 'index.js', dependencies: {codec: '2.0.0'}};
+ // The codec closes a cycle back to the transitive package that loads it.
+ const codec = {main: 'index.js', version: '2.0.0', dependencies: {transitive: '1.0.0'}};
+ const js = {'index.js': 'module.exports={};'};
+ const native = {...js, 'native/addon.node': 'synthetic native bytes'};
+ for (const folder of [f.root, f.packed]) {
+  await f.module(folder, 'consumer', consumer, js);
+  await f.module(folder, 'transitive', transitive, native);
+  const codecParent = hoisted && folder === f.packed
+   ? folder : path.join(folder, 'node_modules', 'transitive');
+  await f.module(codecParent, 'codec', codec, js);
+ }
+ await f.module(path.join(f.packed, 'node_modules', 'consumer'), 'transitive', transitive, native);
+ if (!hoisted) {
+  await f.module(path.join(f.packed, nestedTransitive), 'codec', codec, js);
+ }
+ return f;
+}
+
+test('a missing dependency under a second packaged copy fails verification', async t => {
+ const f = await duplicatedTransitive(t);
+ await rm(path.join(f.packed, nestedCodec), {recursive: true});
+ await f.pack();
+ await assert.rejects(verifyPackageDependencies(f.root, f.archive), {
+  message: 'Packaged production dependency file is missing: ' + nestedCodec + '/package.json',
+ });
+});
+
+test('a wrong dependency version under a second packaged copy fails verification', async t => {
+ const f = await duplicatedTransitive(t);
+ const manifest = path.join(f.packed, nestedCodec, 'package.json');
+ const metadata = JSON.parse(await readFile(manifest, 'utf8'));
+ await writeFile(manifest, JSON.stringify({...metadata, version: '1.0.0'}));
+ await f.pack();
+ await assert.rejects(verifyPackageDependencies(f.root, f.archive), {
+  message: 'Packaged production dependency version differs: ' + nestedCodec,
+ });
+});
+
+test('changed dependency bytes under a second packaged copy fail verification', async t => {
+ const f = await duplicatedTransitive(t);
+ await f.pack();
+ await writeFile(path.join(f.archive + '.unpacked', nestedCodec, 'index.js'), 'different bytes');
+ await assert.rejects(verifyPackageDependencies(f.root, f.archive), {
+  message: 'Packaged production dependency bytes differ: ' + nestedCodec + '/index.js',
+ });
+});
+
+test('complete duplicate copies preserve their dependency cycles', async t => {
+ const f = await duplicatedTransitive(t);
+ await f.pack();
+ assert.deepEqual(await verifyPackageDependencies(f.root, f.archive), {
+  passed: true, packages: 4, entrypoints: 6, nativeFiles: 2,
+ });
+});
+
+test('a hoisted dependency shared by two copies is verified once', async t => {
+ const f = await duplicatedTransitive(t, {hoisted: true});
+ await f.pack();
+ assert.deepEqual(await verifyPackageDependencies(f.root, f.archive), {
+  passed: true, packages: 4, entrypoints: 5, nativeFiles: 2,
+ });
+});
+
 test('builder target architecture is used even when it differs from the host',async t=>{
  const f=await fixture(t),file=path.join(f.root,'node_modules','provider','package.json');
  const metadata=JSON.parse(await readFile(file,'utf8'));metadata.cpu=['arm64'];metadata.os='win32';

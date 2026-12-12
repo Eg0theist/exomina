@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {elapsed,localDay,localStamp,timeContext} from '../desktop/time-context.mjs';
@@ -8,8 +8,8 @@ import {recentConversation} from '../desktop/context.mjs';
 import {chatViewBlocks,formatChatView} from '../desktop/chat-memory-context.mjs';
 import {ChatMemoryTree} from '../desktop/chat-memory-tree.mjs';
 import {MemoryStore} from '../desktop/memory.mjs';
+import {temporaryDirectory} from './support/temporary-directory.mjs';
 
-const qaRoot=process.platform==='win32'?'C:\\Program Files\\Exomina\\Workspace\\.exomina-qa-temp':process.env.TMPDIR;
 const local=(day,hour=12,minute=0)=>new Date(2026,9,day,hour,minute);
 
 test('elapsed time is rounded into plain words',()=>{
@@ -50,15 +50,19 @@ test('chat view lines mark each new day and stay append-stable',()=>{
   assert.deepEqual(after.slice(0,3),before.slice(0,3));
 });
 
-test('tree view entries report the first known time in their range',async()=>{
-  await mkdir(qaRoot,{recursive:true});const dir=await mkdtemp(path.join(qaRoot,'time-tree-'));const tree=await new ChatMemoryTree(dir).init();
+test('tree view entries report the first known time in their range',async t=>{
+  const dir=await temporaryDirectory(t,'time-tree-');
+  const tree=new ChatMemoryTree(dir);
   try{
+    await tree.init();
     await tree.append('chat',{key:'legacy',text:'undated',role:'user',kind:'message',createdAt:null,metadata:{}});
     await tree.append('chat',{key:'dated',text:'dated',role:'assistant',kind:'message',createdAt:local(13,9).toISOString(),metadata:{}});
     const view=await tree.view('chat');
     assert.equal(view.entries.find(e=>e.id===0&&e.count===1)?.date??null,null);
     const dated=view.entries.find(e=>e.id+e.count===2);assert.equal(localDay(dated.date),'2026-10-13');
-  }finally{await tree.close();await rm(dir,{recursive:true,force:true});}
+  }finally{
+    await tree.close();
+  }
 });
 
 test('shared notes and note deltas carry their local day',async t=>{

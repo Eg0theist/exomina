@@ -1,0 +1,1147 @@
+{
+  "version": 1,
+  "purpose": "Independent expectations for attachment admission, draft ownership and deliberate submission in the built desktop composer.",
+  "protocol": {
+    "orders": [
+      "listed",
+      "reversed"
+    ],
+    "layouts": [
+      {
+        "width": 1060,
+        "height": 800
+      },
+      {
+        "width": 560,
+        "height": 720
+      }
+    ],
+    "stock": "Replay attempt and settlement in the renderer. Record any missing or misleading indication. Observe the checkpoint before taking recovery actions.",
+    "manual": "Use the existing progress indication and check exact attachment chips. If an action already took place during the hold, retry only the omitted action after settlement. For mixed clipboard content, use a file-only transfer to avoid inserting the text again. For a library command, wait, then remove the file explicitly before trying the command.",
+    "prototype": "Replay identical attempts. Require an action-specific, visible and accessible indication that distinguishes a skipped file from a held submit. The blocked-file indication must remain applicable after release until a new file attempt, an explicit Send, or a draft change. Expose the next action with the existing composer controls.",
+    "checks": "One fresh synthetic draft state per journey. Compare exact draft text and UTF-16 selection at the named checkpoints, upload attempt order and SHA-256 of successful bytes, chips and origin id, command preview, and exact submitted text and ordered upload ids. After settling a hold, observe counts before any manual action. A deliberate Send is the only acceptable driver of chat.send. Any plan preview must stay unsaved. Track blocked HTTP, permissions, popups and renderer errors.",
+    "evidenceLimit": "Use synthetic ClipboardEvent and DragEvent payloads, a synthetic file input, and the production renderer and preload. Native clipboard/file picker behavior, installed build behavior and practical recovery rates remain separate.",
+    "finish": "At each width compare paired orders between treatments. A retained change must protect every frozen action boundary and fix both the skipped-file indication and the command/keyboard mismatch. Record modeled recovery actions separately from renderer and IPC observations, with no implication of measured user behavior."
+  },
+  "files": {
+    "alpha": {
+      "name": "alpha.txt",
+      "utf8": "sample alpha\n"
+    },
+    "bravo": {
+      "name": "bravo.txt",
+      "utf8": "sample bravo\n"
+    },
+    "charlie": {
+      "name": "charlie.txt",
+      "utf8": "sample charlie\n"
+    },
+    "sameA": {
+      "name": "diagram.txt",
+      "utf8": "edition one\n"
+    },
+    "sameB": {
+      "name": "diagram.txt",
+      "utf8": "edition two\n"
+    },
+    "png": {
+      "name": "frame.png",
+      "mime": "image/png",
+      "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8QsAAAAASUVORK5CYII="
+    },
+    "empty": {
+      "name": "empty.txt",
+      "utf8": ""
+    },
+    "large": {
+      "name": "oversize.txt",
+      "byteLength": 20971521,
+      "repeatedByte": 97
+    },
+    "eleven": {
+      "names": [
+        "01.txt",
+        "02.txt",
+        "03.txt",
+        "04.txt",
+        "05.txt",
+        "06.txt",
+        "07.txt",
+        "08.txt",
+        "09.txt",
+        "10.txt",
+        "11.txt"
+      ],
+      "eachUtf8": "x"
+    }
+  },
+  "journeys": [
+    {
+      "id": "r1",
+      "family": "ready",
+      "draft": "Use the checksum.",
+      "attempt": {
+        "input": "paste",
+        "files": [
+          "alpha"
+        ]
+      },
+      "ready": {
+        "text": "Use the checksum.",
+        "files": [
+          "alpha"
+        ],
+        "uploads": [
+          "alpha"
+        ]
+      },
+      "recover": [
+        "enter"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "Use the checksum.",
+        "files": [
+          "alpha"
+        ]
+      }
+    },
+    {
+      "id": "r2",
+      "family": "ready",
+      "draft": "Compare both.",
+      "attempt": {
+        "input": "drop",
+        "files": [
+          "bravo",
+          "alpha"
+        ]
+      },
+      "ready": {
+        "text": "Compare both.",
+        "files": [
+          "bravo",
+          "alpha"
+        ],
+        "uploads": [
+          "bravo",
+          "alpha"
+        ]
+      },
+      "recover": [
+        "click-send"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "Compare both.",
+        "files": [
+          "bravo",
+          "alpha"
+        ]
+      }
+    },
+    {
+      "id": "r3",
+      "family": "ready",
+      "draft": "Queue?",
+      "attempt": {
+        "input": "picker",
+        "files": [
+          "png"
+        ]
+      },
+      "ready": {
+        "text": "Queue?",
+        "files": [
+          "png"
+        ],
+        "uploads": [
+          "png"
+        ]
+      },
+      "recover": [
+        "shift-enter",
+        "observe-draft",
+        "click-send"
+      ],
+      "beforeSend": {
+        "text": "Queue?\n",
+        "selection": [
+          7,
+          7
+        ],
+        "sends": 0
+      },
+      "send": {
+        "chat": "origin",
+        "text": "Queue?",
+        "files": [
+          "png"
+        ]
+      }
+    },
+    {
+      "id": "r4",
+      "family": "ready",
+      "draft": "> ",
+      "selection": [
+        2,
+        2
+      ],
+      "attempt": {
+        "input": "paste",
+        "files": [
+          "alpha"
+        ],
+        "text": "north\r\nsouth"
+      },
+      "ready": {
+        "text": "> north\n> south",
+        "selection": [
+          15,
+          15
+        ],
+        "files": [
+          "alpha"
+        ],
+        "uploads": [
+          "alpha"
+        ]
+      },
+      "recover": [
+        "enter"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "> north\n> south",
+        "files": [
+          "alpha"
+        ]
+      }
+    },
+    {
+      "id": "b1",
+      "family": "busy files",
+      "draft": "Compare the image and list.",
+      "hold": {
+        "input": "paste",
+        "files": [
+          "alpha"
+        ]
+      },
+      "attempt": {
+        "input": "paste",
+        "files": [
+          "png"
+        ]
+      },
+      "held": {
+        "text": "Compare the image and list.",
+        "files": [],
+        "uploads": [
+          "alpha"
+        ],
+        "sends": 0,
+        "feedback": "file"
+      },
+      "settled": {
+        "files": [
+          "alpha"
+        ],
+        "uploads": [
+          "alpha"
+        ],
+        "sends": 0
+      },
+      "recover": [
+        "paste-files-only",
+        "observe-chips",
+        "enter"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "Compare the image and list.",
+        "files": [
+          "alpha",
+          "png"
+        ]
+      }
+    },
+    {
+      "id": "b2",
+      "family": "busy files",
+      "draft": "Use three sources.",
+      "hold": {
+        "input": "picker",
+        "files": [
+          "alpha"
+        ]
+      },
+      "attempt": {
+        "input": "paste",
+        "files": [
+          "bravo",
+          "charlie"
+        ]
+      },
+      "held": {
+        "text": "Use three sources.",
+        "files": [],
+        "uploads": [
+          "alpha"
+        ],
+        "sends": 0,
+        "feedback": "file"
+      },
+      "settled": {
+        "files": [
+          "alpha"
+        ],
+        "uploads": [
+          "alpha"
+        ],
+        "sends": 0
+      },
+      "recover": [
+        "paste-files-only",
+        "observe-chips",
+        "click-send"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "Use three sources.",
+        "files": [
+          "alpha",
+          "bravo",
+          "charlie"
+        ]
+      }
+    },
+    {
+      "id": "b3",
+      "family": "busy files",
+      "draft": "Review the two editions.",
+      "hold": {
+        "input": "drop",
+        "files": [
+          "sameA"
+        ]
+      },
+      "attempt": {
+        "input": "drop",
+        "files": [
+          "sameB"
+        ]
+      },
+      "held": {
+        "text": "Review the two editions.",
+        "files": [],
+        "uploads": [
+          "sameA"
+        ],
+        "sends": 0,
+        "feedback": "file"
+      },
+      "settled": {
+        "files": [
+          "sameA"
+        ],
+        "uploads": [
+          "sameA"
+        ],
+        "sends": 0
+      },
+      "recover": [
+        "drop-files-only",
+        "observe-two-distinct-ids-and-digests",
+        "enter"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "Review the two editions.",
+        "files": [
+          "sameA",
+          "sameB"
+        ]
+      }
+    },
+    {
+      "id": "b4",
+      "family": "busy files",
+      "draft": "Use both readings.",
+      "hold": {
+        "input": "paste",
+        "files": [
+          "bravo"
+        ]
+      },
+      "attempt": {
+        "input": "paste",
+        "files": [
+          "charlie"
+        ]
+      },
+      "extraAttempt": {
+        "input": "enter"
+      },
+      "held": {
+        "text": "Use both readings.",
+        "files": [],
+        "uploads": [
+          "bravo"
+        ],
+        "sends": 0,
+        "feedback": "file-remains-visible-after-blocked-enter"
+      },
+      "settled": {
+        "files": [
+          "bravo"
+        ],
+        "uploads": [
+          "bravo"
+        ],
+        "sends": 0
+      },
+      "recover": [
+        "paste-files-only",
+        "observe-chips",
+        "enter"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "Use both readings.",
+        "files": [
+          "bravo",
+          "charlie"
+        ]
+      }
+    },
+    {
+      "id": "m1",
+      "family": "mixed clipboard",
+      "draft": "left OLD right",
+      "selection": [
+        5,
+        8
+      ],
+      "hold": {
+        "input": "paste",
+        "files": [
+          "alpha"
+        ]
+      },
+      "attempt": {
+        "input": "paste",
+        "files": [
+          "bravo"
+        ],
+        "text": "NEW"
+      },
+      "held": {
+        "text": "left NEW right",
+        "selection": [
+          8,
+          8
+        ],
+        "files": [],
+        "uploads": [
+          "alpha"
+        ],
+        "sends": 0,
+        "feedback": "file"
+      },
+      "settled": {
+        "files": [
+          "alpha"
+        ],
+        "sends": 0
+      },
+      "recover": [
+        "picker-files-only",
+        "observe-chips",
+        "enter"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "left NEW right",
+        "files": [
+          "alpha",
+          "bravo"
+        ]
+      }
+    },
+    {
+      "id": "m2",
+      "family": "mixed clipboard",
+      "draft": "> stale",
+      "selection": [
+        2,
+        7
+      ],
+      "hold": {
+        "input": "drop",
+        "files": [
+          "png"
+        ]
+      },
+      "attempt": {
+        "input": "paste",
+        "files": [
+          "bravo"
+        ],
+        "text": "grün\r\n雪"
+      },
+      "held": {
+        "text": "> grün\n> 雪",
+        "selection": [
+          10,
+          10
+        ],
+        "files": [],
+        "uploads": [
+          "png"
+        ],
+        "sends": 0,
+        "feedback": "file"
+      },
+      "settled": {
+        "files": [
+          "png"
+        ],
+        "sends": 0
+      },
+      "recover": [
+        "picker-files-only",
+        "observe-chips",
+        "click-send"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "> grün\n> 雪",
+        "files": [
+          "png",
+          "bravo"
+        ]
+      }
+    },
+    {
+      "id": "m3",
+      "family": "mixed clipboard",
+      "draft": "A 🛰 OLD Z",
+      "selection": [
+        5,
+        8
+      ],
+      "hold": {
+        "input": "paste",
+        "files": [
+          "charlie"
+        ]
+      },
+      "attempt": {
+        "input": "paste",
+        "files": [
+          "alpha",
+          "png"
+        ],
+        "text": "β 🧭"
+      },
+      "held": {
+        "text": "A 🛰 β 🧭 Z",
+        "selection": [
+          9,
+          9
+        ],
+        "files": [],
+        "uploads": [
+          "charlie"
+        ],
+        "sends": 0,
+        "feedback": "file"
+      },
+      "settled": {
+        "files": [
+          "charlie"
+        ],
+        "sends": 0
+      },
+      "recover": [
+        "picker-files-only",
+        "observe-chips",
+        "enter"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "A 🛰 β 🧭 Z",
+        "files": [
+          "charlie",
+          "alpha",
+          "png"
+        ]
+      }
+    },
+    {
+      "id": "m4",
+      "family": "mixed clipboard",
+      "draft": "> ",
+      "selection": [
+        2,
+        2
+      ],
+      "hold": {
+        "input": "paste",
+        "files": [
+          "bravo"
+        ]
+      },
+      "attempt": {
+        "input": "paste",
+        "files": [],
+        "text": "a\r\nb"
+      },
+      "held": {
+        "text": "> a\n> b",
+        "selection": [
+          7,
+          7
+        ],
+        "files": [],
+        "uploads": [
+          "bravo"
+        ],
+        "sends": 0,
+        "feedback": "none"
+      },
+      "settled": {
+        "files": [
+          "bravo"
+        ],
+        "sends": 0
+      },
+      "recover": [
+        "enter"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "> a\n> b",
+        "files": [
+          "bravo"
+        ]
+      }
+    },
+    {
+      "id": "s1",
+      "family": "submit",
+      "draft": "Submit once.",
+      "hold": {
+        "input": "paste",
+        "files": [
+          "alpha"
+        ]
+      },
+      "attempt": {
+        "input": "enter"
+      },
+      "held": {
+        "text": "Submit once.",
+        "selection": [
+          12,
+          12
+        ],
+        "files": [],
+        "uploads": [
+          "alpha"
+        ],
+        "sends": 0,
+        "sendDisabled": true,
+        "feedback": "submit"
+      },
+      "settled": {
+        "files": [
+          "alpha"
+        ],
+        "sends": 0
+      },
+      "recover": [
+        "enter"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "Submit once.",
+        "files": [
+          "alpha"
+        ]
+      }
+    },
+    {
+      "id": "s2",
+      "family": "submit",
+      "draft": "Retry on purpose.",
+      "hold": {
+        "input": "drop",
+        "files": [
+          "png"
+        ]
+      },
+      "attempt": {
+        "input": "enter",
+        "repeat": 3
+      },
+      "held": {
+        "text": "Retry on purpose.",
+        "files": [],
+        "uploads": [
+          "png"
+        ],
+        "sends": 0,
+        "feedback": "submit"
+      },
+      "settled": {
+        "files": [
+          "png"
+        ],
+        "sends": 0
+      },
+      "recover": [
+        "click-send"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "Retry on purpose.",
+        "files": [
+          "png"
+        ]
+      }
+    },
+    {
+      "id": "s3",
+      "family": "submit",
+      "draft": "",
+      "hold": {
+        "input": "picker",
+        "files": [
+          "bravo"
+        ]
+      },
+      "attempt": {
+        "input": "enter"
+      },
+      "held": {
+        "text": "",
+        "selection": [
+          0,
+          0
+        ],
+        "files": [],
+        "uploads": [
+          "bravo"
+        ],
+        "sends": 0,
+        "feedback": "submit"
+      },
+      "settled": {
+        "files": [
+          "bravo"
+        ],
+        "sends": 0,
+        "sendDisabled": false
+      },
+      "recover": [
+        "enter"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "",
+        "files": [
+          "bravo"
+        ]
+      }
+    },
+    {
+      "id": "s4",
+      "family": "submit",
+      "draft": "/goal Inspect sample",
+      "hold": {
+        "input": "paste",
+        "files": [
+          "alpha"
+        ]
+      },
+      "attempt": {
+        "input": "enter"
+      },
+      "held": {
+        "text": "/goal Inspect sample",
+        "files": [],
+        "uploads": [
+          "alpha"
+        ],
+        "sends": 0,
+        "planVisible": false,
+        "feedback": "submit"
+      },
+      "settled": {
+        "files": [
+          "alpha"
+        ],
+        "sends": 0
+      },
+      "recover": [
+        "enter",
+        "observe-attached-file-command-hold",
+        "remove-alpha",
+        "enter"
+      ],
+      "afterRecovery": {
+        "planVisible": true,
+        "goal": "Inspect sample",
+        "planWrites": 0,
+        "sends": 0
+      }
+    },
+    {
+      "id": "o1",
+      "family": "ownership",
+      "draft": "Only the origin.",
+      "hold": {
+        "input": "paste",
+        "files": [
+          "alpha"
+        ]
+      },
+      "switchBeforeAttempt": "alternate",
+      "attempt": {
+        "input": "drop",
+        "files": [
+          "bravo"
+        ]
+      },
+      "held": {
+        "chat": "alternate",
+        "text": "",
+        "files": [],
+        "uploads": [
+          "alpha"
+        ],
+        "sends": 0,
+        "feedback": "file"
+      },
+      "settled": {
+        "chipsByChat": {
+          "origin": [
+            "alpha"
+          ],
+          "alternate": []
+        },
+        "sends": 0
+      },
+      "recover": [
+        "return-alternate",
+        "drop-files-only",
+        "observe-chips"
+      ],
+      "afterRecovery": {
+        "chipsByChat": {
+          "origin": [
+            "alpha"
+          ],
+          "alternate": [
+            "bravo"
+          ]
+        },
+        "sends": 0
+      }
+    },
+    {
+      "id": "o2",
+      "family": "ownership",
+      "draft": "First draft.",
+      "alternateDraft": "Second draft.",
+      "beforeHold": {
+        "input": "picker",
+        "files": [
+          "charlie"
+        ]
+      },
+      "hold": {
+        "input": "paste",
+        "files": [
+          "alpha"
+        ]
+      },
+      "switchBeforeAttempt": "alternate",
+      "attempt": {
+        "input": "paste",
+        "files": [
+          "png"
+        ]
+      },
+      "held": {
+        "chat": "alternate",
+        "text": "Second draft.",
+        "files": [],
+        "uploads": [
+          "charlie",
+          "alpha"
+        ],
+        "sends": 0,
+        "feedback": "file"
+      },
+      "settled": {
+        "chipsByChat": {
+          "origin": [
+            "charlie",
+            "alpha"
+          ],
+          "alternate": []
+        },
+        "sends": 0
+      },
+      "recover": [
+        "return-alternate",
+        "paste-files-only",
+        "enter"
+      ],
+      "send": {
+        "chat": "alternate",
+        "text": "Second draft.",
+        "files": [
+          "png"
+        ]
+      }
+    },
+    {
+      "id": "o3",
+      "family": "ownership",
+      "draft": "Keep these here.",
+      "hold": {
+        "input": "drop",
+        "files": [
+          "alpha"
+        ]
+      },
+      "attempt": {
+        "input": "paste",
+        "files": [
+          "png"
+        ]
+      },
+      "held": {
+        "chat": "origin",
+        "text": "Keep these here.",
+        "files": [],
+        "uploads": [
+          "alpha"
+        ],
+        "sends": 0,
+        "feedback": "file"
+      },
+      "settled": {
+        "chipsByChat": {
+          "origin": [
+            "alpha"
+          ],
+          "alternate": []
+        },
+        "sends": 0
+      },
+      "recover": [
+        "paste-files-only",
+        "observe-chips"
+      ],
+      "afterRecovery": {
+        "chipsByChat": {
+          "origin": [
+            "alpha",
+            "png"
+          ],
+          "alternate": []
+        },
+        "sends": 0
+      },
+      "switchAfterHeldCheckpoint": [
+        "alternate",
+        "origin"
+      ],
+      "afterSwitch": {
+        "alternate": {
+          "files": [],
+          "feedback": "none"
+        },
+        "origin": {
+          "text": "Keep these here.",
+          "files": []
+        }
+      }
+    },
+    {
+      "id": "o4",
+      "family": "ownership",
+      "draft": "Start the sample.",
+      "initialChat": "new",
+      "attempt": {
+        "input": "enter",
+        "holdSend": true
+      },
+      "nextDraft": "After creation.",
+      "hold": {
+        "input": "paste",
+        "files": [
+          "bravo"
+        ]
+      },
+      "releaseOrder": [
+        "send",
+        "upload"
+      ],
+      "settled": {
+        "chipsByChat": {
+          "created": [
+            "bravo"
+          ],
+          "alternate": []
+        },
+        "text": "After creation.",
+        "sends": 1,
+        "uploads": [
+          "bravo"
+        ],
+        "feedback": "none"
+      },
+      "recover": [
+        "enter"
+      ],
+      "send": {
+        "chat": "created",
+        "text": "After creation.",
+        "files": [
+          "bravo"
+        ]
+      },
+      "afterRecovery": {
+        "sends": 2
+      }
+    },
+    {
+      "id": "l1",
+      "family": "boundaries",
+      "initialChat": "temporary",
+      "draft": "> ",
+      "selection": [
+        2,
+        2
+      ],
+      "attempt": {
+        "input": "paste",
+        "files": [
+          "png"
+        ],
+        "text": "one\r\ntwo"
+      },
+      "ready": {
+        "text": "> one\n> two",
+        "selection": [
+          11,
+          11
+        ],
+        "files": [],
+        "uploads": [],
+        "sends": 0,
+        "temporaryBanner": true,
+        "feedback": "none"
+      },
+      "recover": []
+    },
+    {
+      "id": "l2",
+      "family": "boundaries",
+      "draft": "Keep my draft.",
+      "attempt": {
+        "input": "drop",
+        "files": [
+          "eleven"
+        ]
+      },
+      "ready": {
+        "text": "Keep my draft.",
+        "files": [],
+        "uploads": [],
+        "sends": 0,
+        "existingLimitAlert": true
+      },
+      "recover": []
+    },
+    {
+      "id": "l3",
+      "family": "boundaries",
+      "draft": "Retain this text.",
+      "attempt": {
+        "input": "picker",
+        "files": [
+          "empty"
+        ]
+      },
+      "extraAttempt": {
+        "input": "drop",
+        "files": [
+          "large"
+        ]
+      },
+      "ready": {
+        "text": "Retain this text.",
+        "files": [],
+        "uploads": [],
+        "sends": 0,
+        "existingLimitAlert": true
+      },
+      "recover": []
+    },
+    {
+      "id": "l4",
+      "family": "boundaries",
+      "draft": "Use the replacement.",
+      "hold": {
+        "input": "paste",
+        "files": [
+          "alpha"
+        ],
+        "failBeforePersistence": true
+      },
+      "attempt": {
+        "input": "paste",
+        "files": [
+          "bravo"
+        ]
+      },
+      "held": {
+        "text": "Use the replacement.",
+        "files": [],
+        "uploads": [
+          "alpha"
+        ],
+        "sends": 0,
+        "feedback": "file"
+      },
+      "settled": {
+        "files": [],
+        "uploads": [
+          "alpha"
+        ],
+        "sends": 0,
+        "fixtureFailureAlert": true
+      },
+      "recover": [
+        "paste-files-only",
+        "observe-chips",
+        "enter"
+      ],
+      "send": {
+        "chat": "origin",
+        "text": "Use the replacement.",
+        "files": [
+          "bravo"
+        ]
+      }
+    }
+  ]
+}

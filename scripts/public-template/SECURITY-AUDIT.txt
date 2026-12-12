@@ -1,4 +1,38 @@
-Exomina 0.6 security notes
+Exomina 0.8 dependency review
+
+Run npm audit --omit=dev for application dependencies and npm audit for the
+complete build tree. Review each result against the lockfile being distributed.
+The packaging toolchain uses pinned compatibility adapters for dir-compare
+and temp with updated minimatch and rimraf. Results can change as new
+advisories appear.
+
+Tool bridge credentials belong to one conversation and run. Permissions are
+checked again after approval. Runtime updates verify signed registry metadata,
+exact package identities, checksums and compatibility. Automatic connection
+updates are off by default. Exports reject secret-file variants, database
+sidecars and unsafe links. Exact installer qualification is recorded separately.
+
+Historical record of the 0.7 review follows. Its findings apply only to that revision.
+
+Exomina 0.7 security notes, 3 November 2026
+
+The dependency lock uses minimatch 11.0.4, glob 14.0.3 for modern callers,
+and @electron/asar 4.3.1. A pinned-source adapter preserves dir-compare's
+older matcher API. The complete npm audit reports zero findings without
+advisory suppressions. Electron 44.10.1 includes Node 24.22.1 and Undici 7.30.1.
+
+Tool bridge credentials belong to one conversation and run. Permissions are
+checked again after approval. Runtime updates verify signed registry metadata,
+exact package identities, checksums and compatibility. Automatic connection
+updates are off by default. Exports reject secret-file variants, database
+sidecars and unsafe links. Exact installer qualification is recorded separately.
+
+https://releases.electronjs.org/release/v44.10.1
+https://github.com/advisories/GHSA-g3hv-75wg-m249
+https://github.com/advisories/GHSA-3g3m-2fjr-6pw4
+
+Historical 0.6 notes (version-specific findings below reflect that earlier
+review and are superseded by the current dependency review above)
 
 Fresh private storage uses restricted user permissions. Connection keys require
 OS-protected secret storage, refusing Linux plaintext fallbacks. Chats, advanced

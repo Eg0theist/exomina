@@ -65,13 +65,15 @@ export async function askLocalModel(server, {question, input, options}, {fetchIm
   // option letters; renormalising a small remainder would invent confidence. Even then
   // these are the model's own probabilities, not validated calibration.
   const total = mass.reduce((a, b) => a + b, 0);
-  if (total >= 0.9) return {probabilities: mass.map(value => value / total), calibrated: true};
-  if (total > 0) return {probabilities: mass.map(value => value / total), calibrated: false};
+  if (total >= 0.9) return {probabilities: mass.map(value => value / total), calibrated: true, source: 'logprobs'};
+  if (total > 0) return {probabilities: mass.map(value => value / total), calibrated: false, source: 'logprobs'};
+  if (top.length > 0) throw Error('The local model did not answer with an option.');
 
   const text = String(choice?.message?.content || '').trim().toUpperCase();
-  const picked = letters.indexOf(text[0]);
+  const match = /^(?:\(([A-Z])\)|([A-Z])[.)])(?:\s|$)|^([A-Z])$/.exec(text);
+  const picked = match ? letters.indexOf(match[1] || match[2] || match[3]) : -1;
   if (picked < 0) throw Error('The local model did not answer with an option.');
-  return {probabilities: options.map((_, index) => (index === picked ? 1 : 0)), calibrated: false};
+  return {probabilities: options.map((_, index) => (index === picked ? 1 : 0)), calibrated: false, source: 'text'};
 }
 
 /**

@@ -1,7 +1,6 @@
 import {mkdir,readFile,writeFile,access,unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {spawnMspConnection,Session,readSessionDurability} from '@muse-code/sdk';
 import {APP_VERSION} from './app-version.mjs';
 import {officialLoginUrl} from './provider-auth.mjs';
 import {acpAction} from './permissions.mjs';
@@ -59,7 +58,7 @@ export function applyMuseEvent(event,state,manager){
  * API-key environment variables are removed; every host disables Contributor
  * mode. Metadata queries never send a model turn or another app's credentials. */
 export class MuseProvider{
-  constructor(manager,{runtimePath,spawnMsp=spawnMspConnection}={}){Object.assign(this,{manager,runtimePath,spawnMsp});this.id='muse-code';this.name='Muse Code';this.hosts=new Set();this.clients=new Set();this.usageRequests=new Map();this.usageQueue=Promise.resolve();this.closed=false;}
+  constructor(manager,{runtimePath,spawnMsp}={}){Object.assign(this,{manager,runtimePath,spawnMsp});this.id='muse-code';this.name='Muse Code';this.hosts=new Set();this.clients=new Set();this.usageRequests=new Map();this.usageQueue=Promise.resolve();this.closed=false;}
   async executable(){const file=this.runtimePath||unpackedPath(path.join(ROOT,'vendor','muse','muse.exe'));return await exists(file)?file:null;}
   // Concurrent recursive mkdir calls sharing a missing parent can leave new
   // folders without inherited EFS encryption on Windows; create them in order.
@@ -69,22 +68,81 @@ export class MuseProvider{
   }
   async accountMarker(){const profile=await this.profile();return path.join(profile,'account-signin.json');}
   async savedLogin(){try{const marker=JSON.parse(await readFile(await this.accountMarker(),'utf8'));return marker.method==='official-account'&&typeof marker.completedAt==='string';}catch{return false;}}
-  async open({workspace,readOnly=false,provider='meta'}={}){
-    if(this.closed)throw Error('Muse connection is closed.');const executable=await this.executable();if(!executable)throw Error('The Muse runtime is missing. Reinstall Exomina.');
-    // Native Windows shell preparation changes ACLs and cannot create files in
-    // the EFS workspace. Use the existing, explicitly described Exomina terminal
-    // through its permission gateway. Do not disable Muse's remaining sandbox.
-    const profile=await this.profile(),args=['serve','--provider',provider,'--contributor-mode','off','--disable-shell','--sandbox-network','restricted'];if(readOnly)args.push('--disable-write');
-    const handshake=this.spawnMsp({command:executable,args,cwd:workspace||profile,env:museEnvironment(this.manager.environment(this.id),profile),shutdownTimeoutMs:5000});this.hosts.add(handshake);
+  async open({workspace, readOnly = false, provider = 'meta', state} = {}) {
+    if (this.closed) {
+      throw new Error('Muse connection is closed.');
+    }
+    const executable = await this.executable();
+    if (!executable) {
+      throw new Error('The Muse runtime is missing. Reinstall Exomina.');
+    }
+    // The SDK loads before the workspace check that precedes the spawn.
+    const spawn = this.spawnMsp || (await import('@muse-code/sdk')).spawnMspConnection;
+    // Exomina supplies the terminal through its gateway because preparation
+    // for the native Windows shell cannot handle the encrypted workspace.
+    const profile = await this.profile();
+    const args = ['serve', '--provider', provider, '--contributor-mode', 'off',
+      '--disable-shell', '--sandbox-network', 'restricted'];
+    if (readOnly) {
+      args.push('--disable-write');
+    }
+    if (state) {
+      await this.manager.checkWorkspace?.(state);
+    }
+    if (this.closed) {
+      throw new Error('Muse connection is closed.');
+    }
+    const handshake = spawn({
+      command: executable, args, cwd: workspace || profile,
+      env: museEnvironment(this.manager.environment(this.id), profile), shutdownTimeoutMs: 5000,
+    });
+    let closing;
+    const client = {
+      close: () => {
+        if (!closing) {
+          this.hosts.delete(client);
+          this.clients.delete(client);
+          closing = Promise.resolve().then(() => handshake.close());
+        }
+        return closing;
+      },
+    };
+    this.hosts.add(client);
     let timer;
-    try{
-      const host=await Promise.race([handshake.initialize({clientInfo:{name:'exomina',version:APP_VERSION},capabilities:{requestedCapabilities:['sessionMcp'],userInputDialogs:true}}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Muse did not finish startup in time.')),20000);})]);
-      const actual=path.resolve(host.initializeResult.museHome),expected=path.resolve(profile)+path.sep;
-      if(!actual.toLowerCase().startsWith(expected.toLowerCase()))throw Error('Muse did not use Exomina’s protected account profile.');
-      const client={host,handshake,close:async()=>{this.clients.delete(client);this.hosts.delete(handshake);await handshake.close();}};this.clients.add(client);
-      host.connection.onNotification(event=>{if(event.method==='usage/changed')this.captureUsage(event.params).catch(()=>{});});
+    try {
+      const host = await Promise.race([
+        handshake.initialize({
+          clientInfo: {name: 'exomina', version: APP_VERSION},
+          capabilities: {requestedCapabilities: ['sessionMcp'], userInputDialogs: true},
+        }),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Muse did not finish startup in time.')),
+            20000);
+        }),
+      ]);
+      // The startup reply can already be queued when shutdown retires the host.
+      if (this.closed) {
+        throw new Error('Muse connection is closed.');
+      }
+      const actual = path.resolve(host.initializeResult.museHome);
+      const expected = path.resolve(profile) + path.sep;
+      if (!actual.toLowerCase().startsWith(expected.toLowerCase())) {
+        throw new Error('Muse did not use Exomina’s protected account profile.');
+      }
+      client.host = host;
+      this.clients.add(client);
+      host.connection.onNotification(event => {
+        if (event.method === 'usage/changed') {
+          this.captureUsage(event.params).catch(() => {});
+        }
+      });
       return client;
-    }catch(error){this.hosts.delete(handshake);await handshake.close().catch(()=>{});throw Error(safe(error));}finally{clearTimeout(timer);}
+    } catch (error) {
+      await client.close().catch(() => {});
+      throw new Error(safe(error));
+    } finally {
+      clearTimeout(timer);
+    }
   }
   async cacheIdentity(){try{return JSON.parse(await readFile(await this.accountMarker(),'utf8')).completedAt||null;}catch{return null;}}
   async cachedUsage(){
@@ -101,6 +159,9 @@ export class MuseProvider{
     return quota;
   }
   async readClientUsage(client,{publish=true}={}){
+    if (!this.clients.has(client)) {
+      return null;
+    }
     let pending=this.usageRequests.get(client);
     if(!pending){pending=client.host.connection.request('usage/read',{}).then(result=>this.captureUsage(result.usage,{publish})).finally(()=>this.usageRequests.delete(client));this.usageRequests.set(client,pending);}
     let timer;try{return await Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Muse usage read timed out.')),5000);})]);}finally{clearTimeout(timer);}
@@ -148,7 +209,9 @@ export class MuseProvider{
   async run(options,state){
     if(options.noTools)throw Error('Muse Code’s tool-free helper mode is not available in this build. Use it for a normal chat with tools.');
     if(!await this.savedLogin())throw Error('Connect your Muse Code subscription in Connections first.');
-    const workspace=path.resolve(options.workspace||this.manager.workspace),readOnly=options.noTools||this.manager.getPermissionMode(state.conversationId)==='read-only',client=await this.open({workspace,readOnly});
+    // Loaded before open() so a load failure cannot leave a client open.
+    const {Session,readSessionDurability}=await import('@muse-code/sdk');
+    const workspace=path.resolve(options.workspace||this.manager.workspace),readOnly=options.noTools||this.manager.getPermissionMode(state.conversationId)==='read-only',client=await this.open({workspace,readOnly,state});
     state.museLengths=new Map();state.museKinds=new Map();const connection=client.host.connection;state.sessionId=connection.mintCommandId();
     const session=new Session({sessionId:state.sessionId,durability:readSessionDurability(client.host.initializeResult),connection});let turn,protocolFailure;
     session.onApproval(request=>this.approval(request,state,workspace));session.onApprovalError(error=>{protocolFailure=Error(safe(error));client.close().catch(()=>{});});
@@ -169,14 +232,24 @@ export class MuseProvider{
       const mcp=options.noTools?{}:museMcp(this.manager.gatewayFor?this.manager.gatewayFor(state):this.manager.gateway,state.conversationId);
       if(!readOnly&&!Object.keys(mcp).length)throw Error('Exomina’s shared-tool connection is unavailable. Restart Exomina before retrying. No terminal command was started.');
       if(Object.keys(mcp).length&&!client.host.initializeResult.grantedCapabilities.includes('sessionMcp'))throw Error('This Muse runtime did not grant the shared-tool connection.');
+      await this.manager.checkWorkspace?.(state);
       await connection.command('session/start',{sessionId:state.sessionId,workspaceRoot:workspace,providerId:'meta',approvalMode:readOnly?'denyUnmatched':this.manager.getPermissionMode(state.conversationId)==='full'?'onRequest':'promptUnmatched',...(optional(options.model)?{modelId:optional(options.model)}:{}),...(Object.keys(mcp).length?{config:{mcpServers:mcp}}:{})});
       if(state.cancelled)throw Error('Stopped.');
       const input=[{type:'text',text:museToolPrompt(options.prompt,Object.keys(mcp).length>0)},...(options.images||[]).map(image=>({type:'image',mediaType:image.mimeType||'image/png',base64Data:image.dataBase64||image.base64}))];
+      await this.manager.checkWorkspace?.(state);
       turn=await session.sendUserTurn({input,ifBusy:'queue',...(optional(options.effort)?{reasoningEffort:optional(options.effort)}:{})});state.turnId=turn.turnId;
       const outcome=await Promise.race([turn.completed,client.host.exited.then(()=>{throw Error('Muse stopped before the reply finished. Its effects may be incomplete; inspect the project before retrying.');})]);
       if(protocolFailure)throw protocolFailure;if(state.cancelled)throw Error('Stopped.');if(outcome.kind!=='completed'||outcome.params.terminal!=='completed')throw Error(safe(outcome.params?.error?.message||outcome.params?.reason||'Muse did not complete the reply.'));
       return{text:state.text,sessionId:state.sessionId,provider:this.id,selection:{provider:this.id,...(optional(options.model)?{model:optional(options.model)}:{}),...(optional(options.effort)?{effort:optional(options.effort)}:{})}};
     }finally{delete state.adapterCancel;await this.readClientUsage(client).catch(()=>{});await client.close().catch(()=>{});}
   }
-  close(){this.closed=true;if(this.login)this.manager.stopChild(this.login);for(const host of this.hosts)host.close().catch(()=>{});this.hosts.clear();}
+  close() {
+    this.closed = true;
+    if (this.login) {
+      this.manager.stopChild(this.login);
+    }
+    for (const client of this.hosts) {
+      client.close().catch(() => {});
+    }
+  }
 }

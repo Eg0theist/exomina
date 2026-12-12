@@ -114,7 +114,7 @@ export class ChatMemoryCompactor {
     this.maxAttempts = Math.max(1, Math.min(5, Math.trunc(maxAttempts) || 5));
     this.timeoutMs = Math.max(1, Number(timeoutMs) || 60_000);
     this.gateTimeoutMs = Math.max(1, Number(gateTimeoutMs) || 5_000);
-    this.active = new Map(); this.chats = new Set(); this.cancelledChats = new Set(); this.closed = false; this.paused = false; this.pumping = false; this.requested = false;
+    this.heldChats = new Set(); this.active = new Map(); this.chats = new Set(); this.cancelledChats = new Set(); this.closed = false; this.paused = false; this.pumping = false; this.requested = false;
     this.controller = new AbortController(); this.waiters = []; this.rewrites = new Map();
     this.retryTimer = null; this.scopeRetries = new Map();
     this.state = { status: 'idle', completed: 0, failed: 0, stale: 0, attempts: 0, model: null, lastError: '', lastErrorCode: '', retryAt: 0, lastResponseBytes: null, lastResponseEmpty: false };
@@ -164,7 +164,7 @@ export class ChatMemoryCompactor {
 
   async #gate(chatId, failure) {
     return bounded(async () => {
-      if (this.paused || !await this.enabled(chatId)) return { reason: 'disabled', model: null };
+      if (this.paused || this.heldChats.has(chatId) || !await this.enabled(chatId)) return { reason: 'disabled', model: null };
       if (this.now() < this.state.retryAt) return { reason: 'waiting', model: null };
       const models = await this.available();
       let model = await this.chooseModel(models, chatId);
@@ -290,6 +290,9 @@ export class ChatMemoryCompactor {
         this.state.model = { provider: model.provider, model: model.model, effort: model.effort || '' };
         const request = compactionRequest(input, previous, attempt);
         if (!await bounded(() => this.beforeRequest(job, model), controller.signal, this.gateTimeoutMs) || controller.signal.aborted || this.closed || this.paused) throw error('Memory request not authorized.', 'SUMMARY_NOT_AUTHORIZED');
+        // A hold may arrive during either asynchronous admission check. The
+        // final synchronous check and dispatch have no intervening await.
+        if (this.heldChats.has(job.chatId)) throw abortError();
         this.state.attempts++;
         const result = await bounded(() => this.summarize({ ...request, model, job, signal: controller.signal }), controller.signal, this.timeoutMs);
         const validation = validateSummary(result, request), candidate = validation.text, bytes = validation.bytes;
@@ -320,6 +323,8 @@ export class ChatMemoryCompactor {
       else if (result?.stale) { controller.progress = true; this.state.stale++; }
       else throw error('Chat memory summary could not be committed.', 'SUMMARY_REJECTED');
     } catch (failure) {
+      // Retry persistence can wait behind tree repairs. Stop the helper first.
+      controller.abort();
       if (!committed) {
         this.state.failed++;
         // Persist only a bounded operational failure, never provider text,
@@ -342,7 +347,6 @@ export class ChatMemoryCompactor {
         }
       }
     } finally {
-      // Also stops an injected runtime which ignored a timed-out promise.
       controller.abort();
     }
   }
@@ -377,6 +381,13 @@ export class ChatMemoryCompactor {
   }
 
   resume(chatId) { if (!this.closed) { this.paused = false; this.state.retryAt = 0; this.notify(chatId); } }
+
+  async holdChat(chatId) {
+    this.heldChats.add(chatId);
+    await this.stopChat(chatId);
+  }
+
+  releaseChat(chatId) { this.heldChats.delete(chatId); } // no wake or retry
 
   async stopBackfill() {
     const pending = [];

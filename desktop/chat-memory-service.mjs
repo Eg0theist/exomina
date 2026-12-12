@@ -1,7 +1,11 @@
+import {attribution as workerAttribution} from './worker-observations.mjs';
 import { randomUUID } from 'node:crypto';
+import {setImmediate as yieldTurn} from 'node:timers/promises';
 import { attachmentReferences, clipToolHistory, fingerprint, historyObject, historyText, recordableTool, splitHistory } from './chat-memory-records.mjs';
-import { chatMemoryEnabled, formatChatView } from './chat-memory-context.mjs';
+import { chatMemoryEnabled } from './chat-memory-context.mjs';
 import { recallBlock, recallTerms } from './chat-memory-recall.mjs';
+
+const TRANSCRIPT_SLICE_MS = 6;
 
 // Live cards publish the whole growing answer for rendering. Only a settled card
 // is source history. Older imported cards may have no runtime status or date.
@@ -10,9 +14,12 @@ export const completedFollowupAnswer = item => Boolean(item?.answer &&
 
 /** Bridges existing transcripts and visible runtime events to the immutable source log. */
 export class ChatMemoryService {
+  #closing = null;
+  #followupRepair = null;
+
   constructor({ tree, compactor, search = null, settings = () => ({}), isActive = () => false, isHostTool = () => false, isPrivate = () => false, onStatus = () => {} }) {
     Object.assign(this, { tree, compactor, search, settings, isActive, isHostTool, isPrivate, onStatus });
-    this.queue = Promise.resolve(); this.imported = new Set(); this.positions = new Map(); this.buffers = new Map(); this.toolNames = new Map(); this.pendingOutputs = new Map(); this.removed = new Set(); this.seen = new Map(); this.chatStats = new Map(); this.catchingUp = new Map(); this.closed = false; this.lastError = null; this.failures = 0; this.batchDepth = 0;
+    this.queue = Promise.resolve(); this.imported = new Set(); this.positions = new Map(); this.buffers = new Map(); this.toolNames = new Map(); this.pendingOutputs = new Map(); this.removed = new Set(); this.seen = new Map(); this.chatStats = new Map(); this.catchingUp = new Map(); this.maintainingJoins = new Map(); this.preparedChats = new Set(); this.closed = false; this.lastError = null; this.failures = 0; this.batchDepth = 0;
   }
   enqueue(operation) {
     const next = this.queue.then(() => this.closed ? undefined : operation());
@@ -42,36 +49,118 @@ export class ChatMemoryService {
   }
   async publishStats(chatId) { this.chatStats.set(chatId, await this.tree.stats(chatId)); this.compactor?.notify(chatId); if(!this.repairing)this.search?.touch(chatId); this.onStatus(this.status(chatId)); }
   append(chatId, event) { return this.enqueue(() => this.record(chatId, event)); }
+  #canSync(chat) {
+    return chat && !this.closed && !this.removed.has(chat.id) && chat.private !== true
+      && !this.isPrivate(chat.id) && chatMemoryEnabled(this.settings());
+  }
   async sync(chat) {
-    if (!chat || this.removed.has(chat.id) || chat.private === true || this.isPrivate(chat.id) || !chatMemoryEnabled(this.settings())) return;
+    if (!this.#canSync(chat)) {
+      return;
+    }
+    const chatId = chat.id;
     await this.enqueue(async () => {
+      if (!this.#canSync(chat)) {
+        return;
+      }
       this.batchDepth++;
       try {
-      const first = !this.imported.has(chat.id), start = first ? 0 : Math.max(0, (this.positions.get(chat.id) || 0) - 2), messages = (chat.messages || []).slice(start);
-      for (let index = 0; index < messages.length; index++) {
-        const message = messages[index];
-        const messageId = message.id || `legacy-${(chat.messages || []).length - messages.length + index}`;
-        const createdAt = message.createdAt || message.startedAt || null;
-        if (message.role === 'assistant' && this.isActive(chat.id) && !message.finishedAt) continue;
-        if (!['user', 'assistant', 'system', 'tool'].includes(message.role)) continue;
-        if (message.role === 'assistant' && !message.createdAt && !message.chatMemoryRecorded) for (const step of message.activity || []) {
-          if (step.kind === 'thinking') continue;
-          const base = `legacy:${messageId}:activity:${step.id || fingerprint(JSON.stringify(step))}`;
-          if (step.kind === 'tool' && recordableTool(step.name)) {
-            if (step.input) await this.record(chat.id, { key: base + ':input', kind: 'tool', text: `${step.name}\n${step.input}`, createdAt: step.startedAt || null, metadata: { legacy: true, sourceMessageId: messageId, availableToolExcerpt: true } });
-            if (step.output || step.detail) await this.record(chat.id, { key: base + ':output', kind: 'echo', text: step.output || step.detail, createdAt: step.endedAt || null, metadata: { legacy: true, sourceMessageId: messageId, availableToolExcerpt: true } });
-          } else if (step.kind === 'note' || step.kind === 'status') await this.record(chat.id, { key: base, kind: 'assistant', text: step.text || '', createdAt: step.endedAt || step.startedAt || null, metadata: { legacy: true, sourceMessageId: messageId } });
+        const first = !this.imported.has(chatId);
+        const start = first ? 0 : Math.max(0, (this.positions.get(chatId) || 0) - 2);
+        const transcript = chat.messages || [];
+        const through = transcript.length;
+        const messages = transcript.slice(start, through);
+        let yieldAt = performance.now() + TRANSCRIPT_SLICE_MS;
+        for (let index = 0; index < messages.length; index++) {
+          // Keep the recording queue and let input, timers and IPC run between
+          // messages. A single message's source events keep their usual order.
+          if (index > 0 && performance.now() >= yieldAt) {
+            await yieldTurn();
+            if (!this.#canSync(chat)) {
+              return;
+            }
+            yieldAt = performance.now() + TRANSCRIPT_SLICE_MS;
+          }
+          const message = messages[index];
+          const messageId = message.id || `legacy-${start + index}`;
+          const createdAt = message.createdAt || message.startedAt || null;
+          if (message.role === 'assistant' && this.isActive(chatId) && !message.finishedAt) {
+            continue;
+          }
+          if (!['user', 'assistant', 'system', 'tool'].includes(message.role)) {
+            continue;
+          }
+          if (message.role === 'assistant' && !message.createdAt && !message.chatMemoryRecorded) {
+            for (const step of message.activity || []) {
+              if (step.kind === 'thinking') {
+                continue;
+              }
+              const stepId = step.id || fingerprint(JSON.stringify(step));
+              const key = `legacy:${messageId}:activity:${stepId}`;
+              const source = {legacy: true, sourceMessageId: messageId};
+              if (step.kind === 'tool' && recordableTool(step.name)) {
+                const metadata = {...source, availableToolExcerpt: true};
+                if (step.input) {
+                  await this.record(chatId, {
+                    key: key + ':input', kind: 'tool', text: `${step.name}\n${step.input}`,
+                    createdAt: step.startedAt || null, metadata,
+                  });
+                }
+                if (step.output || step.detail) {
+                  await this.record(chatId, {
+                    key: key + ':output', kind: 'echo', text: step.output || step.detail,
+                    createdAt: step.endedAt || null, metadata,
+                  });
+                }
+              } else if (step.kind === 'note' || step.kind === 'status') {
+                await this.record(chatId, {
+                  key, kind: 'assistant', text: step.text || '',
+                  createdAt: step.endedAt || step.startedAt || null, metadata: source,
+                });
+              }
+            }
+          }
+          const content = String(message.content || '');
+          const metadata = {
+            sourceMessageId: messageId, provider: message.provider, failed: Boolean(message.error),
+            attachments: attachmentReferences(message), legacy: !message.createdAt,
+            dateKnown: Boolean(createdAt),
+          };
+          if (content || message.attachments?.length) {
+            const digest = fingerprint(JSON.stringify([content, createdAt, metadata]));
+            const role = message.role;
+            await this.record(chatId, {
+              key: `message:${messageId}:${digest}`,
+              kind: role === 'tool' ? 'echo' : message.error ? 'assistant_error' : role,
+              role, text: content, createdAt, metadata,
+            });
+          }
+          for (const item of message.followups || []) {
+            await this.recordFollowup(chatId, item);
+          }
+          for (const question of message.questions || []) {
+            await this.recordQuestion(chatId, question);
+          }
+          for (const helper of message.helpers || []) {
+            if (helper.text && helper.status === 'complete') {
+              const model = helper.effectiveModel || helper.model;
+              await this.record(chatId, {
+                key: `helper:${helper.id}:complete`, kind: 'work',
+                text: `[${helper.provider}/${model}] ${helper.text}`,
+                createdAt: helper.finishedAt || null, metadata: {provider: helper.provider},
+              });
+            }
+          }
         }
-        const content = String(message.content || '');
-        const metadata = { sourceMessageId: messageId, provider: message.provider, failed: Boolean(message.error), attachments: attachmentReferences(message), legacy: !message.createdAt, dateKnown: Boolean(createdAt) };
-        if (content || message.attachments?.length) await this.record(chat.id, { key: `message:${messageId}:${fingerprint(JSON.stringify([content,createdAt,metadata]))}`, kind: message.role === 'tool' ? 'echo' : message.error ? 'assistant_error' : message.role, role: message.role, text: content, createdAt, metadata });
-        for (const item of message.followups || []) await this.recordFollowup(chat.id, item);
-        for(const question of message.questions||[])await this.recordQuestion(chat.id,question);
-        for (const helper of message.helpers || []) if (helper.text && helper.status === 'complete') await this.record(chat.id, { key: `helper:${helper.id}:complete`, kind: 'work', text: `[${helper.provider}/${helper.effectiveModel || helper.model}] ${helper.text}`, createdAt: helper.finishedAt || null, metadata: { provider: helper.provider } });
+        if (this.#canSync(chat)) {
+          this.imported.add(chatId);
+          this.positions.set(chatId, through);
+        }
+      } finally {
+        this.batchDepth--;
+        if (this.#canSync(chat)) {
+          await this.publishStats(chatId);
+        }
       }
-      this.imported.add(chat.id);
-      this.positions.set(chat.id, (chat.messages || []).length);
-      } finally { this.batchDepth--; await this.publishStats(chat.id); }
     });
   }
   async recordFollowup(chatId, item, {repair=true}={}) {
@@ -88,48 +177,102 @@ export class ChatMemoryService {
   }
   /** One local migration through the same recording/privacy path as normal sync. */
   async repairFollowupHistory(chats) {
-    this.repairing = true;
     const result = { chats: 0, answers: 0, retired: 0, failed: false };
+    if (this.#closing) {
+      return result;
+    }
+    this.#followupRepair ??= this.#repairFollowupHistory(chats, result).finally(() => {
+      this.#followupRepair = null;
+    });
+    return this.#followupRepair;
+  }
+
+  async #repairFollowupHistory(chats, result) {
+    this.repairing = true;
     try {
-      if(!chatMemoryEnabled(this.settings()))return result;
+      if (!chatMemoryEnabled(this.settings())) {
+        return result;
+      }
       for (const chat of chats) {
-        if (this.closed) break;
-        if (chat.private === true || this.isPrivate(chat.id) || this.removed.has(chat.id)) continue;
-        const items = (chat.messages || []).flatMap(message => message.followups || []).filter(completedFollowupAnswer);
-        if (!items.length) continue;
+        if (this.#closing) {
+          break;
+        }
+        if (chat.private === true || this.isPrivate(chat.id) || this.removed.has(chat.id)) {
+          continue;
+        }
+        const items = (chat.messages || []).flatMap(message => message.followups || [])
+          .filter(completedFollowupAnswer);
+        if (!items.length) {
+          continue;
+        }
         const before = await this.tree.stats(chat.id);
         for (const item of items) {
+          if (this.#closing) {
+            return result;
+          }
           await this.enqueue(async () => {
-            try { await this.recordFollowup(chat.id, item, {repair:false}); }
-            catch (error) { result.failed = true; throw error; }
+            if (this.#closing) {
+              return;
+            }
+            try {
+              await this.recordFollowup(chat.id, item, {repair: false});
+            } catch (error) {
+              result.failed = true;
+              throw error;
+            }
           });
           // Allow the window to paint and user actions to run between cards.
-          await new Promise(resolve => setImmediate(resolve));
+          await yieldTurn();
         }
-        await this.enqueue(async()=>{
-          if(this.closed||this.removed.has(chat.id)||chat.private===true||this.isPrivate(chat.id)||!chatMemoryEnabled(this.settings()))return;
+        if (this.#closing) {
+          break;
+        }
+        await this.enqueue(async () => {
+          if (this.#closing || this.removed.has(chat.id) || chat.private === true
+              || this.isPrivate(chat.id) || !chatMemoryEnabled(this.settings())) {
+            return;
+          }
           try {
-            const latest=[...new Map(items.map(item=>[item.id,item])).values()];
-            const repaired=await this.tree.repairFollowupBatch(chat.id,latest.map(item=>({followupId:item.id,parts:splitHistory(item.answer),createdAt:item.finishedAt||null})));
-            if(repaired.incomplete)throw Error('A completed follow-up answer could not be located for cleanup.');
-            if(repaired.removed)await this.publishStats(chat.id);
-          }catch(error){result.failed=true;throw error;}
+            const latest = [...new Map(items.map(item => [item.id, item])).values()];
+            const cards = latest.map(item => ({
+              followupId: item.id, parts: splitHistory(item.answer), createdAt: item.finishedAt || null,
+            }));
+            const repaired = await this.tree.repairFollowupBatch(chat.id, cards);
+            if (repaired.incomplete) {
+              throw Error('A completed follow-up answer could not be located for cleanup.');
+            }
+            if (repaired.removed && !this.#closing) {
+              await this.publishStats(chat.id);
+            }
+          } catch (error) {
+            result.failed = true;
+            throw error;
+          }
         });
+        if (this.#closing) {
+          break;
+        }
         const after = await this.tree.stats(chat.id);
-        result.chats++; result.answers += items.length;
-        result.retired += Math.max(0,(after.retiredDuplicates || 0) - (before.retiredDuplicates || 0));
-        if ((after.retiredDuplicates || 0) !== (before.retiredDuplicates || 0)) this.search?.touch(chat.id);
+        result.chats++;
+        result.answers += items.length;
+        const retired = (after.retiredDuplicates || 0) - (before.retiredDuplicates || 0);
+        result.retired += Math.max(0, retired);
+        if (retired && !this.#closing) {
+          this.search?.touch(chat.id);
+        }
       }
       return result;
-    } catch(error) {
+    } catch (error) {
       result.failed = true;
       throw error;
     } finally {
       this.repairing = false;
       this.repairFailed = result.failed;
       this.repairResult = result;
-      this.compactor?.notify('*');
-      this.onStatus(this.status());
+      if (!this.#closing) {
+        this.compactor?.notify('*');
+        this.onStatus(this.status());
+      }
     }
   }
   async recordQuestion(chatId,group){
@@ -142,7 +285,7 @@ export class ChatMemoryService {
     if (buffer?.text) return this.record(chatId, { key: `narration:${buffer.runId}:${randomUUID()}`, kind: 'assistant', text: buffer.text, createdAt: buffer.createdAt, metadata: { provider: buffer.provider, completedSegment: true } });
   }
   providerEvent(event, runId) {
-    if (!event.conversationId || !runId || this.removed.has(event.conversationId) || this.isPrivate(event.conversationId) || !chatMemoryEnabled(this.settings())) return;
+    if (this.closed || !event.conversationId || !runId || this.removed.has(event.conversationId) || this.isPrivate(event.conversationId) || !chatMemoryEnabled(this.settings())) return;
     if (event.type === 'chat.delta' && event.text) {
       const buffer = this.buffers.get(event.conversationId) || { text: '', runId, provider: event.provider, createdAt: new Date().toISOString() };
       buffer.text += event.text; this.buffers.set(event.conversationId, buffer); return;
@@ -157,46 +300,140 @@ export class ChatMemoryService {
       if (event.input !== undefined) await this.record(event.conversationId, { key: key + ':input', kind: 'tool', text: `${name}\n${JSON.stringify(historyObject(event.input))}`, createdAt: new Date().toISOString() });
       // Streamed output grows by snapshot; keep only the latest per call and store it once the call ends.
       const output = event.historyOutput || event.output;
-      if (output) { this.pendingOutputs.set(key, { chatId: event.conversationId, key, text: output, tool: name, status: event.status }); if (this.pendingOutputs.size > 4096) this.pendingOutputs.delete(this.pendingOutputs.keys().next().value); }
-      else if (event.status && this.pendingOutputs.has(key)) this.pendingOutputs.get(key).status = event.status;
+      if (output) { this.pendingOutputs.set(key, { ...this.pendingOutputs.get(key), chatId: event.conversationId, key, text: clipToolHistory(output), tool: name, status: event.status, capturedAt: new Date().toISOString() }); if (this.pendingOutputs.size > 4096) this.pendingOutputs.delete(this.pendingOutputs.keys().next().value); }
+      else if (event.status && this.pendingOutputs.has(key)) this.pendingOutputs.set(key, { ...this.pendingOutputs.get(key), status: event.status, capturedAt: new Date().toISOString() });
       if (['done', 'error'].includes(event.status) || (output && event.input !== undefined)) await this.flushOutput(key);
     }); }
   }
   async flushOutput(key) {
-    const pending = this.pendingOutputs.get(key); if (!pending) return;
-    this.pendingOutputs.delete(key);
-    await this.record(pending.chatId, { key: key + ':output', kind: 'echo', text: pending.text, createdAt: new Date().toISOString(), metadata: { tool: pending.tool, status: pending.status } });
+    let pending = this.pendingOutputs.get(key); if (!pending) return;
+    // Keep a complete immutable attempt: append can commit before a later
+    // observer fails. A subsequent existing flush must replay the same source.
+    if (!pending.attempt) {
+      pending = { ...pending, attempt: { key: key + ':output', kind: 'echo', text: pending.text, createdAt: pending.capturedAt || new Date().toISOString(), metadata: historyObject({ tool: pending.tool, status: pending.status }) } };
+      this.pendingOutputs.set(key, pending);
+    }
+    const attempt = pending.attempt;
+    await this.record(pending.chatId, attempt);
+    if (this.pendingOutputs.get(key) !== pending) return;
+    const metadata = historyObject({ tool: pending.tool, status: pending.status });
+    if (pending.text === attempt.text && JSON.stringify(metadata) === JSON.stringify({ tool: attempt.metadata.tool, status: attempt.metadata.status })) {
+      this.pendingOutputs.delete(key); return;
+    }
+    // A newer snapshot arrived while an earlier attempt was held. Preserve
+    // both observations without changing an original or re-executing a tool.
+    const createdAt = pending.capturedAt;
+    const revision = fingerprint(JSON.stringify([pending.text, createdAt, metadata]));
+    const latest = { ...pending, attempt: { key: key + ':output:revision:' + revision, kind: 'echo', text: pending.text, createdAt, metadata: { ...metadata, revisedObservation: true, originalEventKey: key + ':output:part:0' } } };
+    this.pendingOutputs.set(key, latest);
+    await this.record(latest.chatId, latest.attempt);
+    if (this.pendingOutputs.get(key) === latest) this.pendingOutputs.delete(key);
   }
   async flushChatOutputs(chatId) { for (const [key, pending] of [...this.pendingOutputs]) if (pending.chatId === chatId) await this.flushOutput(key); }
-  hostCall(chatId, key, name, args) {
+  hostCall(chatId, key, name, args, attribution) {
+    const identity=workerAttribution(attribution);
     const buffer = this.takeBuffer(chatId);
-    return this.enqueue(async () => { await this.flushBuffer(chatId, buffer); if (recordableTool(name)) await this.record(chatId, { key: `host:${key}:input`, kind: 'tool', text: `${name}\n${JSON.stringify(historyObject(args))}`, createdAt: new Date().toISOString() }); });
+    return this.enqueue(async () => { await this.flushBuffer(chatId, buffer); if (recordableTool(name)) await this.record(chatId, { key: `host:${key}:input`, kind: 'tool', text: `${name}\n${JSON.stringify(historyObject(args))}`, metadata: identity?{attribution:identity}:{}, createdAt: new Date().toISOString() }); });
   }
-  hostResult(chatId, key, name, text) { return recordableTool(name) ? this.append(chatId, { key: `host:${key}:output`, kind: 'echo', text, createdAt: new Date().toISOString(), metadata: { tool: name } }) : Promise.resolve(); }
-  emitted(event) {
-    if(this.isPrivate(event.conversationId))return;
-    if (event.type === 'chat.followup' && event.followup) this.enqueue(() => this.recordFollowup(event.conversationId, event.followup));
-    if(event.type==='chat.question'&&event.question)this.enqueue(()=>this.recordQuestion(event.conversationId,event.question));
-    if (event.type === 'chat.helper' && event.helper?.status === 'complete' && event.helper.text) this.append(event.conversationId, { key: `helper:${event.helper.id}:complete`, kind: 'work', text: `[${event.helper.provider}/${event.helper.effectiveModel || event.helper.model}] ${event.helper.text}`, createdAt: event.helper.finishedAt || null, metadata: { provider: event.helper.provider } });
+  hostResult(chatId, key, name, text, attribution) { const identity=workerAttribution(attribution); return recordableTool(name) ? this.append(chatId, { key: `host:${key}:output`, kind: 'echo', text, createdAt: new Date().toISOString(), metadata: { tool: name, ...(identity?{attribution:identity}:{}) } }) : Promise.resolve(); }
+  emitted({type, conversationId, followup, question, helper}) {
+    if (type === 'chat.followup' && followup && !this.isPrivate(conversationId)) {
+      this.enqueue(() => this.recordFollowup(conversationId, followup));
+    } else if (type === 'chat.question' && question && !this.isPrivate(conversationId)) {
+      this.enqueue(() => this.recordQuestion(conversationId, question));
+    } else if (
+      type === 'chat.helper' && helper?.status === 'complete' && helper.text
+      && !this.isPrivate(conversationId)
+    ) {
+      const model = helper.effectiveModel || helper.model;
+      this.append(conversationId, {
+        key: `helper:${helper.id}:complete`,
+        kind: 'work',
+        text: `[${helper.provider}/${model}] ${helper.text}`,
+        createdAt: helper.finishedAt || null,
+        metadata: {provider: helper.provider},
+      });
+    }
   }
-  async prepare(chat) {
-    if(chat?.private===true||this.isPrivate(chat?.id))return {usable:false,text:'',lines:[],stats:{enabled:false}};
+  async prepare(chat, {voice = false} = {}) {
+    const unavailable = {usable: false, text: '', lines: [], stats: {enabled: false}};
+    if (!this.#canSync(chat)) {
+      return unavailable;
+    }
+    // Explicit joined-cache maintenance must start before this chat prepares context.
+    this.preparedChats.add(chat.id);
     try {
       const failures = this.failures;
       await this.sync(chat); await this.queue;
+      if (!this.#canSync(chat)) {
+        return unavailable;
+      }
       this.catchUp(chat.id);
-      if (this.failures !== failures) throw Error('The full chat log could not be updated. Recent-message context is being used.');
-      const view = await this.tree.view(chat.id), formatted = formatChatView(view);
+      if (this.failures !== failures) {
+        throw Error('The full chat log could not be updated. Recent-message context is being used.');
+      }
+      let plan;
+      if (voice) {
+        plan = {view: await this.tree.voiceView(chat.id)};
+      } else {
+        const {total, ...formatted} = await this.tree.turnPrompt(chat.id);
+        plan = {...formatted, view: {total}};
+      }
       this.chatStats.set(chat.id, await this.tree.stats(chat.id));
       this.lastError = null;
-      return { ...formatted, view, stats: this.status(chat.id) };
+      return {...plan, stats: this.status(chat.id)};
     } catch (error) {
       this.lastError = String(error.message || error).slice(0,300); this.onStatus(this.status(chat.id));
       return { usable: false, text: '', lines: [], stats: this.status(chat.id) };
     }
   }
+  async joinedMaintenanceStatus(chat,options={}) {
+    if(!Number.isSafeInteger(options.limit??20)||(options.limit??20)<1||(options.limit??20)>64)throw Error('Invalid maintenance status limit.');
+    if(!chat||chat.private===true||this.isPrivate(chat.id)||this.removed.has(chat.id))throw Error('This chat is unavailable.');
+    return this.tree.joinedMaintenanceStatus(chat.id,options);
+  }
+  /** Explicit administration only. The ordinary recording queue waits behind
+   * this run; no provider is started or woken by completion. Failed/blocked runs
+   * retain the durable fence and can be inspected/resumed explicitly. */
+  maintainJoinedHistory(chat,{limit=64,reset=false}={}) {
+    if(!Number.isSafeInteger(limit)||limit<1||limit>64||typeof reset!=='boolean')return Promise.reject(Error('Invalid maintenance options.'));
+    const unavailable=()=>this.closed?'closed':this.repairing?'other-maintenance':!chat||chat.private===true||this.isPrivate(chat.id)?'private':this.removed.has(chat.id)?'deleted':!chatMemoryEnabled(this.settings())?'disabled':this.isActive(chat.id)?'active':null;
+    const reason=unavailable();if(reason)return Promise.resolve({completed:false,reason});
+    if(this.preparedChats.has(chat.id))return Promise.resolve({completed:false,reason:'context-already-prepared-reopen-required'});
+    if(this.maintainingJoins.has(chat.id))return this.maintainingJoins.get(chat.id);
+    // Mark the chat before waiting for previous recordings or async model gates.
+    const held=this.compactor?.holdChat?.(chat.id)??Promise.resolve();
+    const operation=async()=>{
+      await held;
+      await this.catchingUp.get(chat.id);
+      const reason=unavailable();if(reason)return {completed:false,reason};
+      const started=await this.tree.beginJoinedMaintenance(chat.id);
+      if(started.missing)return {completed:true,missing:true,pages:0};
+      let report,pages=0;
+      do {
+        const reason=unavailable();if(reason)return {completed:false,reason,pages};
+        report=await this.tree.repairJoinedCaches(chat.id,{limit,reset:pages===0&&(reset||started.newRun===true)});pages++;
+        if(report.phase==='restart-required')return {completed:false,reason:'restart-required',pages,report};
+        await new Promise(resolve=>setImmediate(resolve));
+      } while(report.phase!=='done');
+      const publication=await this.tree.finishJoinedMaintenance(chat.id);
+      return {completed:publication.released,pages,report,publication};
+    };
+    const run=this.queue.then(operation);
+    this.queue=run.catch(error=>{this.failures++;this.lastError=String(error.message||error).slice(0,300);this.onStatus(this.status(chat.id));});
+    const finished=run.finally(async()=>{
+      try {
+      const state=await this.tree.joinedMaintenanceStatus(chat.id,{limit:1});
+      if(!state.fenced)this.compactor?.releaseChat?.(chat.id);
+      this.onStatus(this.status(chat.id));
+      } finally { if(this.maintainingJoins.get(chat.id)===finished)this.maintainingJoins.delete(chat.id); }
+    });
+    this.maintainingJoins.set(chat.id,finished);
+    return finished;
+  }
   /** Builds queued tool-only entries page by page in the background; SQLite only, never a model request. */
   catchUp(chatId) {
+    if (this.maintainingJoins.has(chatId)) return;
     if (this.catchingUp.has(chatId) || typeof this.tree.classifyDeterministic !== 'function') return this.catchingUp.get(chatId);
     const run = (async () => {
       let cursor = null, classified = 0;
@@ -236,5 +473,19 @@ export class ChatMemoryService {
     return { ...this.status(chatId), ...stats, progress: progress?.totals || null, coverage: { transcriptSynced: this.imported.has(chatId), throughMessages: this.positions.get(chatId) || 0, pendingRecording: this.queue !== pending } };
   }
   async remove(chatId) { this.removed.add(chatId); this.buffers.delete(chatId); for (const [key, pending] of [...this.pendingOutputs]) if (pending.chatId === chatId) this.pendingOutputs.delete(key); await this.compactor?.cancelChat?.(chatId); await this.queue; this.clearToolNames(chatId); await this.tree.removeChat(chatId); await this.search?.remove(chatId); this.imported.delete(chatId); this.positions.delete(chatId); this.chatStats.delete(chatId); }
-  async close() { await this.queue; this.closed = true; await Promise.allSettled([...this.catchingUp.values()]); this.buffers.clear(); await this.compactor?.close(); await this.search?.close(); await this.tree.close(); }
+  close() {
+    // Drain accepted recordings, then wait for any repair read already in flight.
+    this.#closing ??= this.queue.then(async () => {
+      this.closed = true;
+      await Promise.allSettled([this.#followupRepair, ...this.catchingUp.values()]);
+      this.repairing = false;
+      this.buffers.clear();
+      this.pendingOutputs.clear();
+      await Promise.allSettled([...this.maintainingJoins.values()]);
+      await this.compactor?.close();
+      await this.search?.close();
+      await this.tree.close();
+    });
+    return this.#closing;
+  }
 }

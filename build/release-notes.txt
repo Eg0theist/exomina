@@ -1,10 +1,18 @@
-Exomina 0.7 makes everyday work clearer and expands what can change without restarting.
+Exomina 0.8.0
 
-- Redesigned navigation, settings and first-run walkthroughs.
-- Live tool controls, extension removal and verified connection updates with rollback.
-- Explicit AI voice-sharing consent, connected services and local WAV inspection.
-- More precise conversation recall and revision-checked notebook cleanup.
-- Updated dependencies and stronger conversation-bound tool permissions.
-- Encrypted-profile upgrade compatibility and responsive-workspace confirmation for in-app Windows updates, with recovery of the previous program after failed startup.
+Pick up a project where you left it, even when you change AI models. Find
+the question behind a decision, check a source beside the conversation and
+work on the files themselves. You choose which tools the AI can use.
 
-Public beta updates remain manual. See BETA.md and the release qualification record for supported platforms and remaining checks.
+- Find schedules, watches and work plans together in Automations. Review proposed changes and backups before applying them.
+- Recover unsent drafts, open chat images at full size and annotate text or image regions for revision.
+- Choose a workspace layout or place each panel beside or below chat. Return to chat alone in one click.
+- Search Topics by section title or the words in a request. Jump to the latest message or browse earlier requests.
+- Standard view keeps live progress brief and leaves questions visible. Review details after a reply.
+- Continue elsewhere lets you review recent text, copy it into another chat and bring an exchange back as an editable quote. Paired phones can share text through the device where supported.
+- Long replies, quotations and the sidebar are easier to read.
+- Text edits preserve UTF-8 formatting and check for conflicting changes. Revised schedules clear obsolete delays.
+- R&D reports show how often paused work includes a checkpoint.
+- Council reviews highlight important disagreements and what would change a recommendation.
+- Library backups keep model preferences. Cloud tasks check client support before asking for approval.
+- Updated connection compatibility and dependencies. Windows startup protection and existing model choices remain in place.

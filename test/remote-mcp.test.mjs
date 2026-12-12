@@ -170,3 +170,9 @@ test('all checked public DNS addresses support dual-stack fallback and duplicate
 test('equivalent canonical endpoint addresses do not misclassify MCP success as OAuth JSON',async()=>{
  const client=anonymousFixture(()=>({tools:[{name:'echo',inputSchema:{type:'object'}}]}));client.config={...config,url:'https://MUSIC.example.test/mcp'};try{await client.connect();assert.equal((await client.listTools()).length,1);}finally{await client.close();}
 });
+
+// A saved callback from the expected OAuth handshake client cannot close its successor.
+test('old SDK close after OAuth replacement cannot retire the final remote session',async t=>{
+ const f=await store(t);let client,oldClose,events=0;const remote=fixtureRemote({onOpen:()=>{oldClose=client.client.onclose;}});client=new RemoteMcpClient(config,{authStore:f.result,...remote});t.after(()=>client.close());client.onclose=()=>events++;
+ await client.connect();assert.equal(typeof oldClose,'function');oldClose();assert.equal(client.dead,false);assert.equal(events,0);assert.equal((await client.listTools())[0].name,'echo');client.client.onerror?.(Error('Synthetic nonterminal SDK error'));assert.equal(client.dead,false);assert.equal(events,0);await client.client.close();assert.equal(client.dead,true);assert.equal(events,1);await client.close();assert.equal(events,1);
+});

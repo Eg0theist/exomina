@@ -1,0 +1,672 @@
+/* Margin Script: literary transcript conversation layout.
+   Speaker labels and timestamps sit quietly in a left gutter; prose drops down one
+   uninterrupted column with hairline dividers and zero boxes.
+   Tokens only (no hex literals): adapts to every dark, light and scene theme. */
+
+/* Standard layout never shows the left transcript gutter. */
+html:not([data-chat-layout="margin-script"]) .message-gutter{display:none}
+
+/* Reading preview inside Settings -> Appearance -> Reading. */
+.reading-sample.is-margin-script .reading-sample-script{display:flex;flex-direction:column}
+.reading-sample.is-margin-script .reading-sample-turn{
+  display:grid;grid-template-columns:68px minmax(0,1fr);column-gap:16px;align-items:baseline;
+  padding:10px 0;border-bottom:1px solid var(--line);
+}
+.reading-sample.is-margin-script .reading-sample-turn:first-child{padding-top:2px}
+.reading-sample.is-margin-script .reading-sample-turn:last-child{padding-bottom:0;border-bottom:0}
+.reading-sample.is-margin-script .reading-sample-gutter{
+  display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right;
+  font-family:'IBM Plex Mono','Cascadia Mono',Consolas,monospace;
+  font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--text-3);
+}
+.reading-sample.is-margin-script .reading-sample-turn:first-child .reading-sample-gutter strong{color:var(--accent);font-weight:500}
+.reading-sample.is-margin-script .reading-sample-turn:last-child .reading-sample-gutter strong{color:var(--text-2);font-weight:500}
+.reading-sample.is-margin-script .reading-sample-gutter time{font-size:9px;opacity:.6;letter-spacing:.04em}
+.reading-sample.is-margin-script .reading-sample-turn p{margin:0;line-height:1.68}
+.reading-sample.is-margin-script .reading-sample-user{
+  font-family:'IBM Plex Sans','Segoe UI Variable Text',system-ui,sans-serif;
+  font-size:.94em;font-weight:500;color:var(--text);
+}
+
+/* ---------- Obsidian atmospheric ground (subtle warm brass + cool sage wash) ---------- */
+html[data-theme="obsidian"] .main-shell{
+  background:
+    radial-gradient(ellipse 70% 55% at 62% 8%,color-mix(in oklab,var(--t-accent) 7%,transparent),transparent 65%),
+    radial-gradient(ellipse 55% 50% at 14% 86%,color-mix(in oklab,var(--t-leaf) 7%,transparent),transparent 65%),
+    var(--t-ground);
+}
+
+/* ---------- Margin Script layout tokens ---------- */
+html[data-chat-layout="margin-script"]{
+  --ms-font-ui:'IBM Plex Sans','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  --ms-font-mono:'IBM Plex Mono','Cascadia Code','Cascadia Mono',Consolas,monospace;
+  --ms-ink:color-mix(in oklab,var(--t-text) 94%,var(--t-ground));
+  --ms-ink-2:color-mix(in oklab,var(--t-text) 72%,var(--t-ground));
+  --ms-ink-3:color-mix(in oklab,var(--t-text) 48%,var(--t-ground));
+  --ms-rule:color-mix(in oklab,var(--t-ink) 10%,transparent);
+  --ms-rule-strong:color-mix(in oklab,var(--t-ink) 18%,transparent);
+  --ms-surface:color-mix(in oklab,var(--t-ink) 3%,var(--t-ground));
+  --ms-code-bg:color-mix(in oklab,var(--t-shadow) 38%,var(--t-ground));
+  --ms-code-head:color-mix(in oklab,var(--t-accent) 7%,var(--ms-code-bg));
+  --ms-quote-bg:color-mix(in oklab,var(--t-accent) 6%,transparent);
+}
+html[data-scheme="light"][data-chat-layout="margin-script"]{
+  --ms-code-bg:color-mix(in oklab,var(--t-ink) 5%,var(--t-ground));
+  --ms-code-head:color-mix(in oklab,var(--t-ink) 8%,var(--t-ground));
+}
+
+/* ---------- Scroll viewport, column measure & atmospheric veil on scene themes ---------- */
+html[data-theme][data-chat-layout="margin-script"] .chat-page.has-conversation .chat-scroll{
+  container-type:inline-size;
+  -webkit-mask-image:linear-gradient(to bottom,black 0,black calc(100% - 56px),transparent calc(100% - 8px));
+  mask-image:linear-gradient(to bottom,black 0,black calc(100% - 56px),transparent calc(100% - 8px));
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages,
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages,
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages{
+  max-width:min(100%,calc(var(--chat-width,820px) + 116px));
+  padding:28px 32px 48px;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages{
+  padding-top:9vh;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .composer-region,
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .composer-region,
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .composer-region{
+  max-width:min(100%,calc(var(--chat-width,820px) + 44px));
+}
+
+/* On Rapture Derelict, Solaris, or artwork themes: replace heavy cards/tarp with a soft reading veil. */
+html[data-theme="rapture"][data-chat-layout="margin-script"] .rapture-screen{display:none}
+html[data-theme="rapture"][data-chat-layout="margin-script"] .app-frame .chat-page .messages{padding-top:28px}
+html[data-theme="rapture"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages{padding-top:8vh}
+html:is([data-theme="rapture"],[data-theme="solaris"],[data-artwork])[data-chat-layout="margin-script"] .chat-page.has-conversation .chat-scroll{
+  background:linear-gradient(90deg,transparent 0%,color-mix(in oklab,var(--t-ground) 72%,transparent) 14%,color-mix(in oklab,var(--t-ground) 86%,transparent) 50%,color-mix(in oklab,var(--t-ground) 72%,transparent) 86%,transparent 100%);
+}
+html[data-theme="rapture"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"][data-rapture-view="hall"] .chat-scroll,
+html[data-theme="solaris"][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"]:is([data-solaris-view="sanctuary"],[data-solaris-view="mind"]) .chat-scroll{
+  background:none;
+}
+
+/* ---------- Literary transcript turn rows ---------- */
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder),
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder),
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder){
+  display:grid;
+  grid-template-columns:92px minmax(0,1fr);
+  gap:0 24px;
+  align-items:start;
+  margin:0;
+  padding:22px 0 26px;
+  border:0;
+  border-bottom:1px solid var(--ms-rule);
+  border-radius:0;
+  background:none;
+  background-image:none;
+  box-shadow:none;
+  backdrop-filter:none;
+  transform:none;
+  color:var(--ms-ink);
+  --bg:var(--t-ground);
+  --surface:var(--ms-surface);
+  --surface-2:color-mix(in oklab,var(--t-ink) 5%,var(--t-ground));
+  --surface-3:color-mix(in oklab,var(--t-ink) 8%,var(--t-ground));
+  --panel:var(--ms-surface);
+  --raised:color-mix(in oklab,var(--t-ink) 6%,var(--t-ground));
+  --line:var(--ms-rule);
+  --line-strong:var(--ms-rule-strong);
+  --border:var(--ms-rule-strong);
+  --text:var(--t-text);
+  --text-2:var(--ms-ink-2);
+  --text-3:var(--ms-ink-3);
+  --muted:var(--ms-ink-3);
+  --dim:var(--ms-ink-3);
+  --accent:var(--t-accent);
+  --accent-soft:color-mix(in oklab,var(--t-accent) 12%,transparent);
+  --chat-prose:var(--ms-ink);
+  --chat-title:var(--t-text);
+  --chat-emphasis:var(--t-text);
+  --chat-code:color-mix(in oklab,var(--t-accent) 36%,var(--t-text));
+  --chat-quote:var(--ms-ink-2);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder):last-of-type,
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder):last-of-type{
+  border-bottom:0;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder)::before,
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder)::after,
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder)::before,
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder)::after{
+  content:none;display:none;animation:none;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:not(.message-placeholder)>.message-gutter{
+  grid-column:1;
+  grid-row:1;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:4px;
+  padding-top:3px;
+  text-align:right;
+  font-family:var(--ms-font-mono);
+  font-size:10.5px;
+  letter-spacing:.14em;
+  text-transform:uppercase;
+  color:var(--ms-ink-3);
+  user-select:none;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user>.message-gutter strong{
+  color:var(--t-accent);
+  font-weight:500;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant>.message-gutter strong{
+  color:var(--ms-ink-2);
+  font-weight:500;
+  overflow-wrap:anywhere;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant.is-streaming>.message-gutter strong::before{
+  content:"";
+  display:inline-block;
+  width:5px;height:5px;
+  margin-right:6px;
+  vertical-align:1px;
+  border-radius:50%;
+  background:var(--t-accent);
+  animation:ms-pulse 1.8s ease-in-out infinite;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message>.message-gutter time{
+  font-size:10px;
+  opacity:.62;
+  letter-spacing:.04em;
+  font-variant-numeric:tabular-nums;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:not(.message-placeholder)>:not(.message-gutter){
+  grid-column:2;
+  min-width:0;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant>.message-meta{
+  display:none;
+}
+
+/* ---------- User turns: quiet sans lead-in, zero bubble/card ---------- */
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user>.user-bubble,
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message.user>.user-bubble{
+  background:none;
+  background-image:none;
+  border:0!important;
+  outline:0;
+  border-radius:0!important;
+  padding:0;
+  margin:0;
+  max-width:none;
+  width:100%;
+  text-align:left;
+  box-shadow:none;
+  backdrop-filter:none;
+  transform:none!important;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user>.user-bubble::after{
+  content:none;display:none;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user .user-bubble .message-content,
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message.user .user-bubble .message-content{
+  font-family:var(--ms-font-ui);
+  font-size:calc(var(--reading-size,16px) * .96);
+  line-height:1.56;
+  font-weight:500;
+  font-style:normal;
+  letter-spacing:-.003em;
+  color:var(--t-text);
+  text-shadow:none;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user .user-bubble .message-content :is(p,li,span,strong,em,summary,a,h1,h2,h3,h4,blockquote){
+  font-family:inherit;
+  font-weight:inherit;
+  color:inherit;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user .user-bubble .message-content strong{font-weight:600}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user .user-bubble .message-content :not(pre)>code{
+  font-family:var(--ms-font-mono);
+  font-size:.86em;
+  font-weight:400;
+  padding:.1em .38em;
+  border-radius:4px;
+  background:color-mix(in oklab,var(--t-ink) 8%,transparent);
+  border:1px solid var(--ms-rule);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user .user-bubble .message-content p{margin-bottom:.6em}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user .user-bubble .message-content p:last-child{margin-bottom:0}
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message.user .user-bubble .message-content>:first-child::before{content:none}
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message.user .message-images{justify-items:start;margin-left:0;max-width:none}
+
+/* ---------- Assistant prose: crisp literary typesetting ---------- */
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content,
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message.assistant .message-content,
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message.assistant .message-content{
+  font-family:var(--reading-font);
+  font-size:var(--reading-size,16px);
+  line-height:1.76;
+  font-weight:400;
+  letter-spacing:.003em;
+  color:var(--ms-ink);
+  text-shadow:none;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+  font-kerning:normal;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant.has-error .message-content{
+  color:var(--danger);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content>p:first-child{
+  font-size:inherit;
+  line-height:inherit;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content p{
+  margin:0 0 .95em;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content>*:last-child{
+  margin-bottom:0;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content .md-heading{
+  font-family:var(--reading-font);
+  font-weight:550;
+  line-height:1.24;
+  letter-spacing:-.015em;
+  color:var(--t-text);
+  text-shadow:none;
+  margin:1.4em 0 .55em;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content>.md-heading:first-child{
+  margin-top:0;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content .md-heading::after{
+  content:none;display:none;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content .md-h1{font-size:calc(var(--reading-size,16px) * 1.48)}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content .md-h2{font-size:calc(var(--reading-size,16px) * 1.38)}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content :is(.md-h3,.md-h4){font-size:calc(var(--reading-size,16px) * 1.16)}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content :is(.md-h5,.md-h6){font-size:var(--reading-size,16px)}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content strong{
+  font-weight:600;
+  color:var(--t-text);
+  background:none;
+  padding:0;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content em{
+  font-style:italic;
+  color:var(--ms-ink-2);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content a{
+  color:var(--t-accent);
+  text-decoration:underline;
+  text-decoration-thickness:1px;
+  text-underline-offset:.22em;
+  text-decoration-color:color-mix(in oklab,var(--t-accent) 45%,transparent);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content a:hover{
+  color:var(--t-accent);
+  text-decoration-color:currentColor;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content ul{
+  list-style:disc;
+  margin:0 0 1em;
+  padding-left:1.35em;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content ul>li::before{
+  content:none;display:none;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content li{
+  margin:.34em 0;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content li::marker{
+  color:var(--t-accent);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content ol>li::marker{
+  font-family:var(--ms-font-mono);
+  font-weight:500;
+  color:var(--t-accent);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content blockquote{
+  font-family:var(--reading-font);
+  font-size:.98em;
+  line-height:1.66;
+  font-style:italic;
+  letter-spacing:0;
+  margin:1.2em 0;
+  padding:.68em 1.15em;
+  border-left:2px solid var(--t-accent);
+  border-radius:0 6px 6px 0;
+  background:var(--ms-quote-bg);
+  color:var(--ms-ink-2);
+  box-shadow:none;
+  opacity:1;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content hr{
+  border:0;width:100%;height:1px;margin:1.8em 0;background:var(--ms-rule-strong);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content :not(pre)>code{
+  font-family:var(--ms-font-mono);
+  font-size:.84em;
+  font-weight:400;
+  padding:.12em .42em;
+  border-radius:4px;
+  background:color-mix(in oklab,var(--t-ink) 8%,transparent);
+  color:color-mix(in oklab,var(--t-accent) 36%,var(--t-text));
+  border:1px solid var(--ms-rule);
+}
+
+/* ---------- Code blocks & ledger tables ---------- */
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message-content .code-block{
+  margin:1.15em 0;
+  border-radius:8px!important;
+  border:1px solid var(--ms-rule-strong)!important;
+  background:var(--ms-code-bg);
+  background-image:none;
+  box-shadow:none;
+  overflow:hidden;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message-content .code-header{
+  background:var(--ms-code-head);
+  border-bottom:1px solid var(--ms-rule);
+  padding:7px 12px;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message-content .code-language{
+  font-family:var(--ms-font-mono);
+  font-size:11px;
+  font-weight:500;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  color:var(--ms-ink-3);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message-content .code-header .copy-button{
+  border:0;
+  background:none;
+  color:var(--ms-ink-2);
+  font-family:var(--ms-font-ui);
+  font-size:11px;
+  font-weight:450;
+  letter-spacing:.01em;
+  padding:2px 6px;
+  border-radius:4px;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message-content .code-header .copy-button:hover{
+  color:var(--t-text);
+  background:color-mix(in oklab,var(--t-ink) 8%,transparent);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message-content .code-block pre{
+  margin:0;
+  padding:13px 16px;
+  font-family:var(--ms-font-mono);
+  font-size:.84em;
+  line-height:1.62;
+  color:var(--ms-ink);
+  background:none;
+  border:0;
+  border-radius:0!important;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content .md-table{
+  margin:1.15em 0;
+  border:1px solid var(--ms-rule)!important;
+  border-radius:6px!important;
+  background:transparent;
+  box-shadow:none;
+  overflow:hidden;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content .md-table table{
+  background:transparent;
+  border:0;
+  font-size:.91em;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content .md-table th{
+  font-family:var(--ms-font-ui);
+  font-size:11px;
+  font-weight:600;
+  letter-spacing:.09em;
+  text-transform:uppercase;
+  color:var(--ms-ink-3);
+  background:color-mix(in oklab,var(--t-ink) 3%,transparent);
+  border-bottom:1px solid var(--ms-rule);
+  padding:9px 13px;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content .md-table td{
+  border-bottom:1px solid var(--ms-rule);
+  color:var(--ms-ink);
+  background:transparent;
+  padding:9px 13px;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .message-content .md-table tbody tr:last-child td{
+  border-bottom:0;
+}
+
+/* ---------- Whisper-quiet activity strip & cards ---------- */
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .activity:not(.is-open){
+  border:0;
+  border-radius:0;
+  background:none;
+  background-image:none;
+  box-shadow:none;
+  margin:0 0 10px;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .activity:not(.is-open) .activity-head{
+  padding:0;
+  font-family:var(--ms-font-ui);
+  font-size:12px;
+  font-weight:400;
+  color:var(--ms-ink-3);
+  opacity:.78;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .activity:not(.is-open) .activity-head:hover{
+  background:none;
+  opacity:1;
+  color:var(--ms-ink-2);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .activity:not(.is-open) .activity-title{
+  font-weight:450;
+  color:var(--ms-ink-2);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .activity:not(.is-open) .activity-cot-chip{
+  border-left:0;
+  padding:0 6px;
+  font-size:11.5px;
+  color:var(--ms-ink-3);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .activity.is-open{
+  border-radius:8px;
+  border:1px solid var(--ms-rule);
+  background:var(--ms-surface);
+  background-image:none;
+  box-shadow:none;
+  margin:0 0 14px;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .activity.is-open .activity-head{
+  font-family:var(--ms-font-ui);
+  font-weight:500;
+  color:var(--ms-ink-2);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .activity.is-open .activity-title{
+  color:var(--t-text);
+  font-weight:550;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant :is(.question-card,.live-followup,.helper-contribution,.continuation-error,.inline-annotate-box,.inline-compare-panel,.chat-search-excerpt){
+  border-radius:8px;
+  border:1px solid var(--ms-rule-strong);
+  background:var(--ms-surface);
+  color:var(--ms-ink);
+  box-shadow:none;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .live-followup{
+  border-left:2px solid var(--t-accent);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .reply-export-menu.popover{
+  border-radius:8px;
+  background:var(--surface-2);
+  color:var(--t-text);
+  border:1px solid var(--ms-rule-strong);
+  box-shadow:0 12px 28px color-mix(in oklab,var(--t-shadow) 42%,transparent);
+}
+
+/* ---------- Hover-only actions & quiet further-actions ---------- */
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant) .message-actions{
+  margin-top:8px;
+  gap:10px;
+  flex-wrap:wrap;
+  opacity:0;
+  transition:opacity .18s ease;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user>.message-actions{
+  position:absolute;
+  left:116px;
+  right:0;
+  bottom:3px;
+  margin:0;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant>.message-actions.reply-critique{
+  position:absolute;
+  right:0;
+  bottom:4px;
+  margin:0;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant):hover .message-actions,
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant) .message-actions:focus-within,
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant) .message-actions:has(.copy-error),
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant) .message-actions:has([aria-expanded="true"]){
+  opacity:.88;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant) .message-actions .copy-button{
+  border:0;
+  background:none;
+  border-radius:4px;
+  padding:2px 5px;
+  font-family:var(--ms-font-ui);
+  font-size:11.5px;
+  font-weight:450;
+  letter-spacing:.01em;
+  color:var(--ms-ink-3);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant) .message-actions .copy-button:hover{
+  color:var(--t-text);
+  background:color-mix(in oklab,var(--t-ink) 7%,transparent);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .further-actions{
+  margin-top:12px;
+  padding-top:10px;
+  border-top:1px solid var(--ms-rule);
+  gap:6px;
+  opacity:.72;
+  transition:opacity .18s ease;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .further-actions:hover,
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .further-actions:focus-within{
+  opacity:1;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .further-actions>span{
+  font-family:var(--ms-font-mono);
+  font-size:10px;
+  font-weight:500;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  color:var(--ms-ink-3);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .further-actions button{
+  border-radius:999px;
+  border:1px solid var(--ms-rule);
+  background:transparent;
+  color:var(--ms-ink-2);
+  font-family:var(--ms-font-ui);
+  font-size:11.5px;
+  font-weight:450;
+  padding:3px 10px;
+  box-shadow:none;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.assistant .further-actions button:hover{
+  border-color:color-mix(in oklab,var(--t-accent) 48%,var(--ms-rule-strong));
+  color:var(--t-text);
+  background:color-mix(in oklab,var(--t-accent) 8%,transparent);
+  box-shadow:none;
+}
+
+/* ---------- Restrained composer dock ---------- */
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .composer-region::before{content:none}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .composer-region .composer,
+html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .composer-region .composer{
+  border:1px solid var(--ms-rule-strong);
+  border-image:none;
+  border-radius:14px;
+  background:color-mix(in oklab,var(--t-ground) 84%,var(--t-ink) 4%);
+  background-image:none;
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+  box-shadow:0 14px 36px color-mix(in oklab,var(--t-shadow) 34%,transparent);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .composer-region .composer::before,
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .composer-region .composer::after{
+  content:none;display:none;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .composer-region .composer:focus-within{
+  border-color:color-mix(in oklab,var(--t-accent) 46%,var(--ms-rule-strong));
+  box-shadow:0 0 0 3px color-mix(in oklab,var(--t-accent) 8%,transparent),0 14px 36px color-mix(in oklab,var(--t-shadow) 38%,transparent);
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .composer-region .composer textarea[aria-label="Message"]{
+  font-family:var(--ms-font-ui);
+  font-size:14.5px;
+  font-weight:400;
+  line-height:1.58;
+  letter-spacing:0;
+  color:var(--t-text);
+  background:transparent;
+  box-shadow:none;
+  text-shadow:none;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .send-button:not(:disabled):not(.stop):not(.queue){
+  background:var(--t-accent);
+  color:var(--accent-ink);
+  box-shadow:none;
+}
+html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .send-button:not(:disabled):not(.stop):not(.queue):hover{
+  transform:translateY(-1px);
+  box-shadow:0 6px 18px -6px color-mix(in oklab,var(--t-accent) 60%,transparent);
+}
+
+/* ---------- Narrow panes & split-view collapse ---------- */
+@container (max-width:640px){
+  html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder),
+  html[data-theme][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder),
+  html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder){
+    grid-template-columns:minmax(0,1fr);
+    padding:18px 0 24px;
+  }
+  html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user>.message-actions{left:0}
+  html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:not(.message-placeholder)>.message-gutter{
+    grid-column:1;grid-row:auto;
+    flex-direction:row;align-items:baseline;justify-content:flex-start;
+    gap:10px;padding-top:0;margin-bottom:6px;text-align:left;
+  }
+  html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:not(.message-placeholder)>:not(.message-gutter){
+    grid-column:1;
+  }
+}
+@media (max-width:720px){
+  html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages,
+  html[data-theme][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages{
+    padding:20px 18px 40px;
+  }
+  html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder),
+  html[data-theme][data-chat-layout="margin-script"] .app-frame[data-interface-view] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder),
+  html[data-theme][data-chat-layout="margin-script"] .app-frame[data-hud="hidden"] .chat-page .messages .message:is(.user,.assistant):not(.message-placeholder){
+    grid-template-columns:minmax(0,1fr);
+    padding:18px 0 24px;
+  }
+  html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message.user>.message-actions{left:0}
+  html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:not(.message-placeholder)>.message-gutter{
+    grid-column:1;grid-row:auto;
+    flex-direction:row;align-items:baseline;justify-content:flex-start;
+    gap:10px;padding-top:0;margin-bottom:6px;text-align:left;
+  }
+  html[data-theme][data-chat-layout="margin-script"] .app-frame .chat-page .messages .message:not(.message-placeholder)>:not(.message-gutter){
+    grid-column:1;
+  }
+}
+
+@keyframes ms-pulse{0%,100%{opacity:.35}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){html[data-chat-layout="margin-script"] .message-gutter strong::before{animation:none!important}}
+html[data-motion="reduced"][data-chat-layout="margin-script"] .message-gutter strong::before{animation:none!important}

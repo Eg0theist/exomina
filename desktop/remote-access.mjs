@@ -1,17 +1,21 @@
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import QRCode from 'qrcode';
 import { cloudEndpoint } from './cloud-client.mjs';
 import { RelayClient } from './relay-client.mjs';
 import { generateIdentity, exportIdentity, importIdentity, fingerprint, pairingConfirmation, randomSecret, pairingLink, verifyPairingProof } from './remote-crypto.mjs';
 import { RemoteBridge, SeenStore } from './remote-bridge.mjs';
 
+// Fixed labels only: nothing the relay sent is ever shown.
+const RELAY_OPERATIONS=[['/v1/devices/revoke','revoking a device'],['/v1/devices','listing devices'],['/v1/relay/reset','starting the bridge'],['/v1/relay','exchanging messages']];
 export function relayFailure(error){
   const code=String(error?.cause?.code||error?.code||error?.name||'');
   if(error?.status===401||error?.status===403)return {code:'authorization',message:'The relay rejected this computer’s device identity. Check the relay’s device list or recover this connection on the computer.'};
   if(error?.status===404)return {code:'endpoint',message:'The address responds, but the Exomina relay endpoint is missing. Check the relay address and deployed version.'};
   if(error?.status===429)return {code:'rate-limit',message:'The relay is limiting requests. Exomina will reconnect automatically.'};
-  if(error?.status>=500)return {code:'server',message:'The phone relay is responding with a server error. Check the relay service and its logs.'};
+  if(error?.status>=500){
+    const status=Number.isInteger(error.status)&&error.status<=599?error.status:0,operation=typeof error.path==='string'?RELAY_OPERATIONS.find(([prefix])=>error.path===prefix||error.path.startsWith(prefix+'/'))?.[1]:'';
+    return {code:'server',message:status?`The phone relay returned HTTP ${status}${operation?' while '+operation:''}. Exomina keeps retrying; if it persists, check the relay service and its logs.`:'The phone relay is responding with a server error. Check the relay service and its logs.'};
+  }
   if(/CERT|TLS|SSL|SELF_SIGNED/.test(code))return {code:'tls',message:'The relay’s HTTPS certificate could not be verified. Repair its certificate before reconnecting.'};
   if(/ENOTFOUND|EAI_AGAIN/.test(code))return {code:'dns',message:'The phone relay’s hostname could not be resolved. Check its address and DNS.'};
   if(/Timeout|ETIMEDOUT|Abort/.test(code))return {code:'timeout',message:'The phone relay did not respond in time. Check that the service is online and reachable.'};
@@ -50,7 +54,7 @@ export class RemoteAccess {
   enabled() { return this.config?.enabled === true && Date.now() - this.verifiedAt < 30_000; }
   status() {
     const pair = this.pair?.expiresAt > Date.now() ? this.pair : null;
-    return { configured: !!this.config, enabled: this.config?.enabled === true, connected: this.enabled(), base: this.config?.base || '', error: this.error,
+    return { configured: !!this.config, enabled: this.config?.enabled === true, terminalOutput:this.config?.terminalOutput===true, connected: this.enabled(), base: this.config?.base || '', error: this.error,
       errorCode:this.errorCode,retryAt:this.retryAt?new Date(this.retryAt).toISOString():null,lastConnectedAt:this.lastConnectedAt,checking:!!this.refreshing,
       phones: [...(this.config?.peers || []), ...(this.config?.revoking || []).map(p=>({...p,revoking:true}))].map(p => ({ id: p.id, name: p.name, revoking:p.revoking===true,lastSeen: this.devices?.find(d => d.id === p.id)?.lastSeen || null })),
       pending: this.pending.map(p => ({ id: p.id, name: p.name, fingerprint: p.fingerprint })),
@@ -77,6 +81,7 @@ export class RemoteAccess {
     if (this.config.enabled) { this.start(); await this.refresh(); }
     this.changed(); return this.status();
   }); }
+  setTerminalOutput(enabled){return this.mutate(async()=>{if(!this.config)throw Error('Connect your relay first.');this.config.terminalOutput=enabled===true;await this.save();this.changed();return this.status();});}
   start() {
     if (this.timer || this.closed) return;
     this.refresh().catch(() => {});
@@ -91,14 +96,30 @@ export class RemoteAccess {
     if (this.refreshing) return this.refreshing;
     if(!force&&Date.now()<this.retryAt)return this.status();
     const config = this.config;
+    const retired = () => this.closed || this.config !== config;
     this.refreshing = (async () => {
       try {
-        for (const removed of [...(config.revoking||[])]) {
-          try { await this.client.revoke(removed.id); } catch(error) { if(error.status!==404)throw error; }
-          config.revoking=config.revoking.filter(p=>p.id!==removed.id);await this.save();
+        for (const removed of [...(config.revoking || [])]) {
+          try {
+            await this.client.revoke(removed.id);
+          } catch (error) {
+            if (error.status !== 404) {
+              throw error;
+            }
+          }
+          if (retired()) {
+            return this.status();
+          }
+          config.revoking = config.revoking.filter(phone => phone.id !== removed.id);
+          await this.save();
+          if (retired()) {
+            return this.status();
+          }
         }
         const devices = await this.client.devices();
-        if (this.closed || this.config !== config) return this.status();
+        if (retired()) {
+          return this.status();
+        }
         if(!Array.isArray(devices))throw Object.assign(Error('Invalid relay response'),{code:'protocol'});
         this.devices = devices;
         // A locally confirmed phone may still be collecting server approval. The relay itself
@@ -116,7 +137,18 @@ export class RemoteAccess {
           this.bridge = new RemoteBridge({ client: this.client, identity: this.identity, ownId: config.deviceId, getPeers: () => this.livePeers, isEnabled: () => this.enabled(), drainOnStart:true,invoke: this.invoke, seen });
           this.bridge.start(); await this.bridge.ready;
         }
-      } catch(error) { if(this.closed||this.config!==config)return this.status();this.verifiedAt = 0; this.livePeers = []; this.pending = [];if(this.bridge&&!this.bridge.running)this.bridge=null;const failure=relayFailure(error);this.error=failure.message;this.errorCode=failure.code;this.failures++;this.retryAt=Date.now()+Math.min(60000,Math.max(this.pollMs,1000)*2**Math.min(4,this.failures-1)); }
+      } catch(error) {
+        if(this.closed||this.config!==config)return this.status();
+        const prevError=this.error,prevCode=this.errorCode,wasConnected=this.verifiedAt>0;
+        this.verifiedAt = 0; this.livePeers = []; this.pending = [];
+        if(this.bridge&&!this.bridge.running)this.bridge=null;
+        const failure=relayFailure(error);this.error=failure.message;this.errorCode=failure.code;this.failures++;
+        // Back off smoothly up to 10 minutes on sustained outages (e.g. prolonged HTTP 502) while keeping fast retries for brief blips.
+        const maxBackoff=this.failures>=5?600_000:60_000;
+        this.retryAt=Date.now()+Math.min(maxBackoff,Math.max(this.pollMs,1000)*2**Math.min(7,this.failures-1));
+        if(wasConnected||prevError!==this.error||prevCode!==this.errorCode||this.failures===1)this.changed();
+        return this.status();
+      }
       this.changed(); return this.status();
     })().finally(() => { this.refreshing = null; });
     return this.refreshing;
@@ -124,6 +156,8 @@ export class RemoteAccess {
   reconnect(){return this.mutate(async()=>{if(!this.config)throw Error('Connect your phone relay first.');if(this.refreshing)await this.refreshing;this.bridge?.stop();this.bridge=null;this.verifiedAt=0;this.retryAt=0;return this.refresh({force:true});});}
   newPairing() { return this.mutate(async () => {
     if (!this.config?.enabled) throw Error('Turn on Allow phone control first.');
+    // The QR encoder loads on first pairing, before a relay ticket is spent.
+    const { default: QRCode } = await import('qrcode');
     const { ticket, expiresInSeconds } = await this.client.pairingTicket();
     const secret = randomSecret();
     const link = pairingLink(this.config.base, { ticket, secret, desktopId: this.config.deviceId, desktopFingerprint: await fingerprint(this.identity.signKey, this.identity.boxKey) });

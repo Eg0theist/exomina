@@ -89,5 +89,5 @@ test('themes can be removed from the picker and restored, but never the ones in 
   assert.throws(() => validateAppearance({ hiddenThemes: ['paper'] }, current), /hiddenThemes/);
   assert.deepEqual(normalizeAppearance({ theme: 'midnight', hiddenThemes: ['midnight', 'nope', 'graphite'] }).hiddenThemes, ['graphite']);
   assert.deepEqual(validateAppearance({ hiddenThemes: [] }, { ...current, hiddenThemes: ['graphite'] }).hiddenThemes, []);
-  if (THEME_PROFILE === 'personal') for (const id of ['dusk', 'deep-sea', 'ink-wash', 'dune', 'sakura']) assert.ok(THEMES.find(theme => theme.id === id)?.calm, id);
+  if (THEME_PROFILE === 'personal') for (const id of ['solaris', 'nightshift', 'verdigris', 'paper']) assert.ok(THEMES.find(theme => theme.id === id), id);
 });

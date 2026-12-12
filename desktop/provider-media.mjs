@@ -2,7 +2,7 @@ import {lstat,realpath,open,mkdir} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {validateImageAsset,MAX_ASSET_BYTES} from './assets.mjs';
+import {assetMimeType, validateImageAsset, MAX_ASSET_BYTES} from './assets.mjs';
 import {pathsEqual} from './path-policy.mjs';
 
 export const GROK_MEDIA_TOOLS = ['image_gen','image_edit','image_to_video','reference_to_video'];
@@ -26,8 +26,16 @@ export async function stageProviderImages(images, root) {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const dirStat = await lstat(dir);
   if (!dirStat.isDirectory() || dirStat.isSymbolicLink() || !pathsEqual(await realpath(dir), dir)) throw Error('Provider input folder is redirected.');
-  const checked = images.map(image => validateImageAsset(image.dataBase64, { mimeType: image.mimeType }));
-  if (checked.some(value => !value.metadata.mimeType.startsWith('image/')) || checked.reduce((sum, value) => sum + value.buffer.length, 0) > MAX_ASSET_BYTES) throw Error('Imagine references must be PNG, JPEG or WebP images totaling at most 20 MiB.');
+  const checked = [];
+  let totalBytes = 0;
+  for (const image of images) {
+    const value = validateImageAsset(image.dataBase64, {mimeType: image.mimeType});
+    totalBytes += value.buffer.length;
+    if (!value.metadata.mimeType.startsWith('image/') || totalBytes > MAX_ASSET_BYTES) {
+      throw Error('Imagine references must be PNG, JPEG or WebP images totaling at most 20 MiB.');
+    }
+    checked.push(value);
+  }
   const files = [];
   for (const value of checked) {
     const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[value.metadata.mimeType];
@@ -41,8 +49,10 @@ export async function stageProviderImages(images, root) {
           await handle.writeFile(value.buffer); await handle.sync();
         } catch (error) { if (error.code !== 'EEXIST') throw error; }
         finally { await handle?.close(); }
-        const stored = await readProviderMedia(target, [dir]);
-        if (stored.mimeType !== value.metadata.mimeType || stored.dataBase64 !== value.buffer.toString('base64')) throw Error('A cached Imagine reference failed its integrity check.');
+        const {buffer} = await readProviderMediaBytes(target, [dir]);
+        if (!buffer.equals(value.buffer)) {
+          throw Error('A cached Imagine reference failed its integrity check.');
+        }
       })();
       inputWrites.set(key, task);
       task.then(() => { if (inputWrites.get(key) === task) inputWrites.delete(key); }, () => { if (inputWrites.get(key) === task) inputWrites.delete(key); });
@@ -56,7 +66,12 @@ export async function stageProviderImages(images, root) {
 /** Only a completed, approved native media call may reference local output.
  * Read regular files under isolated runtime/session directories, never remote
  * URLs or a provider-supplied account/config root. Revalidate every byte. */
-export async function readProviderMedia(reference,roots) {
+export async function readProviderMedia(reference, roots) {
+  const {buffer, mimeType} = await readProviderMediaBytes(reference, roots);
+  return {mimeType, dataBase64: buffer.toString('base64')};
+}
+
+async function readProviderMediaBytes(reference, roots) {
   if(typeof reference!=='string'||reference.length>4096||/[\x00-\x1f]/.test(reference))throw Error('Invalid provider media reference.');
   let target;
   if(reference.startsWith('file:')){const url=new URL(reference);if(url.host)throw Error('Remote media files are unsupported.');target=fileURLToPath(url);}
@@ -78,7 +93,7 @@ export async function readProviderMedia(reference,roots) {
     const check=await handle.stat();if(check.ino!==stat.ino||check.size!==stat.size||check.nlink!==1||!check.isFile())throw Error('Provider media changed during read.');
     const bytes=Buffer.alloc(check.size);let offset=0;
     while(offset<bytes.length){const {bytesRead}=await handle.read(bytes,offset,bytes.length-offset,offset);if(!bytesRead)throw Error('Provider media is incomplete.');offset+=bytesRead;}
-    const checked=validateImageAsset(bytes);return {mimeType:checked.metadata.mimeType,dataBase64:bytes.toString('base64')};
+    return {mimeType: assetMimeType(bytes), buffer: bytes};
   }finally{await handle.close();}
 }
 
@@ -89,7 +104,7 @@ export function inlineProviderMedia(content){
   const data=value?.data??value?.blob;
   if(typeof data!=='string')return null;
   const checked=validateImageAsset(data,{mimeType:value.mimeType});
-  return {mimeType:checked.metadata.mimeType,dataBase64:checked.buffer.toString('base64')};
+  return {mimeType: checked.metadata.mimeType, dataBase64: data};
 }
 
 /** ACP standard content plus Grok Build's MediaGenOutput (files,

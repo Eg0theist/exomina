@@ -195,6 +195,42 @@ test('Grok Imagine receives validated attachment files when native ACP does not 
   assert.equal((await f.manager.modelsFor('grok'))[0].supportsImages, false);
 });
 
+test('Grok drains the final reply after retiring its tool gateway', async t => {
+  const gateway = { url: 'http://127.0.0.1:1', script: 'fixture.mjs', token: 'fixture' };
+  let revoked = false, revokedAtExit = false;
+  const f = await fixture(t, { gateway: {
+    ...gateway,
+    forConversation: () => ({ ...gateway, revoke: () => { revoked = true; } }),
+  } });
+  f.behavior((request, child) => {
+    if (request.method !== 'session/prompt') {
+      return;
+    }
+    child.json({ method: 'session/update', params: {
+      sessionId: 'native-session',
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'First' } },
+    } });
+    child.emit('exit', 0, null);
+    revokedAtExit = revoked;
+    child.json({ method: 'session/update', params: {
+      sessionId: 'native-session',
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' plus tail.' } },
+    } });
+    child.json({ id: request.id, result: { stopReason: 'end_turn' } });
+    child.stdout.end();
+    child.stderr.end();
+    return true;
+  });
+
+  const result = await f.manager.run({
+    provider: 'grok', conversationId: 'buffered-reply', prompt: 'Synthetic prompt',
+  });
+  assert.equal(result.text, 'First plus tail.');
+  assert.equal(revokedAtExit, true);
+  assert.equal(result.sessionId, 'native-session');
+  assert.equal(f.manager.active.has('buffered-reply'), false);
+});
+
 test('Grok Stop cancels the ACP prompt and stops its owned runtime', async t => {
   const f = await fixture(t); let began; const ready = new Promise(resolve => { began = resolve; });
   f.behavior(request => { if (request.method === 'session/prompt') { began(); return true; } });

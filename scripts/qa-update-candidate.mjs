@@ -10,9 +10,12 @@ import {createRequire} from 'node:module';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {watchStartup} from './native-qa-startup.mjs';
+import {removeQaOutput} from './qa-output-cleanup.mjs';
+import {assertLocalQualificationAllowed} from '../desktop/update-holds.mjs';
 if(process.platform!=='win32')throw Error('Local update candidate qualification currently requires Windows.');
-await prepareWindowsQaOwner();
 const build=path.resolve(process.argv[2]||''),stamp=JSON.parse(await readFile(path.join(build,'exomina.build.json'),'utf8'));
+await assertLocalQualificationAllowed(path.resolve(import.meta.dirname,'../release'),build,stamp.id);
+await prepareWindowsQaOwner();
 const require=createRequire(import.meta.url),{_electron}=require('playwright');
 const fixture=await createProtectedQaProfile('update-candidate'),profile=fixture.profile,output=fixture.output;
 const runtime=path.join(output,'synthetic-runtime'),workspace=path.join(profile,'workspace'),cache=path.join(output,'cache'),home=path.join(output,'home');
@@ -42,4 +45,7 @@ const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 assert.equal(hash(await readFile(profile+'.setup/recovery-backup.json')),hash(Buffer.from(recovery)));
 assert.equal(await readFile(path.join(cache,'sentinel.txt'),'utf8'),'Synthetic legacy runtime cache');
 report.recoveryAndCacheUnchanged=true;
-await writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2),'utf8');console.log(JSON.stringify({output,...report}));if(!report.passed)process.exitCode=1;
+await writeFile(path.join(output,'result.json'),JSON.stringify(report,null,2),'utf8');
+// Passing runs leave nothing behind; failures keep their folder as evidence.
+if(report.passed&&process.env.EXOMINA_QA_KEEP_OUTPUT!=='1'){try{report.outputRemoved=await removeQaOutput(output);}catch(error){report.outputRemoved=false;report.outputRemovalError=error.message;}}
+console.log(JSON.stringify({output,...report}));if(!report.passed)process.exitCode=1;

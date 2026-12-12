@@ -28,6 +28,7 @@
                                  "@xai-official/grok-win32-x64":  "1.0.46"
                              },
     "scripts":  {
+                    "package:beta": "electron-builder --config scripts/private-beta-installer-config.mjs --win nsis --x64 --publish never",
                     "package:mac":  "node scripts/package-cross-platform.mjs darwin",
                     "package:linux":  "node scripts/package-cross-platform.mjs linux"
                 }

@@ -88,7 +88,7 @@ The feed cannot silently establish a new publisher identity.
   publication remains a race requiring operator coordination.
 
 Workflows use pinned setup and artifact Actions with native runner git/gh.
-Configure a trusted Windows runner with the pinned Node 24.22.1 runtime.
+Configure a trusted Windows runner with the pinned Node 24.24.0 runtime.
 Pull-request validation has no
 signing secrets. Publication runs through the protected `public-release`
 environment and trusted repository history.

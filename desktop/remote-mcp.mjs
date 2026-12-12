@@ -78,21 +78,29 @@ export class RemoteMcpClient{
   // Keep SDK aggregation/output-schema validation while enforcing our limits on each page,
   // before its automatic pagination can request another page or cache an oversized catalog.
   const owner=this,BoundedClient=class extends Client{async request(message,options){const response=await super.request(message,options);if(message.method==='tools/list'){const budget=owner.discoveryBudget;if(!budget)throw new RemoteMcpError('Remote tool discovery was not requested.');budget.pages++;budget.tools+=response.tools?.length||0;budget.bytes+=Buffer.byteLength(JSON.stringify(response));if(budget.pages>20||budget.tools>500||budget.bytes>2000000)throw new RemoteMcpError('Remote tool discovery exceeds 20 pages, 500 tools or 2 MB.');const cursor=response.nextCursor;if(cursor!==undefined){if(typeof cursor!=='string'||!cursor||cursor.length>4096||budget.cursors.has(cursor))throw new RemoteMcpError('Remote tool discovery returned an invalid or repeated cursor.');budget.cursors.add(cursor);if(budget.pages===20)throw new RemoteMcpError('Remote tool discovery exceeds 20 pages.');}}return response;}};
+  const newClient=()=>{
+   const client=new BoundedClient({name:'exomina',version:APP_VERSION},{capabilities:{},listMaxPages:20});
+   this.client=client;this.clientClosed=false;
+   // Record initialization closure too, but expected OAuth disposal may replace it.
+   client.onclose=()=>{if(this.client!==client)return;this.clientClosed=true;if(!this.interactive)this.endSession();};
+   return client;
+  };
   try{
-   this.transport=transport();this.client=new BoundedClient({name:'exomina',version:APP_VERSION},{capabilities:{},listMaxPages:20});
+   this.transport=transport();newClient();
    try{await this.client.connect(this.transport,{timeout:this.timeoutMs});}catch(error){
     if(!authorizationRequest||!(error instanceof UnauthorizedError))throw error;
     // Human consent has its own deadline, outside the SDK initialization request.
     // Reserve the callback before registration, but start expiry only when opening it.
     this.assertActive();if(!await untilAborted(()=>this.approve(authorizationRequest.approval),this.abort.signal))throw new RemoteMcpError('Remote sign-in was declined.');this.assertActive();this.loopback.startTimeout();await this.openExternal(authorizationRequest.url);
-    const response=await this.loopback.result;this.assertActive();await untilAborted(()=>this.transport.finishAuth(response),this.abort.signal,{timeoutMs:this.timeoutMs,timeoutMessage:'Remote sign-in timed out while completing authorization. Choose Connect again to start a fresh sign-in. No tool was called.'});await this.client.close();this.transport=transport();this.client=new BoundedClient({name:'exomina',version:APP_VERSION},{capabilities:{},listMaxPages:20});await this.client.connect(this.transport,{timeout:this.timeoutMs});
+    const response=await this.loopback.result;this.assertActive();await untilAborted(()=>this.transport.finishAuth(response),this.abort.signal,{timeoutMs:this.timeoutMs,timeoutMessage:'Remote sign-in timed out while completing authorization. Choose Connect again to start a fresh sign-in. No tool was called.'});await this.client.close();this.transport=transport();newClient();await this.client.connect(this.transport,{timeout:this.timeoutMs});
    }
-   this.assertActive();if(!this.client.getServerCapabilities()?.tools)throw Error('This remote MCP service exposes no tools.');
-   return {connected:true};
+   this.assertActive();if(this.clientClosed)throw new RemoteMcpError('The remote MCP session ended during connection. No tools were exposed.');if(!this.client.getServerCapabilities()?.tools)throw Error('This remote MCP service exposes no tools.');
+   this.interactive=false;return {connected:true};
   }catch(error){const expired=this.loopback?.timedOut,cancelled=this.dead||!this.isCurrent(this.config)||this.loopback?.cancelled;await this.close();throw Error(expired?signInExpired:cancelled?'This remote connection was cancelled or changed.':error instanceof RemoteMcpError?error.message:'Remote MCP connection or sign-in failed. Check the service address and retry Connect. No tool was called.');}
   finally{this.interactive=false;this.loopback?.close();verifier=undefined;}
  }
  async listTools(){this.assertActive();this.discoveryBudget={pages:0,tools:0,bytes:0,cursors:new Set()};try{const response=await this.client.listTools(undefined,{timeout:30000,cacheMode:'bypass'});this.assertActive();if(!Array.isArray(response.tools)||response.tools.length>500)throw Error('Remote MCP returned an invalid tool list.');this.tools=new Map(response.tools.map(tool=>[tool.name,tool]));return response.tools;}finally{this.discoveryBudget=undefined;}}
  async request(method,params,{signal}={}){this.assertActive();if(method!=='tools/call')throw Error('Unsupported remote MCP request.');if(this.toolSignal)throw Error('A remote tool is already active.');const stopped=()=>{if(signal?.aborted)throw Error('The remote tool was cancelled. Its effect is unknown; inspect the service before retrying.');};stopped();const requestSignal=AbortSignal.any([AbortSignal.timeout(90000),...(signal?[signal]:[])]);this.toolSignal=requestSignal;try{const toolDefinition=this.tools?.get(params.name);if(!toolDefinition)throw Error('Tool not discovered.');const result=await this.client.callTool(params,{timeout:90000,signal:requestSignal,toolDefinition});stopped();this.assertActive();return result;}catch{throw Error(signal?.aborted?'The remote tool was cancelled. Its effect is unknown; inspect the service before retrying.':'The remote tool failed or timed out. Its effect may be incomplete; inspect the service before retrying.');}finally{if(this.toolSignal===requestSignal)this.toolSignal=undefined;}}
- async close(){this.dead=true;this.interactive=false;this.abort.abort();this.loopback?.close();await this.client?.close().catch(()=>{});}
+ endSession(){if(this.dead)return;this.dead=true;this.interactive=false;this.abort.abort();this.loopback?.close();try{this.onclose?.();}catch{/* Observers cannot escape SDK callbacks. */}}
+ async close(){this.endSession();await this.client?.close().catch(()=>{});}
 }

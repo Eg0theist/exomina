@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ChatMemoryCompactor, CHAT_MEMORY_RULER, chooseCompactionModel, compactionRequest, correctionPrefix, validateSummary } from '../desktop/chat-memory-compactor.mjs';
 import { ChatMemoryTree } from '../desktop/chat-memory-tree.mjs';
+import { temporaryDirectory } from './support/temporary-directory.mjs';
 
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 const available = () => [{ provider: 'codex', model: 'gpt-luna', role: 'light', available: true, efforts: ['low', 'medium'] }];
@@ -90,32 +88,49 @@ test('a temporary gate failure wakes at its own earlier deadline and retains its
   }
 });
 
-test('an idle deadline retries a failed source while other jobs progress and pause clears the timer', async () => {
-  const parent = path.resolve(import.meta.dirname, '..', '.verification', 'chat-memory-compactor-tests');
-  await mkdir(parent, { recursive: true });
-  const directory = await mkdtemp(path.join(parent, 'synthetic-'));
-  const tree = new ChatMemoryTree(directory);
+test('an idle deadline retries a failed source while other jobs progress '
+  + 'and pause clears the timer', async t => {
+  let tree, worker;
+  const directory = await temporaryDirectory(t, 'exomina-chat-memory-compactor-', {
+    async dispose() {
+      await worker?.close();
+      await tree?.close();
+    },
+  });
+  tree = new ChatMemoryTree(directory);
   let now = 1000, failing = true, calls = 0, nextTimer = 0;
   const timers = new Map();
-  const worker = new ChatMemoryCompactor({ tree, concurrency: 1, available, now: () => now,
+  worker = new ChatMemoryCompactor({ tree, concurrency: 1, available, now: () => now,
     setTimer: (callback, delay) => { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; }, clearTimer: id => timers.delete(id),
     summarize: async ({ job }) => { calls++; return failing && job.id === 0 && job.count === 1 ? 'x'.repeat(600) : 'A retained decision; exact originals remain available.'; }
   });
-  try {
-    await tree.sync('chat', Array.from({ length: 12 }, (_, id) => ({ key: String(id), role: 'user', kind: 'text', text: `Decision ${id}. ` + 'Detailed source. '.repeat(60) })));
-    worker.notify('chat'); await worker.drain();
-    assert.equal((await tree.stats('chat')).jobs.failed, 1);
-    assert.ok(worker.stats().completed >= 11, 'The failed early leaf cannot stall the remaining eleven.');
-    assert.equal(timers.size, 1); assert.equal([...timers.values()][0].delay, 60_000);
-    const before = calls; failing = false; now += 60_000;
-    const timer = [...timers.values()][0]; timers.clear(); timer.callback(); await worker.drain();
-    assert.ok(calls > before, 'No append, explicit resume or host poll was required.');
-    assert.equal((await tree.stats('chat')).pendingJobs, 0); assert.equal((await tree.audit('chat')).valid, true);
-    assert.equal((await tree.zoom('chat', 0)).text.startsWith('Decision 0.'), true);
-    assert.equal(timers.size, 0);
-    worker.state.retryAt = now + 60_000; worker.notify('chat'); assert.equal(timers.size, 1);
-    await worker.pause(); assert.equal(timers.size, 0);
-  } finally { await worker.close(); await tree.close(); assert.ok(directory.startsWith(parent + path.sep)); await rm(directory, { recursive: true, force: true }); }
+  await tree.sync('chat', Array.from({ length: 12 }, (_, id) => ({
+    key: String(id), role: 'user', kind: 'text',
+    text: `Decision ${id}. ` + 'Detailed source. '.repeat(60),
+  })));
+  worker.notify('chat');
+  await worker.drain();
+  assert.equal((await tree.stats('chat')).jobs.failed, 1);
+  assert.ok(worker.stats().completed >= 11, 'The early failure cannot stall the other leaves.');
+  assert.equal(timers.size, 1);
+  assert.equal([...timers.values()][0].delay, 60_000);
+  const before = calls;
+  failing = false;
+  now += 60_000;
+  const timer = [...timers.values()][0];
+  timers.clear();
+  timer.callback();
+  await worker.drain();
+  assert.ok(calls > before, 'No append, explicit resume or host poll was required.');
+  assert.equal((await tree.stats('chat')).pendingJobs, 0);
+  assert.equal((await tree.audit('chat')).valid, true);
+  assert.equal((await tree.zoom('chat', 0)).text.startsWith('Decision 0.'), true);
+  assert.equal(timers.size, 0);
+  worker.state.retryAt = now + 60_000;
+  worker.notify('chat');
+  assert.equal(timers.size, 1);
+  await worker.pause();
+  assert.equal(timers.size, 0);
 });
 
 test('a global safety refusal racing dispatch stays resumable and reports its operational cause', async () => {
@@ -356,6 +371,61 @@ test('pausing prevents a late result and status callbacks report the selected he
   await worker.close();
 });
 
+test('a timed-out memory helper is cancelled before the retry write settles', async t => {
+  const chatId = 'held-retry';
+  const original = 'Sample source for a timed-out memory request. '.repeat(28);
+  const now = 1000;
+  let tree, worker, signal, settleHelper, releaseRetry, announceRetry;
+  let requests = 0, abortEvents = 0;
+  const retryHeld = new Promise(resolve => { releaseRetry = resolve; });
+  const retryStarted = new Promise(resolve => { announceRetry = resolve; });
+  const directory = await temporaryDirectory(t, 'exomina-held-memory-retry-', {
+    async dispose() {
+      releaseRetry();
+      await worker?.close();
+      await tree?.close();
+    },
+  });
+  tree = new ChatMemoryTree(directory);
+  await tree.sync(chatId, [{ key: 'source', role: 'user', kind: 'text', text: original }]);
+  const failJob = tree.failJob.bind(tree);
+  t.mock.method(tree, 'failJob', async (job, error, options) => {
+    announceRetry(error.code);
+    await retryHeld;
+    return failJob(job, error, options);
+  });
+  worker = new ChatMemoryCompactor({
+    tree, available, now: () => now, timeoutMs: 5, concurrency: 1,
+    summarize(request) {
+      requests++;
+      signal = request.signal;
+      signal.addEventListener('abort', () => { abortEvents++; }, { once: true });
+      return new Promise(resolve => { settleHelper = resolve; });
+    },
+  });
+  worker.notify(chatId);
+  assert.equal(await retryStarted, 'SUMMARY_TIMEOUT');
+  assert.equal(signal.aborted, true, 'Stopping the helper must not wait for retry persistence.');
+  assert.equal(abortEvents, 1);
+  assert.equal((await tree.stats(chatId)).jobs.running, 1);
+  settleHelper('A late summary must be discarded.');
+  releaseRetry();
+  await worker.drain();
+
+  assert.equal(requests, 1);
+  assert.equal(worker.stats().running, 0);
+  assert.equal(worker.stats().lastErrorCode, 'SUMMARY_TIMEOUT');
+  assert.equal(await tree.nextRetry({ chatId }), now + 60_000);
+  await worker.close();
+  await tree.close();
+
+  tree = new ChatMemoryTree(directory);
+  assert.equal(await tree.nextRetry({ chatId }), now + 60_000);
+  assert.deepEqual((await tree.stats(chatId)).jobs, { ready: 0, running: 0, failed: 1 });
+  assert.equal((await tree.progress([chatId], { chatId, state: 'saved' })).total, 0);
+  assert.equal((await tree.zoom(chatId, 0)).text, original);
+});
+
 test('loss of verified usage after an oversized answer prevents the next provider request', async () => {
   const f = fixture(); let eligible = true, calls = 0;
   const worker = new ChatMemoryCompactor({ tree: f.tree, available: () => eligible ? available() : [], summarize: async () => { calls++; eligible = false; return 'x'.repeat(700); } });
@@ -386,33 +456,47 @@ test('deleted-chat cancellation aborts its active helper and discards completion
   await worker.close();
 });
 
-test('the real tree drains leaf and newly ready parent jobs while retaining exact originals', async () => {
-  const parent = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.verification', 'chat-memory-compactor-tests');
-  await mkdir(parent, { recursive: true });
-  const directory = await mkdtemp(path.join(parent, 'synthetic-'));
-  const tree = new ChatMemoryTree(directory, { turnHigh: 1_500, turnLow: 750, compactionHigh: 1_800, compactionLow: 900 });
-  let worker; const requests = [];
-  try {
-    await tree.sync('chat', Array.from({ length: 32 }, (_, id) => ({ key: `event-${id}`, role: 'user', kind: 'message', text: `Correction ${id}: the exact path is /project/new-${id}, not /project/old. ${'Original evidence. '.repeat(35)}` })));
-    worker = new ChatMemoryCompactor({ tree, available, summarize: async request => {
-      requests.push(request);
-      if (request.job.count === 1) return `User correction ${request.job.id}: use /project/new-${request.job.id}. ${'Detail '.repeat(38)}`;
-      return `User corrections ${request.job.id} through ${request.job.id + request.job.count - 1}: corrected project paths; retain exact originals for each reference. Verification remains pending.`;
-    } });
-    worker.notify('chat'); await worker.drain();
-    assert.ok(requests.some(request => request.job.count > 1), 'Completed leaves should make parent jobs ready.');
-    assert.ok(requests.every(request => ![...JSON.parse(request.context).earlierContext, ...JSON.parse(request.context).finerSource].some(entry => entry.pending)), 'No context placeholder should reach a helper.');
-    const stats = await tree.stats('chat');
-    assert.equal(stats.pendingJobs, 0); assert.ok(stats.viewBytes <= 1_500); assert.ok(stats.compactionBytes <= 1_800);
-    const original = await tree.zoom('chat', 7, 1);
-    assert.match(original.text, /^Correction 7: the exact path is \/project\/new-7/);
-    assert.equal(original.totalBytes, Buffer.byteLength(original.text));
-    const view = await tree.view('chat');
-    assert.ok(view.entries.some(entry => entry.count > 1));
-  } finally {
-    await worker?.close(); await tree.close();
-    const target = path.resolve(directory);
-    assert.ok(target.startsWith(parent + path.sep) && path.basename(target).startsWith('synthetic-'));
-    await rm(target, { recursive: true, force: true });
-  }
+test('the real tree drains leaf and newly ready parent jobs '
+  + 'while retaining exact originals', async t => {
+  let tree, worker;
+  const directory = await temporaryDirectory(t, 'exomina-chat-memory-compactor-', {
+    async dispose() {
+      await worker?.close();
+      await tree?.close();
+    },
+  });
+  tree = new ChatMemoryTree(directory, {
+    turnHigh: 1_500, turnLow: 750, compactionHigh: 1_800, compactionLow: 900,
+  });
+  const requests = [];
+  await tree.sync('chat', Array.from({ length: 32 }, (_, id) => ({
+    key: `event-${id}`, role: 'user', kind: 'message',
+    text: `Correction ${id}: the exact path is /project/new-${id}, not /project/old. `
+      + 'Original evidence. '.repeat(35),
+  })));
+  worker = new ChatMemoryCompactor({ tree, available, summarize: async request => {
+    requests.push(request);
+    const { id, count } = request.job;
+    if (count === 1) {
+      return `User correction ${id}: use /project/new-${id}. ` + 'Detail '.repeat(38);
+    }
+    return `User corrections ${id} through ${id + count - 1}: corrected project paths; `
+      + 'retain exact originals for each reference. Verification remains pending.';
+  } });
+  worker.notify('chat');
+  await worker.drain();
+  assert.ok(requests.some(request => request.job.count > 1), 'Leaf jobs make parent jobs ready.');
+  assert.ok(requests.every(request => {
+    const { earlierContext, finerSource } = JSON.parse(request.context);
+    return ![...earlierContext, ...finerSource].some(entry => entry.pending);
+  }), 'No context placeholder should reach a helper.');
+  const stats = await tree.stats('chat');
+  assert.equal(stats.pendingJobs, 0);
+  assert.ok(stats.viewBytes <= 1_500);
+  assert.ok(stats.compactionBytes <= 1_800);
+  const original = await tree.zoom('chat', 7, 1);
+  assert.match(original.text, /^Correction 7: the exact path is \/project\/new-7/);
+  assert.equal(original.totalBytes, Buffer.byteLength(original.text));
+  const view = await tree.view('chat');
+  assert.ok(view.entries.some(entry => entry.count > 1));
 });

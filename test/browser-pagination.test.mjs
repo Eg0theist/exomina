@@ -36,7 +36,7 @@ test('default snapshot declares truncation and continuation, end offsets are bou
 });
 
 test('malformed snapshot inputs fail before browser code or approval dispatch', async () => {
-  for (const input of [{offset:-1},{offset:0.5},{offset:'1'},{limit:0},{limit:24001},{limit:Infinity},{include_screenshot:'false'}]) {
+  for (const input of [{offset:-1},{offset:0.5},{offset:'1'},{limit:0},{limit:24001},{limit:Infinity},{include_screenshot:'false'},{include_elements:'false'}]) {
     assert.throws(() => snapshotOptions(input), /Snapshot/);
   }
   let dispatched = 0, approved = 0;
@@ -51,5 +51,16 @@ test('connected browser passes paging and text-only options through the approved
   const browser = new ConnectedBrowser({bridge:{status:()=>({connected:true}),pages:new Map(),request:async(...args)=>{calls.push(args);return {content:[]};}},
     getSettings:()=>({browserEnabled:true}), isActive:()=>true, approve:async()=>true, emit:()=>{}});
   await browser.call('browser_snapshot',{offset:24000,limit:6000,include_screenshot:false},'chat');
-  assert.deepEqual(calls[0].slice(0,3),['snapshot',{offset:24000,limit:6000,include_screenshot:false},'chat']);
+  assert.deepEqual(calls[0].slice(0,3),['snapshot',{offset:24000,limit:6000,include_screenshot:false,include_elements:true},'chat']);
+});
+
+test('include_elements:false skips DOM scan and strips elements on older extensions', async () => {
+  let scanned = 0;
+  const ctx = { document: { title: 'Doc', readyState: 'complete', querySelector: () => ({ innerText: 'abcdefghij' }), querySelectorAll: () => { scanned++; return []; }, body: { innerText: 'abcdefghij' } }, location: { href: 'https://example.test/doc' } };
+  const page = vm.runInNewContext(snapshotSource('fixture', { offset: 2, limit: 4, include_elements: false }), ctx);
+  assert.equal(scanned, 0); assert.equal(page.text, 'cdef'); assert.equal(page.nextOffset, 6);
+  assert.deepEqual(Array.from(page.elements), []); assert.equal(page.elementsOmitted, true); assert.equal(page.elementsTruncated, false);
+  const browser = new ConnectedBrowser({ bridge: { status: () => ({ connected: true }), pages: new Map(), request: async () => ({ content: [{ type: 'text', text: JSON.stringify({ url: 'https://example.test/doc', text: 'hello', elements: [{ index: 0, tag: 'A', text: 'Link' }], elementsTruncated: true }) }] }) }, getSettings: () => ({ browserEnabled: true }), isActive: () => true, approve: async () => true, emit: () => {} });
+  const data = JSON.parse((await browser.call('browser_snapshot', { include_screenshot: false, include_elements: false }, 'chat')).content[0].text);
+  assert.equal(data.text, 'hello'); assert.deepEqual(data.elements, []); assert.equal(data.elementsOmitted, true);
 });

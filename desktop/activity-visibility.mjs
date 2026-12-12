@@ -32,9 +32,8 @@ export function recoveredActivity(steps = []) {
   return recovered;
 }
 
-/** Keep controls and unresolved problems outside the disclosure. Standard keeps
- * the latest narration while work continues; history and technical diagnostics
- * remain available in the same disclosure. Advanced retains the full step log.
+/** Keep controls and explicit blockers visible during work. Tool outcomes can
+ * still change the picture until the reply settles. Preserve the recorded log.
  */
 export function activityVisibility(message, {standard = false, running = false} = {}) {
   const steps = Array.isArray(message?.activity) ? message.activity : [];
@@ -43,17 +42,32 @@ export function activityVisibility(message, {standard = false, running = false} 
     updates: steps.filter(step => ['note', 'status', 'followup', 'question', 'reroute'].includes(step.kind) || activityProblem(step)),
     details: steps.filter(step => ['tool', 'thinking', 'native'].includes(step.kind)), recovered,
   };
-  const latestNote = running ? steps.findLast(step => step.kind === 'note') : null;
+  const latestNote = running ? steps.findLast(step => step.kind === 'note' && step.text?.trim()) : null;
+  let progress = null;
   const updates = steps.filter(step => {
     if (['followup', 'question'].includes(step.kind)) return true;
-    if (activityProblem(step)) return !recovered.has(step.id);
-    if (step.kind === 'status') return step.notice === 'handoff' || ['error', 'denied', 'stopped', 'running'].includes(step.status);
+    if (activityProblem(step)) {
+      if (recovered.has(step.id)) return false;
+      return !running || step.status === 'denied' && Boolean(step.permission);
+    }
+    if (step.kind === 'status') {
+      if (step.notice === 'handoff') return !running;
+      if (step.notice === 'retry') {
+        return !running && Boolean(message.error || message.continuationError) && step.status === 'error';
+      }
+      return ['error', 'denied', 'stopped'].includes(step.status);
+    }
     if (step.kind !== 'note') return false;
-    if (step === latestNote) return true;
-    // Questions recovered from assistant prose are embedded in their note. They
-    // must remain answerable even when later progress replaces that narration.
-    return findTextQuestions(step.text).some(question => needsAnswer(textQuestionGroup(message, step.id, question)));
+    // Keep questions embedded in narration answerable with their original text.
+    if (findTextQuestions(step.text).some(question => needsAnswer(textQuestionGroup(message, step.id, question)))) return true;
+    if (step !== latestNote) return false;
+    const [line] = step.text.trim().split(/\r?\n/, 1);
+    const excerpt = line.slice(0, 180).replace(/[\uD800-\uDBFF]$/u, '').trimEnd();
+    progress = {step, text: excerpt + (line.length > 180 ? '…' : '')};
+    return true;
   });
   const visible = new Set(updates);
-  return {updates, details: steps.filter(step => ['tool', 'thinking', 'native', 'note', 'status', 'reroute'].includes(step.kind) && (!visible.has(step) || step.kind === 'tool')), recovered};
+  const details = steps.filter(step => ['tool', 'thinking', 'native', 'note', 'status', 'reroute'].includes(step.kind) &&
+    (!visible.has(step) || step.kind === 'tool'));
+  return {updates, details, recovered, progress};
 }

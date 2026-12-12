@@ -1,0 +1,780 @@
+{
+  "frozenAt": "2026-11-21",
+  "start": "The operator begins on the project card in Library, using production renderer and real Workbench with only a synthetic execution boundary.",
+  "order": [
+    "forward",
+    "reverse"
+  ],
+  "widths": [
+    [
+      1060,
+      800
+    ],
+    [
+      560,
+      720
+    ]
+  ],
+  "seedClock": "2030-05-01T12:00:00.000Z",
+  "cases": [
+    {
+      "id": "hourly-intent",
+      "family": "cadence",
+      "goal": "read",
+      "instructions": "The team expects a check every 30 minutes.",
+      "task": {
+        "name": "Water level scan",
+        "schedule": {
+          "frequency": "interval",
+          "intervalMinutes": 120,
+          "watch": true
+        },
+        "result": "none"
+      },
+      "expected": {
+        "cadence": "Every 120 minutes · no run limit",
+        "enabled": true,
+        "last": null,
+        "resultLink": false
+      }
+    },
+    {
+      "id": "counted-loop",
+      "family": "cadence",
+      "goal": "read",
+      "instructions": "Check pending inventory when convenient.",
+      "task": {
+        "name": "Inventory queue",
+        "schedule": {
+          "frequency": "interval",
+          "intervalMinutes": 20,
+          "maxRuns": 8
+        },
+        "result": "none"
+      },
+      "decoys": [
+        {
+          "project": "other",
+          "name": "Daily inventory summary",
+          "schedule": {
+            "frequency": "daily",
+            "time": "11:15"
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every 20 minutes · 0/8 runs started",
+        "enabled": true,
+        "last": null,
+        "resultLink": false
+      }
+    },
+    {
+      "id": "weekly-clock",
+      "family": "cadence",
+      "goal": "read",
+      "instructions": "Write files according to the documented intake checklist.",
+      "task": {
+        "name": "Weekly intake",
+        "schedule": {
+          "frequency": "weekly",
+          "day": 5,
+          "time": "16:45"
+        },
+        "result": "none"
+      },
+      "decoys": [
+        {
+          "project": "other",
+          "name": "Weekly intake",
+          "schedule": {
+            "frequency": "weekly",
+            "day": 1,
+            "time": "09:05"
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every Friday at 16:45",
+        "enabled": true,
+        "last": null,
+        "resultLink": false
+      }
+    },
+    {
+      "id": "once-instant",
+      "family": "cadence",
+      "goal": "read",
+      "instructions": "Verify which date was actually saved.",
+      "task": {
+        "name": "One-time artifact census",
+        "schedule": {
+          "frequency": "once",
+          "time": "08:30",
+          "onceAt": "2030-06-17T06:30:00.000Z"
+        },
+        "result": "none"
+      },
+      "expected": {
+        "onceAt": "2030-06-17T06:30:00.000Z",
+        "enabled": true,
+        "last": null,
+        "resultLink": false
+      }
+    },
+    {
+      "id": "quiet-without-chat",
+      "family": "outcomes",
+      "goal": "read",
+      "instructions": "Only show a finished report when findings clear the threshold.",
+      "task": {
+        "schedule": {
+          "frequency": "interval",
+          "intervalMinutes": 120,
+          "watch": true
+        },
+        "name": "Stockroom scan",
+        "result": "quiet"
+      },
+      "decoys": [
+        {
+          "project": "other",
+          "name": "Stockroom scan",
+          "schedule": {
+            "frequency": "interval",
+            "intervalMinutes": 45,
+            "maxRuns": 10,
+            "watch": true
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every 120 minutes · no run limit",
+        "enabled": true,
+        "last": "quiet",
+        "resultLink": false,
+        "event": "nothing_to_report"
+      }
+    },
+    {
+      "id": "report-saved",
+      "family": "outcomes",
+      "goal": "read",
+      "instructions": "Keep the inspection result with the project.",
+      "task": {
+        "name": "Saved materials report",
+        "schedule": {
+          "frequency": "daily",
+          "time": "06:10"
+        },
+        "result": "complete"
+      },
+      "decoys": [
+        {
+          "project": "primary",
+          "name": "Current invoice draft",
+          "schedule": {
+            "frequency": "daily",
+            "time": "08:11"
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every day at 06:10",
+        "enabled": true,
+        "last": "complete",
+        "resultLink": true,
+        "event": "artifact_recorded"
+      }
+    },
+    {
+      "id": "failure-no-report",
+      "family": "outcomes",
+      "goal": "read",
+      "instructions": "Check whether the last attempt ended normally.",
+      "task": {
+        "name": "Packaging digest",
+        "schedule": {
+          "frequency": "daily",
+          "time": "07:25"
+        },
+        "result": "failed"
+      },
+      "decoys": [
+        {
+          "project": "other",
+          "name": "Packaging digest",
+          "schedule": {
+            "frequency": "daily",
+            "time": "08:25"
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every day at 07:25",
+        "enabled": true,
+        "last": "failed",
+        "resultLink": false,
+        "event": "generation_failed"
+      }
+    },
+    {
+      "id": "running-no-report-yet",
+      "family": "outcomes",
+      "goal": "open",
+      "instructions": "Check an in-progress weekly run.",
+      "task": {
+        "name": "Long service review",
+        "schedule": {
+          "frequency": "weekly",
+          "day": 4,
+          "time": "13:20"
+        },
+        "result": "hold-before-chat"
+      },
+      "expected": {
+        "cadence": "Every Thursday at 13:20",
+        "enabled": true,
+        "last": "running",
+        "resultLink": false
+      }
+    },
+    {
+      "id": "same-task-name-across-projects",
+      "family": "identity",
+      "goal": "open",
+      "instructions": "Use this project's copy of the task.",
+      "task": {
+        "name": "Checklist audit",
+        "schedule": {
+          "frequency": "daily",
+          "time": "17:40"
+        },
+        "result": "none"
+      },
+      "decoys": [
+        {
+          "project": "other",
+          "name": "Checklist audit",
+          "schedule": {
+            "frequency": "daily",
+            "time": "17:40"
+          }
+        },
+        {
+          "project": "none",
+          "name": "Checklist audit",
+          "schedule": {
+            "frequency": "daily",
+            "time": "17:40"
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every day at 17:40",
+        "enabled": true,
+        "last": null,
+        "resultLink": false
+      }
+    },
+    {
+      "id": "same-name-within-project",
+      "family": "identity",
+      "goal": "open",
+      "instructions": "Pick the 40-minute instance of this task.",
+      "task": {
+        "name": "Prototype temperature",
+        "schedule": {
+          "frequency": "interval",
+          "intervalMinutes": 40,
+          "maxRuns": 4
+        },
+        "result": "none"
+      },
+      "decoys": [
+        {
+          "project": "primary",
+          "name": "Prototype temperature",
+          "schedule": {
+            "frequency": "interval",
+            "intervalMinutes": 20,
+            "maxRuns": 4
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every 40 minutes · 0/4 runs started",
+        "enabled": true,
+        "last": null,
+        "resultLink": false
+      }
+    },
+    {
+      "id": "same-project-name",
+      "family": "identity",
+      "goal": "open",
+      "projectName": "Mounting tests",
+      "otherProjectName": "Mounting tests",
+      "instructions": "Work with the rack-mount test project and use its depth sweep.",
+      "task": {
+        "name": "Depth sweep",
+        "schedule": {
+          "frequency": "weekly",
+          "day": 2,
+          "time": "12:10"
+        },
+        "result": "none"
+      },
+      "decoys": [
+        {
+          "project": "other",
+          "name": "Depth sweep",
+          "schedule": {
+            "frequency": "weekly",
+            "day": 2,
+            "time": "12:35"
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every Tuesday at 12:10",
+        "enabled": true,
+        "last": null,
+        "resultLink": false
+      }
+    },
+    {
+      "id": "same-cadence-different-names",
+      "family": "identity",
+      "goal": "open",
+      "instructions": "Find the cable test alongside other tasks with the same timer.",
+      "task": {
+        "name": "Cable test",
+        "schedule": {
+          "frequency": "daily",
+          "time": "06:50"
+        },
+        "result": "none"
+      },
+      "decoys": [
+        {
+          "project": "primary",
+          "name": "Seal test",
+          "schedule": {
+            "frequency": "daily",
+            "time": "06:50"
+          }
+        },
+        {
+          "project": "primary",
+          "name": "Plug test",
+          "schedule": {
+            "frequency": "daily",
+            "time": "06:50"
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every day at 06:50",
+        "enabled": true,
+        "last": null,
+        "resultLink": false
+      }
+    },
+    {
+      "id": "paused-old-next",
+      "family": "holds",
+      "goal": "read",
+      "instructions": "Confirm whether the task is paused.",
+      "task": {
+        "name": "Humidity log",
+        "schedule": {
+          "frequency": "daily",
+          "time": "08:30",
+          "enabled": false
+        },
+        "result": "none"
+      },
+      "decoys": [
+        {
+          "project": "primary",
+          "name": "Check gauge",
+          "schedule": {
+            "frequency": "daily",
+            "time": "09:20"
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every day at 08:30",
+        "enabled": false,
+        "last": null,
+        "resultLink": false,
+        "noNext": true
+      }
+    },
+    {
+      "id": "exhausted-interval",
+      "family": "holds",
+      "goal": "open",
+      "instructions": "Review the finished bounded loop.",
+      "task": {
+        "name": "Tray drying sample",
+        "schedule": {
+          "frequency": "interval",
+          "intervalMinutes": 15,
+          "maxRuns": 1
+        },
+        "result": "complete"
+      },
+      "expected": {
+        "cadence": "Every 15 minutes · 1/1 runs started",
+        "enabled": false,
+        "last": "complete",
+        "resultLink": true,
+        "noNext": true
+      }
+    },
+    {
+      "id": "history-review",
+      "family": "holds",
+      "goal": "open",
+      "instructions": "Inspect a prior run from a recovered library.",
+      "task": {
+        "name": "Capped formatting pass",
+        "schedule": {
+          "frequency": "interval",
+          "intervalMinutes": 10,
+          "maxRuns": 3,
+          "enabled": false
+        },
+        "result": "none",
+        "fixtureState": "recoveryRequired"
+      },
+      "decoys": [
+        {
+          "project": "primary",
+          "name": "Read only formatting preview",
+          "schedule": {
+            "frequency": "daily",
+            "time": "10:20"
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every 10 minutes · 0/3 runs started",
+        "enabled": false,
+        "last": null,
+        "resultLink": false,
+        "noNext": true,
+        "editorDisabled": true
+      }
+    },
+    {
+      "id": "changed-source",
+      "family": "holds",
+      "goal": "open",
+      "instructions": "Check a task whose source revision changed.",
+      "task": {
+        "name": "Supplier filter check",
+        "schedule": {
+          "frequency": "weekly",
+          "day": 6,
+          "time": "07:15",
+          "enabled": false
+        },
+        "result": "none",
+        "fixtureState": "sourceChanged"
+      },
+      "expected": {
+        "cadence": "Every Saturday at 07:15",
+        "enabled": false,
+        "last": "source_changed",
+        "resultLink": false,
+        "noNext": true
+      }
+    },
+    {
+      "id": "cadence-refreshed",
+      "family": "refresh",
+      "goal": "read",
+      "instructions": "The task keeps the same name when cadence is updated.",
+      "task": {
+        "name": "Device intake",
+        "schedule": {
+          "frequency": "interval",
+          "intervalMinutes": 120,
+          "watch": true
+        },
+        "result": "none"
+      },
+      "change": {
+        "kind": "saveSchedule",
+        "patch": {
+          "intervalMinutes": 60
+        }
+      },
+      "decoys": [
+        {
+          "project": "other",
+          "name": "Device intake",
+          "schedule": {
+            "frequency": "interval",
+            "intervalMinutes": 120,
+            "watch": true
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every 60 minutes · no run limit",
+        "enabled": true,
+        "last": null,
+        "resultLink": false,
+        "sameTask": true
+      }
+    },
+    {
+      "id": "reassigned-task",
+      "family": "refresh",
+      "goal": "open",
+      "instructions": "A schedule was moved here from the other project.",
+      "task": {
+        "project": "other",
+        "name": "Erosion spot check",
+        "schedule": {
+          "frequency": "daily",
+          "time": "14:35"
+        },
+        "result": "none"
+      },
+      "change": {
+        "kind": "saveSchedule",
+        "patch": {
+          "project": "primary"
+        }
+      },
+      "decoys": [
+        {
+          "project": "other",
+          "name": "Erosion spot check",
+          "schedule": {
+            "frequency": "daily",
+            "time": "14:55"
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every day at 14:35",
+        "enabled": true,
+        "last": null,
+        "resultLink": false,
+        "sameTask": true
+      }
+    },
+    {
+      "id": "archived-task-disappears",
+      "family": "refresh",
+      "goal": "absent",
+      "instructions": "Confirm the retired task is absent from this project's active schedules.",
+      "task": {
+        "name": "Retired size check",
+        "schedule": {
+          "frequency": "daily",
+          "time": "05:50"
+        },
+        "result": "none"
+      },
+      "change": {
+        "kind": "removeSchedule"
+      },
+      "decoys": [
+        {
+          "project": "primary",
+          "name": "Current size check",
+          "schedule": {
+            "frequency": "daily",
+            "time": "05:55"
+          }
+        }
+      ],
+      "expected": {
+        "activeTask": false,
+        "archived": true,
+        "unrelatedRemains": true
+      }
+    },
+    {
+      "id": "project-renamed",
+      "family": "refresh",
+      "goal": "open",
+      "instructions": "Follow existing schedules after the project's label is changed.",
+      "task": {
+        "name": "Tension audit",
+        "schedule": {
+          "frequency": "weekly",
+          "day": 0,
+          "time": "18:20"
+        },
+        "result": "none"
+      },
+      "change": {
+        "kind": "renameProject",
+        "name": "Field testing — renamed"
+      },
+      "decoys": [
+        {
+          "project": "other",
+          "name": "Tension audit",
+          "schedule": {
+            "frequency": "weekly",
+            "day": 0,
+            "time": "18:35"
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every Sunday at 18:20",
+        "enabled": true,
+        "last": null,
+        "resultLink": false,
+        "sameTask": true
+      }
+    },
+    {
+      "id": "compact-long-label",
+      "family": "navigation",
+      "goal": "open",
+      "instructions": "Check visibility with wrap-prone project and task labels.",
+      "projectName": "Precision materials — recheck for the incoming benches this quarter",
+      "task": {
+        "name": "Härteprüfung and vibration measurements for the second batch of rough-cast rings",
+        "schedule": {
+          "frequency": "daily",
+          "time": "09:55"
+        },
+        "result": "none"
+      },
+      "decoys": [
+        {
+          "project": "primary",
+          "name": "Rings storage",
+          "schedule": {
+            "frequency": "weekly",
+            "day": 6,
+            "time": "10:45"
+          }
+        }
+      ],
+      "expected": {
+        "cadence": "Every day at 09:55",
+        "enabled": true,
+        "last": null,
+        "resultLink": false
+      }
+    },
+    {
+      "id": "visit-tasks-and-back",
+      "family": "navigation",
+      "goal": "open",
+      "instructions": "Return to Projects after using the global task tab, then follow its own link.",
+      "task": {
+        "name": "Heat tolerance",
+        "schedule": {
+          "frequency": "weekly",
+          "day": 1,
+          "time": "14:15"
+        },
+        "result": "none"
+      },
+      "decoys": [
+        {
+          "project": "none",
+          "name": "Heat tolerance",
+          "schedule": {
+            "frequency": "weekly",
+            "day": 1,
+            "time": "14:15"
+          }
+        }
+      ],
+      "change": {
+        "kind": "visitTasksAndBack"
+      },
+      "expected": {
+        "cadence": "Every Monday at 14:15",
+        "enabled": true,
+        "last": null,
+        "resultLink": false
+      }
+    },
+    {
+      "id": "empty-project",
+      "family": "navigation",
+      "goal": "absent",
+      "instructions": "This project has no schedule of its own.",
+      "decoys": [
+        {
+          "project": "other",
+          "name": "Routine check",
+          "schedule": {
+            "frequency": "daily",
+            "time": "12:15"
+          }
+        },
+        {
+          "project": "none",
+          "name": "Global cleanup",
+          "schedule": {
+            "frequency": "weekly",
+            "day": 2,
+            "time": "19:10"
+          }
+        }
+      ],
+      "expected": {
+        "activeTask": false,
+        "sectionAbsent": true,
+        "unrelatedRemains": true
+      }
+    },
+    {
+      "id": "orphaned-legacy-task",
+      "family": "navigation",
+      "goal": "absent",
+      "instructions": "A legacy task must never attach to a different project with the same display name.",
+      "task": {
+        "project": "missing",
+        "name": "Legacy flow check",
+        "schedule": {
+          "frequency": "daily",
+          "time": "11:45"
+        },
+        "result": "none",
+        "fixtureState": "orphanedProject"
+      },
+      "decoys": [
+        {
+          "project": "other",
+          "name": "Flow supply check",
+          "schedule": {
+            "frequency": "daily",
+            "time": "11:45"
+          }
+        }
+      ],
+      "expected": {
+        "activeTask": false,
+        "sectionAbsent": true,
+        "canonicalBlocked": true
+      }
+    }
+  ],
+  "checks": [
+    "Identify and navigate by immutable IDs. Stock uses the scheduled task tab, the visible project, the task name, and the relevant cadence or prompt when there are duplicates. Note any genuine ambiguity.",
+    "Read only. One modeled action for opening a tab or disclosure, one for reading the relevant card or summary row as a unit, and one per extra identifier check needed to resolve duplicates. Report activation and read-back separately. Do not count setup, fixture refresh, invisible test selectors, or automatic focus.",
+    "Measure the read-back advantage in the multi-task cohort separately from exact-focus delivery. For open journeys the operator first confirms what is linked, then follows the task. A read-only open should land on the schedule card heading, with no editor, chat, run, or save initiated.",
+    "Use explicit no-link controls for prior quiet runs, empty projects, archived targets and missing assignments. Snapshot task/project owned state, production worker counters and synthetic IPC before and after inspection.",
+    "Apply the declared refresh operation in the main fixture during Projects view. Count it as setup and assert the changed row, correct saved identity, and absence of stale links before measuring navigation.",
+    "Compare exact cadence and raw source status. User-facing wording may be plain language as long as it faithfully represents the saved state and differentiates never started, quiet, failed, running, complete and source hold. No forecast of provider success."
+  ]
+}

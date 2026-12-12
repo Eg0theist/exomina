@@ -15,12 +15,13 @@ export function claudeUsageEnvironment(sanitized) {
 export function readClaudeUsage(child, timeout = 25_000) {
   return new Promise((resolve, reject) => {
     const initId = randomUUID(), usageId = randomUUID();
-    let settled = false, buffer = '';
+    let pendingId = initId, settled = false, buffer = '';
     const finish = (error, result) => {
       if (settled) return;
       settled = true; clearTimeout(timer);
       if (error) reject(error); else resolve(result);
     };
+    const invalidFrame = () => finish(new Error('Claude returned invalid usage data.'));
     const send = value => child.stdin.write(JSON.stringify(value) + '\n');
     const timer = setTimeout(() => finish(new Error('Claude usage refresh timed out.')), timeout);
     child.stderr.resume();
@@ -35,7 +36,14 @@ export function readClaudeUsage(child, timeout = 25_000) {
       let index;
       while (!settled && (index = buffer.indexOf('\n')) >= 0) {
         let message;
-        try { message = JSON.parse(buffer.slice(0, index)); } catch { finish(new Error('Claude returned invalid usage data.')); return; }
+        try {
+          message = JSON.parse(buffer.slice(0, index));
+        } catch {
+          return invalidFrame();
+        }
+        if (!message || typeof message !== 'object' || Array.isArray(message)) {
+          return invalidFrame();
+        }
         buffer = buffer.slice(index + 1);
         if (message.type === 'control_request') {
           send({ type: 'control_response', response: { subtype: 'error', request_id: message.request_id, error: 'Actions are unavailable during usage refresh.' } });
@@ -43,10 +51,22 @@ export function readClaudeUsage(child, timeout = 25_000) {
         }
         if (message.type !== 'control_response') continue;
         const response = message.response;
-        if (![initId, usageId].includes(response?.request_id)) continue;
-        if (response.subtype === 'error') { finish(new Error('Claude could not complete its native usage request.')); return; }
-        if (response.request_id === initId) {
-          send({ type: 'control_request', request_id: usageId, request: { subtype: 'get_usage', skip_behaviors: true } });
+        if (response?.request_id !== pendingId) {
+          continue;
+        }
+        if (response.subtype === 'error') {
+          return finish(new Error('Claude could not complete its native usage request.'));
+        }
+        if (response.subtype !== 'success') {
+          return invalidFrame();
+        }
+        if (pendingId === initId) {
+          pendingId = usageId;
+          send({
+            type: 'control_request',
+            request_id: usageId,
+            request: { subtype: 'get_usage', skip_behaviors: true },
+          });
           continue;
         }
         const result = response.response;

@@ -4,10 +4,29 @@ import {helperStepRows,helperStepTitle} from '../desktop/helper-step.mjs';
 import {HelperIdentity} from './HelperContribution.jsx';
 import SelectableText from './SelectableText.jsx';
 import {reportedCacheRate} from '../desktop/context-metrics.mjs';
+import {claudeStreamObservationsView} from '../desktop/claude-stream-observations.mjs';
 
-export function NativeHelperActivity({step,helpers,provider,live=false}){
-  const [open,setOpen]=useState(false),rows=helperStepRows(step,helpers,provider),details=step.input||step.output||step.detail;
-  return <li className="activity-step native native-kind-helper"><span className="step-icon"><Bot size={14}/></span><div className="step-main"><button type="button" className="step-head" onClick={()=>setOpen(!open)} aria-expanded={open}><span className="step-title">{helperStepTitle(step)}</span><ChevronRight size={13} className="step-caret"/></button><div className="native-helper-identities">{rows.map(helper=><HelperIdentity key={helper.id} helper={helper} live={live}/>)}</div>{open&&<div className="step-details native-details">{step.helper?.omitted?<p className="native-context-note">Earlier helper activity fields were omitted to keep saved history bounded.</p>:rows.some(helper=>helper.id.startsWith('unlinked:'))&&<p className="native-context-note">A matching helper receipt was not available. Only the identity fields supplied with this activity are shown.</p>}{step.detail&&<p>{step.detail}</p>}{step.input&&<><span className="step-label">Request</span><SelectableText>{step.input}</SelectableText></>}{step.output&&<><span className="step-label">Result</span><SelectableText>{step.output}</SelectableText></>}{!details&&<p className="native-context-note">This is a recorded helper lifecycle event.</p>}</div>}</div></li>;
+export function NativeHelperActivity({ step, helpers, provider, live, open, onToggle, hasDetails, children }) {
+  const rows = helperStepRows(step, helpers, provider);
+  return <li className="activity-step native native-kind-helper">
+    <span className="step-icon"><Bot size={14}/></span>
+    <div className="step-main">
+      <button type="button" className="step-head" onClick={onToggle} aria-expanded={open}>
+        <span className="step-title">{helperStepTitle(step)}</span><ChevronRight size={13} className="step-caret"/>
+      </button>
+      <div className="native-helper-identities">
+        {rows.map(helper => <HelperIdentity key={helper.id} helper={helper} live={live}/>)}
+      </div>
+      {open && <div className="step-details native-details">
+        {step.helper?.omitted
+          ? <p className="native-context-note">Earlier helper activity fields were omitted to keep saved history bounded.</p>
+          : rows.some(helper => helper.id.startsWith('unlinked:')) &&
+            <p className="native-context-note">A matching helper receipt was not available. Only the identity fields supplied with this activity are shown.</p>}
+        {children}
+        {!hasDetails && <p className="native-context-note">This is a recorded helper lifecycle event.</p>}
+      </div>}
+    </div>
+  </li>;
 }
 
 const count=value=>Number.isSafeInteger(value)&&value>=0?value.toLocaleString('en-US'):'Unknown';
@@ -23,10 +42,16 @@ function TokenBreakdown({usage}){
   return <dl className="native-token-breakdown"><div><dt>Input</dt><dd>{count(usage.inputTokens)}</dd></div><div><dt>Cached input</dt><dd>{count(usage.cachedInputTokens)}</dd></div>{Number.isSafeInteger(usage.cacheWriteInputTokens)&&<div><dt>Cache writes</dt><dd>{count(usage.cacheWriteInputTokens)}</dd></div>}<div><dt>Output</dt><dd>{count(usage.outputTokens)}</dd></div><div><dt>Reasoning output</dt><dd>{count(usage.reasoningOutputTokens)}</dd></div><div><dt>Total reported</dt><dd>{count(usage.totalTokens)}</dd></div></dl>;
 }
 
+function StreamObservations({value}){
+  const data=claudeStreamObservationsView(value);
+  if(!data)return null;
+  return <section className="native-stream-observations" aria-label="Observed Claude stream"><h4>Observed in this stream</h4><p>{data.limitReached?'At least ':''}{count(data.observed)} distinct streamed {data.observed===1?'message':'messages'} observed.</p><p className="native-context-note">This counts message IDs received from this Claude process. It excludes earlier launches, unreported calls and helper streams; it is not a count of all API calls or a measure of subscription allowance or charges. Saved observations are historical.</p>{data.unidentifiedStartObserved&&<p className="native-context-note">Some starts had no usable message ID and are not counted.</p>}{data.limitReached&&<p className="native-context-note">The identity limit was reached. Additional unseen IDs and their counters were not recorded.</p>}{data.omitted>0&&<p className="native-context-note">{count(data.omitted)} earlier message snapshots omitted.</p>}{data.rows.length>0&&<details><summary>Recent streamed messages ({data.rows.length})</summary><p className="native-context-note">Each row retains the latest reported fields for its message ID. Replayed starts can differ from the latest request snapshot above; fields are not guaranteed final.</p><ol>{data.rows.map(row=><li key={row.sequence}><p>Message {count(row.sequence)} · {row.stopObserved?'Stream end observed':'No stream end observed'} · {row.deltaObserved?'Usage may combine start and cumulative delta fields':'Start fields only'}</p><dl className="native-token-breakdown"><div><dt>Input</dt><dd>{count(row.inputTokens)}</dd></div><div><dt>Cache reads</dt><dd>{count(row.cachedInputTokens)}</dd></div><div><dt>Cache writes</dt><dd>{count(row.cacheWriteInputTokens)}</dd></div><div><dt>Output</dt><dd>{count(row.outputTokens)}</dd></div></dl></li>)}</ol></details>}</section>;
+}
+
 function Usage({data}){
   const providerRun=data.totalScope==='providerRun',totals=providerRun?'Provider reported totals':'Thread totals';
   const cacheRate=reportedCacheRate(data.last);
-  return <div className="native-usage"><p className="native-context-label">{data.modelContextWindow?`Latest reported input: ${count(data.last.inputTokens)} tokens. Model context window: ${count(data.modelContextWindow)} tokens.`:'The provider has not reported a model context window.'}</p><p className="native-context-note">The latest input is a request snapshot. Live context occupancy is not reported. {totals} accumulate across requests and are not the amount currently in context.{providerRun?' Claude’s totals may include earlier saved work, helpers and compaction.':''}</p><p className="native-context-label">Latest reported cache reads: {cacheRate===null?'Unknown':`${(cacheRate*100).toFixed(1)}% of input (${count(data.last.cachedInputTokens)} of ${count(data.last.inputTokens)} tokens)`}.</p><div className="native-usage-groups"><section><h4>Latest reported request</h4><TokenBreakdown usage={data.last}/></section><section><h4>{totals}</h4><TokenBreakdown usage={data.total}/></section></div><p className="native-context-note">Counters are shown as reported; do not add the rows together. The cache-read share describes this request and does not measure saved time, subscription allowance or charges.</p></div>;
+  return <div className="native-usage"><p className="native-context-label">{data.modelContextWindow?`Latest reported input: ${count(data.last.inputTokens)} tokens. Model context window: ${count(data.modelContextWindow)} tokens.`:'The provider has not reported a model context window.'}</p><p className="native-context-note">The latest input is a request snapshot. Live context occupancy is not reported. {totals} accumulate across requests and are not the amount currently in context.{providerRun?' Claude’s totals may include earlier saved work, helpers and compaction.':''}</p><p className="native-context-label">Latest reported cache reads: {cacheRate===null?'Unknown':`${(cacheRate*100).toFixed(1)}% of input (${count(data.last.cachedInputTokens)} of ${count(data.last.inputTokens)} tokens)`}.</p><div className="native-usage-groups"><section><h4>Latest reported request</h4><TokenBreakdown usage={data.last}/></section><section><h4>{totals}</h4><TokenBreakdown usage={data.total}/></section></div><p className="native-context-note">Counters are shown as reported; do not add the rows together. The cache-read share describes this request and does not measure saved time, subscription allowance or charges.</p>{data.provider==='claude'&&<StreamObservations value={data.requestObservations}/>}</div>;
 }
 
 function Plan({data}){

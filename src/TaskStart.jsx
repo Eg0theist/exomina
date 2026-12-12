@@ -50,8 +50,9 @@ export default function TaskStart({ initial = {}, onSetupChange, attachments, on
 }
 
 export function TaskActions({ guide, draft, messages = [], running, onEdit, onCheck, onRepeat, onSave, onModalChange }) {
-  const [form, setForm] = useState(null), [error, setError] = useState(''), [saving, setSaving] = useState(false);
-  const dialog = useRef(null), savingRef = useRef(false);savingRef.current=saving;
+  const [form, setForm] = useState(null), [error, setError] = useState(''), [saving, setSaving] = useState(false), [status, setStatus] = useState('');
+  const dialog = useRef(null), savingRef = useRef(false), formRef = useRef(null), lifecycle = useRef(0);
+  useEffect(() => () => { lifecycle.current++; }, []);
   const reply = messages.at(-1), complete = reply?.role === 'assistant' && !!reply.content?.trim() && !reply.error && !reply.continuationError && !running;
   const candidateReplies=messages.map((message,index)=>({message,index})).filter(({message})=>message.role==='assistant'&&message.content?.trim()&&!message.error&&!message.continuationError);
   useEffect(()=>{
@@ -59,7 +60,7 @@ export function TaskActions({ guide, draft, messages = [], running, onEdit, onCh
     const previous=document.activeElement;
     dialog.current?.querySelector('input')?.focus();
     const key=event=>{
-      if(event.key==='Escape'&&!savingRef.current){event.preventDefault();setForm(null);onModalChange(false);}
+      if(event.key==='Escape'&&!savingRef.current){event.preventDefault();close();}
       if(event.key==='Tab'){
         const items=[...(dialog.current?.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled)')||[])];
         const first=items[0],last=items.at(-1);
@@ -70,15 +71,31 @@ export function TaskActions({ guide, draft, messages = [], running, onEdit, onCh
     document.addEventListener('keydown',key);
     return()=>{document.removeEventListener('keydown',key);if(previous?.isConnected)previous.focus();};
   },[!!form]);
+  function replaceForm(value) { formRef.current = value; setForm(value); }
+  function editForm(patch) { if (formRef.current) replaceForm({ ...formRef.current, ...patch }); }
   function openSave() {
+    if (savingRef.current) return;
     const latest=candidateReplies.at(-1);
-    setForm({ name: '', shortcut: '', text: latest?.message.content || reusableTaskStarter(guide),source:latest?String(latest.index):'template' }); setError(''); onModalChange(true);
+    replaceForm({ name: '', shortcut: '', text: latest?.message.content || reusableTaskStarter(guide),source:latest?String(latest.index):'template' }); setError(''); setStatus(''); onModalChange(true);
   }
-  function close() { if (saving) return; setForm(null); onModalChange(false); }
+  function close() { if (savingRef.current || !formRef.current) return; replaceForm(null); onModalChange(false); }
   async function save(event) {
-    event.preventDefault(); setSaving(true); setError('');
-    try { await onSave({name:form.name,shortcut:form.shortcut,text:form.text}); setForm(null); onModalChange(false); } catch (err) { setError(err.message); } finally { setSaving(false); }
+    event.preventDefault();
+    if (savingRef.current || !formRef.current) return;
+    const submitted = formRef.current, lifetime = lifecycle.current;
+    savingRef.current = true; setSaving(true); setError(''); setStatus('');
+    try {
+      const saved = await onSave({ ...(submitted.id ? { id: submitted.id } : {}), name: submitted.name, shortcut: submitted.shortcut, text: submitted.text });
+      if (lifecycle.current !== lifetime) return;
+      if (formRef.current === submitted) { replaceForm(null); onModalChange(false); }
+      else if (formRef.current) {
+        // Keep newer fields; the next explicit save updates the acknowledged prompt.
+        replaceForm({ ...formRef.current, id: saved.id });
+        setStatus('Earlier version saved. Your newer changes are not saved yet.');
+      }
+    } catch (err) { if (lifecycle.current === lifetime) setError(err.message); }
+    finally { if (lifecycle.current === lifetime) { savingRef.current = false; setSaving(false); } }
   }
   return <><div className="task-actions" aria-label="Task next steps"><div><strong>{draft ? 'Your task request is ready' : guide.goal || 'Work with your material'}</strong><small>{draft ? 'Edit it below, then send when ready.' : running ? 'Working · result review comes next' : 'Review the result, then reuse the accepted process.'}</small></div>{draft ? <button type="button" className="text-button" onClick={onEdit}>Edit setup</button> : <><button type="button" className="text-button" disabled={!complete} onClick={onCheck}>Check result</button><button type="button" className="text-button" disabled={!complete} onClick={onRepeat}>Make repeatable</button><button type="button" className="text-button" disabled={!complete} onClick={openSave}>Save reusable prompt</button></>}</div>
-    {form && createPortal(<div className="modal-backdrop"><section ref={dialog} className="modal wide task-prompt-dialog" role="dialog" aria-modal="true" aria-labelledby="task-prompt-title"><button className="modal-close icon-button" aria-label="Close reusable prompt" disabled={saving} onClick={close}><X size={18}/></button><h2 id="task-prompt-title">Save a reusable prompt</h2><p>Review the procedure and replace specific names, data and paths with input placeholders. Find it later under Projects &amp; prompts, or type / in chat.</p><form onSubmit={save}><label className="task-field">Starting text<select aria-label="Reusable prompt starting text" value={form.source} onChange={event=>{const source=event.target.value;setForm({...form,source,text:source==='template'?reusableTaskStarter(guide):messages[Number(source)].content});}}><option value="template">Blank procedure template</option>{candidateReplies.map(({message,index})=><option key={index} value={String(index)}>Reply {index+1}: {message.content.replace(/\s+/g,' ').slice(0,75)}</option>)}</select></label><label className="task-field">Name<input aria-label="Reusable task name" value={form.name} required maxLength={80} onChange={event => setForm({ ...form, name: event.target.value })}/></label><label className="task-field">Shortcut<input aria-label="Reusable task shortcut" value={form.shortcut} required maxLength={30} placeholder="review-proposal" onChange={event => setForm({ ...form, shortcut: event.target.value })}/></label><label className="task-field">Reusable instructions<textarea aria-label="Reusable task instructions" value={form.text} required maxLength={100000} rows={8} onChange={event => setForm({ ...form, text: event.target.value })}/></label>{error && <p className="inline-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Cancel</button><button className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Save prompt'}</button></div></form></section></div>, document.body)}</>;
+    {form && createPortal(<div className="modal-backdrop"><section ref={dialog} className="modal wide task-prompt-dialog" role="dialog" aria-modal="true" aria-labelledby="task-prompt-title"><button className="modal-close icon-button" aria-label="Close reusable prompt" disabled={saving} onClick={close}><X size={18}/></button><h2 id="task-prompt-title">Save a reusable prompt</h2><p>Review the procedure and replace specific names, data and paths with input placeholders. Find it later under Projects &amp; prompts, or type / in chat.</p><form onSubmit={save}><label className="task-field">Starting text<select aria-label="Reusable prompt starting text" value={form.source} onChange={event=>{const source=event.target.value;editForm({source,text:source==='template'?reusableTaskStarter(guide):messages[Number(source)].content});}}><option value="template">Blank procedure template</option>{candidateReplies.map(({message,index})=><option key={index} value={String(index)}>Reply {index+1}: {message.content.replace(/\s+/g,' ').slice(0,75)}</option>)}</select></label><label className="task-field">Name<input aria-label="Reusable task name" value={form.name} required maxLength={80} onChange={event => editForm({ name: event.target.value })}/></label><label className="task-field">Shortcut<input aria-label="Reusable task shortcut" value={form.shortcut} required maxLength={30} placeholder="review-proposal" onChange={event => editForm({ shortcut: event.target.value })}/></label><label className="task-field">Reusable instructions<textarea aria-label="Reusable task instructions" value={form.text} required maxLength={100000} rows={8} onChange={event => editForm({ text: event.target.value })}/></label>{status && <p className="task-hint" role="status">{status}</p>}{error && <p className="inline-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Cancel</button><button className="primary-button" disabled={saving}>{saving ? 'Saving…' : form.id ? 'Save changes' : 'Save prompt'}</button></div></form></section></div>, document.body)}</>;
 }

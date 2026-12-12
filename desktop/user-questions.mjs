@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {appendHostNotice} from './next-prompt.mjs';
 import {resolveTextQuestion} from './text-questions.mjs';
 
 // Host asynchronous questions may use title/string options; native Codex
@@ -15,9 +16,28 @@ export const QUESTION_TOOLS=[
 export const questionInstructions='When you need a preference, clarification or decision, call Exomina\'s ask_user_question or ask_user_question_async tool so the user gets a popup and persistent clickable choices with custom input. These host tools work in ordinary chat and Codex Default mode. Prefer these names: the native request_user_input name can be restricted to Plan mode. Do not substitute a question and bullet list in prose for the tool. Give the user 60 seconds by default (longer for complex questions), and keep doing independent work while an asynchronous question is open. Never treat a preselected option, elapsed timer or no reply as an answer or permission. Blocking questions wait for an answer after the countdown. For asynchronous questions needed to complete the task, set require_answer:true; keep dependent work pending. Use require_answer:false for optional choices and state any reasonable assumption if none arrives. The user can answer later using the card. Use question_update with a reason when a question stops being relevant. Exomina reminds the user of relevant unanswered questions at task completion. Permission requests must use the separate approval controls.\n';
 export const questionTranscript=message=>(message.questions||[]).map(({id,status,questions,answers,reason,createdAt,answeredAt,requireAnswer,waitingForAnswer})=>({id,status,questions,answers,reason,createdAt,answeredAt,requireAnswer,waitingForAnswer}));
 export function pendingQuestionContext(messages){
-  const pending=messages.flatMap(questionTranscript).filter(group=>['waiting','open'].includes(group.status));
-  if(!pending.length)return '';
-  return 'Unanswered question cards from earlier work in this chat (source context):\n'+JSON.stringify(pending.slice(-6))+'\nThese cards still accept answers. Use question_update with the card id and a reason if a question no longer matters. Do not treat an unanswered card as a choice or approval.\n';
+  const limit = 6;
+  const pending = [];
+  for (let index = messages.length - 1; index >= 0 && pending.length < limit; index--) {
+    const groups = messages[index]?.questions;
+    if (!groups?.length) {
+      continue;
+    }
+    for (let i = groups.length - 1; i >= 0 && pending.length < limit; i--) {
+      const group = groups[i];
+      if (group?.status === 'waiting' || group?.status === 'open') {
+        pending.push(group);
+      }
+    }
+  }
+  if (!pending.length) {
+    return '';
+  }
+  const cards = questionTranscript({questions: pending.reverse()});
+  return 'Unanswered question cards from earlier work in this chat (source context):\n'
+    + JSON.stringify(cards)
+    + '\nThese cards still accept answers. Use question_update with the card id and a reason '
+    + 'if a question no longer matters. Do not treat an unanswered card as a choice or approval.\n';
 }
 
 function normalizeQuestions(input){
@@ -157,7 +177,7 @@ export class UserQuestions{
     for(const {message,group} of pending){group.remindedAt=this.stamp();this.publish(parent,message,group);}
     await this.save();
     const reminder='Questions still awaiting your answer:\n'+pending.flatMap(({group})=>group.questions.map(question=>'- '+question.question)).join('\n')+'\nYou can answer using the question cards in this chat.';
-    return {...result,text:String(result.text||'')+'\n\n'+reminder};
+    return appendHostNotice(result,reminder);
   }
   async cancel(parent){for(const window of [...this.windows.values()])if(window.parent===parent)await this.release(window,'cancelled');}
   async restore(chats){

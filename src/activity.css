@@ -1,8 +1,11 @@
 /* Work timeline above each reply (ActivityTimeline.jsx). Tokens only; see theme.css. */
 .activity{margin:0 0 12px;border:1px solid var(--line);border-radius:var(--radius);background:color-mix(in oklab,var(--surface) 60%,transparent);overflow:hidden}
 .activity.is-running{border-color:color-mix(in oklab,var(--t-accent) 26%,var(--n-12))}
-.activity-head{display:flex;align-items:center;gap:9px;width:100%;padding:8px 12px;text-align:left;color:var(--text-2);font-size:13px}
-.activity-head:hover{background:var(--surface-2)}
+.activity-head-row{display:flex;align-items:stretch;min-width:0}
+.activity-head{display:flex;align-items:center;gap:9px;flex:1;min-width:0;padding:8px 12px;text-align:left;color:var(--text-2);font-size:13px}
+button.activity-head:hover{background:var(--surface-2)}
+.activity-cot-chip{display:inline-flex;align-items:center;gap:5px;padding:0 11px;border-left:1px solid var(--line);font-size:12px;color:var(--text-3);white-space:nowrap}
+.activity-cot-chip:hover,.activity-cot-chip.is-on{color:var(--accent);background:var(--surface-2)}
 .activity-details-label{margin-left:auto;color:var(--text-3);font-size:12px;white-space:nowrap}
 .activity-problem-details{color:var(--accent);font-size:12px;margin-top:4px}
 .activity-work-details{background:var(--surface-2)}
@@ -12,15 +15,18 @@
 .activity.is-open .activity-caret{transform:rotate(90deg)}
 .activity-done{color:var(--accent);flex-shrink:0}
 .activity-warning{color:var(--warn);flex-shrink:0}
-.activity-pulse{width:8px;height:8px;border-radius:999px;background:var(--accent);flex-shrink:0;box-shadow:0 0 0 0 color-mix(in oklab,var(--t-accent) 50%,transparent);animation:activity-pulse 1.6s ease-out infinite}
-@keyframes activity-pulse{0%{box-shadow:0 0 0 0 color-mix(in oklab,var(--t-accent) 45%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
-[data-motion="reduced"] .activity-pulse{animation:none}
+.activity-pulse{position:relative;width:8px;height:8px;border-radius:999px;background:var(--accent);flex-shrink:0}
+/* The ripple scales and fades its own layer, so the compositor runs it without repainting each frame. */
+.activity-pulse::after{content:"";position:absolute;inset:0;border-radius:inherit;background:color-mix(in oklab,var(--t-accent) 50%,transparent);pointer-events:none;animation:activity-pulse 1.6s ease-out infinite}
+@keyframes activity-pulse{0%{transform:scale(1);opacity:1}70%,100%{transform:scale(2.75);opacity:0}}
+[data-motion="reduced"] .activity-pulse::after{animation:none;opacity:0}
 .activity-steps{list-style:none;margin:0;padding:4px 12px 10px;border-top:1px solid var(--line);max-height:min(56vh,620px);overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
 .activity-follow{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:7px;border-top:1px solid var(--line);font-size:12px;color:var(--accent);background:var(--surface-2)}
 .activity-follow:hover{background:var(--surface-3)}
 .activity-step{position:relative;display:flex;gap:10px;padding:5px 0}
 /* The rail joining the step icons. */
-.activity-step:not(:last-child)::before{content:'';position:absolute;left:11px;top:27px;bottom:-5px;width:1px;background:var(--line)}
+.activity-step:not(:last-child):not(.activity-progress)::before{content:'';position:absolute;left:11px;top:27px;bottom:-5px;width:1px;background:var(--line)}
+.activity-progress p{margin:0;color:var(--text-2);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
 .step-icon{width:23px;height:23px;flex-shrink:0;display:grid;place-items:center;border-radius:999px;background:var(--surface-2);color:var(--text-3);border:1px solid var(--line)}
 .activity-step.tool.status-running .step-icon,.activity-step.thinking.is-running .step-icon{color:var(--accent);border-color:color-mix(in oklab,var(--t-accent) 35%,var(--n-14))}
 .activity-step.status-error .step-icon{color:var(--danger)}
@@ -48,6 +54,38 @@
 .thinking-text{margin-top:4px;padding:2px 0 2px 10px;border-left:2px solid color-mix(in oklab,var(--t-lilac) 35%,var(--n-14));color:var(--text-3);font-size:12.5px;font-style:italic;line-height:1.55}
 .thinking-text.tail{max-height:5.5em;overflow:hidden;-webkit-mask-image:linear-gradient(to bottom,transparent,black 30%)}
 .thinking-text p{margin:0 0 6px}
+/* Direct Chain-of-Thought panel (separate from tool details). */
+.cot-panel{border-top:1px solid var(--line);background:linear-gradient(180deg,color-mix(in oklab,var(--t-lilac) 4%,transparent),transparent 70%)}
+.cot-bar{display:flex;align-items:center;gap:8px;padding:5px 12px}
+.cot-toggle{display:inline-flex;align-items:center;gap:7px;flex:1;min-width:0;padding:2px 0;text-align:left;font-size:12px;color:var(--text-2)}
+.cot-toggle:hover{color:var(--text)}
+.cot-mark{display:inline-grid;place-items:center;color:color-mix(in oklab,var(--t-lilac) 78%,var(--t-accent))}
+.cot-panel.is-live .cot-mark{color:var(--accent)}
+.cot-label{font-weight:500;letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.cot-caret{color:var(--text-3);transition:transform .18s}
+.cot-panel.is-open .cot-caret{transform:rotate(90deg)}
+.cot-expand{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;font-size:11px;color:var(--text-3);border:1px solid transparent}
+.cot-expand:hover{color:var(--text);border-color:var(--line);background:var(--surface-2)}
+.cot-body{max-height:220px;overflow:auto;overscroll-behavior:contain;padding:2px 14px 12px;scrollbar-width:thin}
+.cot-panel.is-live .cot-body{max-height:280px}
+.cot-panel.is-full .cot-body{max-height:none}
+.cot-beats{list-style:none;margin:0;padding:0 0 0 14px;border-left:1.5px solid color-mix(in oklab,var(--t-lilac) 30%,var(--line));display:flex;flex-direction:column;gap:11px}
+.cot-panel.is-live .cot-beats{border-left-color:color-mix(in oklab,var(--t-accent) 42%,var(--line))}
+.cot-beat{position:relative}
+.cot-beat::before{content:"";position:absolute;left:-18px;top:6px;width:6px;height:6px;border-radius:50%;background:var(--surface-2);border:1.5px solid color-mix(in oklab,var(--t-lilac) 52%,var(--line))}
+.cot-beat.is-live::before{background:var(--accent);border-color:var(--accent);box-shadow:0 0 8px color-mix(in oklab,var(--t-accent) 60%,transparent)}
+.cot-beat:not(.is-latest):not(.is-live){opacity:.82}
+.cot-beat:not(.is-latest):not(.is-live):hover{opacity:1}
+.cot-gap{display:flex;align-items:center;gap:4px;margin:0 0 6px;opacity:.55}
+.cot-gap i{width:3px;height:3px;border-radius:50%;background:color-mix(in oklab,var(--t-accent) 60%,var(--text-3))}
+.cot-beat-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 3px}
+.cot-beat-title{font-size:12.5px;font-weight:600;color:var(--text);line-height:1.4}
+.cot-beat-time{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;flex-shrink:0}
+.cot-beat-prose{font-family:var(--reading-font);font-size:13px;line-height:1.58;color:var(--text-2)}
+.cot-beat-prose p{margin:0 0 6px}
+.cot-beat-prose p:last-child{margin-bottom:0}
+.cot-beat-prose code{font-size:.9em}
+.cot-beat-waiting{margin:0;font-size:12.5px;color:var(--text-3);font-style:italic}
 .note-text{font-size:13px;color:var(--text-2);line-height:1.55}
 .note-text p{margin:0 0 6px}
 .note-text p:last-child{margin-bottom:0}
@@ -66,6 +104,8 @@
 .native-usage h4{margin:0 0 8px;font-weight:600;font-size:12px;color:var(--text)}
 .native-token-breakdown{display:flex;flex-direction:column;gap:5px;margin:0;font-size:11.5px}
 .native-token-breakdown div{display:flex;justify-content:space-between;gap:10px}.native-token-breakdown dt{color:var(--text-3)}.native-token-breakdown dd{margin:0;font-variant-numeric:tabular-nums}
+.native-stream-observations{margin-top:16px;border-top:1px solid var(--border);padding-top:12px;overflow-wrap:anywhere}
+.native-stream-observations summary{cursor:pointer}.native-stream-observations ol{padding-left:22px}.native-stream-observations li{margin:12px 0}
 .native-diff pre{white-space:pre;word-break:normal;max-height:320px}.native-diff pre span{display:inline}
 .native-diff .diff-added{color:var(--accent)}.native-diff .diff-removed{color:var(--danger)}.native-diff .diff-hunk{color:var(--text-3)}
 @media(max-width:650px){.native-usage-groups{grid-template-columns:1fr}.native-step-summary{max-width:50%;font-size:10.5px}.native-plan-step small{margin-left:0}.native .step-title{white-space:normal;overflow-wrap:anywhere}}

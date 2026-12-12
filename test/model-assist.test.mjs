@@ -1,8 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ModelAssist, collaborationInstructions } from '../desktop/model-assist.mjs';
+import { conveneCouncil } from '../desktop/council.mjs';
+import { Workbench } from '../desktop/workbench.mjs';
 const fixture=()=>{const run={message:{}},usage={codex:{provider:'codex',fetchStatus:'ready',updatedAt:new Date().toISOString(),windows:[{id:'primary',usedPercent:30}]}},events=[];let calls=0;const a=new ModelAssist({getConnections:()=>[{id:'codex',connected:true}],getUsage:()=>usage,refreshUsage:async()=>{},getPreferences:()=>({}),getModels:()=>({codex:[{id:'gpt-6'}]}),getRun:()=>run,approve:async()=>true,save:async()=>{},emit:e=>events.push(e),execute:async()=>{calls++;return {text:'Review result'};}});return {a,run,usage,events,calls:()=>calls};};
 test('helpers require verified available subscription usage',()=>{const f=fixture();assert.ok(f.a.available().find(m=>m.provider==='codex').available);delete f.usage.codex;assert.equal(f.a.available().find(m=>m.provider==='codex').available,false);});
+
+test('explicit-only models are discoverable to helpers but never selected automatically or for background work', async () => {
+  const f = fixture(), choices = [];
+  f.a.getModels = () => ({ codex: [{ id: 'fable', requiresExplicitSelection: true, billingNote: 'Usage credits may apply.', efforts: [{ id: 'max' }] }, { id: 'gpt-6-sol', efforts: [{ id: 'medium' }] }] });
+  f.a.execute = async request => { choices.push(request.model); return { text: 'Synthetic review' }; };
+  assert.deepEqual(f.a.available().map(m => m.model), ['gpt-6-sol']);
+  const result = await f.a.call('model_available', {}, 'parent');
+  const advertised = JSON.parse(result.content[0].text);
+  assert.equal(advertised.find(m => m.model === 'fable').requiresExplicitSelection, true);
+  assert.match(advertised.find(m => m.model === 'fable').billingNote, /credits/);
+  await f.a.call('model_consult', { provider: 'codex', task: 'Review', difficulty: 'standard' }, 'parent');
+  await f.a.call('model_consult', { provider: 'codex', model: 'fable', task: 'Review', effort: 'max' }, 'parent');
+  assert.deepEqual(choices, ['gpt-6-sol', 'fable']);
+  f.a.getModels = () => ({ codex: [{ id: 'fable', requiresExplicitSelection: true }] });
+  await assert.rejects(f.a.call('model_consult', { task: 'Review' }, 'parent'), /unavailable/);
+});
 test('a helper result is attributed and stored in the parent reply',async()=>{const f=fixture();await f.a.call('model_consult',{provider:'codex',task:'Review this draft',context:'Only the draft.'},'parent');assert.equal(f.calls(),1);assert.equal(f.run.message.helpers[0].text,'Review result');assert.equal(f.run.message.helpers[0].status,'complete');assert.equal(f.events[0].conversationId,'parent');assert.equal(f.a.routes.size,0);});
 test('exhaustion, stale usage, denial and consumption while approving prevent inference',async()=>{for(const condition of ['exhausted','stale','denied','changed']){const f=fixture();if(condition==='exhausted')f.usage.codex.windows[0].usedPercent=100;if(condition==='stale')f.usage.codex.fetchStatus='stale';if(condition==='denied')f.a.approve=async()=>false;if(condition==='changed')f.a.approve=async()=>{f.usage.codex.windows[0].usedPercent=100;return true;};await assert.rejects(f.a.call('model_consult',{provider:'codex',task:'Review'},'parent'));assert.equal(f.calls(),0);}});
 test('helper requests are bounded and cannot create recursive host delegation',async()=>{const f=fixture();for(let i=0;i<4;i++)await f.a.call('model_consult',{provider:'codex',task:'Review'},'parent');await assert.rejects(f.a.call('model_consult',{provider:'codex',task:'Review'},'parent'),/four/);assert.equal(f.calls(),4);});
@@ -164,4 +182,130 @@ test('collaboration instructions name both Exomina provider routes and keep nati
   assert.match(collaborationInstructions, /Claude chat can call it with provider:"codex"/);
   assert.match(collaborationInstructions, /provider-native subagents remain within their own provider/);
   assert.match(collaborationInstructions, /have no tools and cannot delegate further/);
+});
+
+async function projectRuleFixture() {
+  const f = fixture();
+  const workbench = new Workbench({ store: { state: { projects: [] }, save: async () => {} } });
+  const project = await workbench.saveProject({ name: 'Synthetic project', instructions: '' });
+  f.a.getProject = () => workbench.project(project.id);
+  return { ...f, workbench, project };
+}
+
+for (const { kind, stage } of [
+  { kind: 'consultation', stage: 'readImages' },
+  { kind: 'delegated work', stage: 'save' },
+  { kind: 'Council', stage: 'save' },
+]) {
+  for (const blocked of [true, false]) {
+    const rule = blocked ? 'blocked' : 'allowed';
+    test(`a provider ${rule} during ${kind} preparation is checked at dispatch`, {
+      timeout: 5000,
+    }, async t => {
+      const f = await projectRuleFixture();
+      const entered = Promise.withResolvers(), proceed = Promise.withResolvers();
+      t.after(() => proceed.resolve());
+      f.a[stage] = async () => {
+        entered.resolve();
+        await proceed.promise;
+        return [];
+      };
+      const args = { provider: 'codex', task: 'Review the synthetic example.' };
+      const request = kind === 'Council' ? conveneCouncil({
+        assist: f.a, conversationId: 'parent', leadProvider: 'claude',
+        seats: [{ provider: 'codex', model: 'gpt-6', effort: '' }], request: args.task,
+      }) : kind === 'delegated work' ? f.a.call('model_delegate', args, 'parent')
+        : f.a.call('model_consult', { ...args, image_paths: ['synthetic.png'] }, 'parent');
+
+      const settled = request.then(value => ({ value }), error => ({ error }));
+      const reached = await Promise.race([
+        entered.promise.then(() => true),
+        settled.then(() => false),
+      ]);
+      assert.equal(reached, true, 'the request must reach the held preparation step');
+      const rules = kind === 'Council' ? { allowedProviders: [blocked ? 'claude' : 'codex'] }
+        : { blockedProviders: [blocked ? 'codex' : 'claude'] };
+      await f.workbench.saveProject({ ...f.project, ...rules });
+      proceed.resolve();
+      const result = await settled;
+
+      assert.equal(f.calls(), blocked ? 0 : 1, 'provider dispatch count');
+      assert.equal(f.a.routes.size, 0);
+      assert.equal(f.a.entries.size, 0);
+      const helper = f.run.message.helpers?.[0];
+      if (!blocked) {
+        assert.ifError(result.error);
+        assert.equal(helper?.status, 'complete');
+        assert.equal(helper.provider, 'codex');
+        return;
+      }
+
+      const reason = /Synthetic project.*(?:blocks|only allows)/;
+      if (kind === 'Council') {
+        assert.ifError(result.error);
+        assert.match(result.value, reason);
+        assert.doesNotMatch(result.value, /Review result/);
+      } else {
+        assert.match(result.error?.message ?? '', reason);
+      }
+      if (stage === 'save') {
+        assert.equal(helper?.status, 'failed');
+        assert.match(helper.error, reason);
+        assert.ok(helper.finishedAt);
+      } else {
+        assert.equal(helper, undefined);
+      }
+    });
+  }
+}
+
+test('a project AI rule changed during approval is reported before reading images', async () => {
+  const f = await projectRuleFixture();
+  let reads = 0;
+  f.a.approve = async () => {
+    await f.workbench.saveProject({ ...f.project, blockedProviders: ['codex'] });
+    return true;
+  };
+  f.a.readImages = async () => {
+    reads++;
+    return [];
+  };
+  await assert.rejects(f.a.call('model_consult', {
+    provider: 'codex', task: 'Review the synthetic image.', image_paths: ['synthetic.png'],
+  }, 'parent'), /Synthetic project.*blocks/);
+  assert.equal(reads, 0);
+  assert.equal(f.calls(), 0);
+});
+
+test('a project lookup failure at helper dispatch refuses to start the provider', async () => {
+  const f = await projectRuleFixture();
+  const failure = Error('Synthetic project read failed.');
+  let saved = false;
+  f.a.save = async () => {
+    saved = true;
+  };
+  const lookup = f.a.getProject;
+  f.a.getProject = () => {
+    if (saved) {
+      throw failure;
+    }
+    return lookup();
+  };
+  await assert.rejects(f.a.call('model_consult', {
+    provider: 'codex', task: 'Review the synthetic example.',
+  }, 'parent'), error => error === failure);
+  assert.equal(f.calls(), 0);
+  assert.equal(f.a.routes.size, 0);
+  assert.equal(f.a.entries.size, 0);
+});
+
+test('images from a tool-using worker route to the asking chat; a consult and a finished worker route nowhere', async () => {
+  const f = fixture(), seen = [];
+  f.a.delegation = () => ({ enabled: true, auto: true });
+  f.a.execute = async request => { seen.push([request.tools ? 'delegate' : 'consult', f.a.mediaParent(request.conversationId), request.conversationId]); return { text: 'STATUS: done' }; };
+  await f.a.call('model_consult', { provider: 'codex', task: 'Review' }, 'parent');
+  await f.a.call('model_delegate', { provider: 'codex', task: 'Render the plate' }, 'parent');
+  assert.deepEqual(seen.map(([kind, parent]) => [kind, parent]), [['consult', null], ['delegate', 'parent']]);
+  assert.equal(f.a.mediaParent(seen[1][2]), null);
+  assert.equal(f.a.mediaParent('unknown'), null);
 });

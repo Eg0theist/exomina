@@ -15,6 +15,7 @@ const pick=(p,keys)=>Object.fromEntries(keys.filter((k)=>p?.[k]!==undefined).map
 const text=(v,max)=>typeof v==='string'?v.slice(0,max):undefined;
 export const REMOTE_METHODS=Object.freeze({
   'bootstrap':()=>({}),
+  'phone.work':p=>({...(typeof p?.id==='string'?{id:p.id.slice(0,100)}:{}),...(typeof p?.conversationId==='string'?{conversationId:p.conversationId.slice(0,200)}:{})}),
   'conversations.get':(p)=>({id:String(p?.id||'')}),
   'conversations.rename':(p)=>({id:String(p?.id||''),title:text(p?.title,200)}),
   'conversations.pin':(p)=>pick(p,['id','pinned']),
@@ -38,7 +39,10 @@ export function phoneApproval(approval){
   const sensitive=new Set(['security','permissions','permission','credential','credentials','provider','remote','cloud','update','restart','login','signin','auth','account','extension']);
   const parts=[value.tool,value.kind].flatMap(word=>String(word||'').toLowerCase().split(/[._\s-]+/));
   const large=value.previewTruncated===true||Buffer.byteLength(JSON.stringify(pick(value,['title','explain','detail','target'])),'utf8')>32000;
-  const desktopOnly=large||parts.some(part=>sensitive.has(part))||/\b(?:security|permissions?|credentials?|sign[ -]?in|API key)\b/i.test(String(value.title||''));
+  // This marker is constructed only by the host's exact-build restart tool.
+  // It never allows account/security actions or administrator updates remotely.
+  const remoteUpdate=value.tool==='app_restart_to_update'&&value.kind==='restart'&&value.requireConfirmation===true&&value.updateApproval?.schema===1&&value.updateApproval.mode==='current-user'&&/^[\w-]{8,64}$/.test(value.updateApproval.buildId||'')&&value.target===value.updateApproval.buildId&&typeof value.updateApproval.version==='string'&&value.updateApproval.version.length<=40;
+  const desktopOnly=large||!remoteUpdate&&parts.some(part=>sensitive.has(part))||/\b(?:security|permissions?|credentials?|sign[ -]?in|API key)\b/i.test(String(value.title||''));
   return {...pick(value,['id','conversationId','kind','tool','expiresAt']),title:desktopOnly?(large?'Large operation preview: approve on computer':'Account or security action: approve on computer'):value.title,
     ...(!desktopOnly?pick(value,['explain','detail','target']):{}),desktopOnly,digest:createHash('sha256').update(JSON.stringify(value)).digest('hex')};
 }
@@ -57,7 +61,7 @@ export function trimBootstrap(state){
     connections:(state.connections||[]).map(p=>pick(p,['id','connected','configured','available'])),
     conversations:(state.conversations||[]).filter(c=>!c.private).map(chat=>({...pick(chat,['id','title','provider','updatedAt','pinned']),...phoneWorkCounts(chat),messages:[],messageCount:chat.messages?.length||0,remoteTrimmed:true})),
     activeRuns:(state.activeRuns||[]).filter(r=>visible.has(r.conversationId)).map(r=>pick(r,['conversationId','startedAt'])),
-    queues:Object.fromEntries(Object.entries(state.queues||{}).filter(([id])=>visible.has(id)).map(([id,items])=>[id,items.slice(0,10).map(item=>({...pick(item,['id','provider','queuedAt']),text:text(item.text,500)}))])),
+    queues:Object.fromEntries(Object.entries(state.queues||{}).filter(([id])=>visible.has(id)).map(([id,items])=>[id,items.slice(0,10).map(item=>({...pick(item,['id','provider','queuedAt','recovered','uncertain']),text:text(item.text,500)}))])),
     approvals:(state.approvals||[]).filter(a=>!a.conversationId||visible.has(a.conversationId)).map(phoneApproval),usage:state.usage||{},
     memories:[],tools:(state.tools||[]).map(({name,category,enabled})=>({name,category,enabled}))};
 }
@@ -69,17 +73,38 @@ export function trimChat(chat,{maxMessages=60,maxBytes=1_500_000}={}){
   if(chat.private)throw Error('This chat is private to the computer.');
   const clip=(v,n)=>typeof v==='string'?(v.length>n?v.slice(0,n)+'\n… (shortened on the phone)':v):undefined;
   const all=chat.messages||[];
-  const shape=(m)=>({...pick(m,['id','role','questions']),content:clip(m.content,20000),
+  const shape=(m)=>({...pick(m,['id','role','questions','nextPrompt']),content:clip(m.content,20000),
+    ...(m.scheduled || m.error ? {transferExcluded:true} : {}),
     ...(m.followups?.length?{followups:m.followups.slice(-20).map(item=>({...pick(item,['id','provider','model','status','taskStatus','createdAt']),text:clip(item.text,4000),answer:clip(item.answer,20000),summary:clip(item.summary,2000),error:clip(item.error,1000)}))}:{}),
     ...(Array.isArray(m.activity)&&m.activity.length?{activity:m.activity.slice(-30).map(a=>({...pick(a,['title','kind','status']),output:clip(a.output,1500),text:clip(a.text,1500)}))}:{})});
   const bytes=value=>Buffer.byteLength(JSON.stringify(value),'utf8');
   const pending=phonePendingQuestions(chat),pendingQuestions=pending.slice(-32);
   while(pendingQuestions.length&&bytes(pendingQuestions)>maxBytes/2)pendingQuestions.shift();
-  const result=messages=>({...pick(chat,['id','title','provider','updatedAt','pinned']),messages,pendingQuestions,pendingQuestionsOmitted:pending.length-pendingQuestions.length,earlierOmitted:all.length-messages.length});
-  let messages=all.slice(-maxMessages).map(shape);
-  while(messages.length>1&&bytes(result(messages))>maxBytes)messages.shift();
-  if(bytes(result(messages))>maxBytes)messages=messages.map(({activity,followups,questions,...m})=>m);
-  return result(messages);
+  const header = pick(chat, ['id', 'title', 'provider', 'updatedAt', 'pinned']);
+  const result = messages => ({
+    ...header, messages, pendingQuestions,
+    pendingQuestionsOmitted: pending.length - pendingQuestions.length,
+    earlierOmitted: all.length - messages.length,
+  });
+  const candidates = all.slice(-maxMessages);
+  const messages = [];
+  // The omitted count can change width as messages are added.
+  let usedBytes = bytes(result(messages)) - String(all.length).length;
+  for (let index = candidates.length - 1; index >= 0; index--) {
+    const message = shape(candidates[index]);
+    const nextBytes = usedBytes + bytes(message) + (messages.length ? 1 : 0);
+    const omitted = all.length - messages.length - 1;
+    if (nextBytes + String(omitted).length > maxBytes) {
+      if (!messages.length) {
+        const {activity, followups, questions, ...textOnly} = message;
+        messages.push(textOnly);
+      }
+      break;
+    }
+    messages.push(message);
+    usedBytes = nextBytes;
+  }
+  return result(messages.reverse());
 }
 
 /** Message IDs already handled, persisted so a restart inside the time window cannot replay them. */
@@ -116,47 +141,141 @@ export class RemoteBridge{
     return this.channels.get(key);
   }
   forget(peerId){for(const k of [...this.channels.keys()])if(k.startsWith(peerId+':'))this.channels.delete(k);this.attached.delete(peerId);this.pending.delete(peerId);}
+  #usageRefreshing = false;
+
   start(){
-    if(this.running)return;this.running=true;this.abort=new AbortController();
-    this.ready=this.drainOnStart?this.client.resetInbox():Promise.resolve();
-    (async()=>{let backoff=1000;
-      try{await this.ready;}catch{this.running=false;return;}
-      while(this.running){
-        try{
-          const messages=await this.client.inbox(this.isEnabled()?25:0,this.abort.signal);backoff=1000;
-          const done=[];for(const m of messages){if(!this.running)break;done.push(m.seq);const work=await this.receive(m);if(work)work.catch(()=>{});}
+    if (this.running) {
+      return;
+    }
+    this.running = true;
+    this.abort = new AbortController();
+    const {signal} = this.abort;
+    this.ready = this.drainOnStart ? this.client.resetInbox() : Promise.resolve();
+    (async () => {
+      let backoff = 1000;
+      try {
+        await this.ready;
+      } catch {
+        if (!signal.aborted) {
+          this.running = false;
+        }
+        return;
+      }
+      while (!signal.aborted) {
+        try {
+          const messages = await this.client.inbox(this.isEnabled() ? 25 : 0, signal);
+          backoff = 1000;
+          const done = [];
+          for (const message of messages) {
+            if (signal.aborted) {
+              break;
+            }
+            await this.#receive(message, signal);
+            done.push(message.seq);
+          }
           await this.client.ack(done);
-          if(!this.isEnabled()&&!messages.length)await new Promise((r)=>setTimeout(r,5000));
-        }catch(e){if(!this.running)break;this.log(`remote relay: ${e.code||e.message}`);await new Promise((r)=>setTimeout(r,backoff));backoff=Math.min(backoff*2,30_000);}
-      }})();
+          if (!signal.aborted && !this.isEnabled() && !messages.length) {
+            await new Promise(resolve => setTimeout(resolve, 5000));
+          }
+        } catch (error) {
+          if (signal.aborted) {
+            break;
+          }
+          this.log(`remote relay: ${error.code || error.message}`);
+          await new Promise(resolve => setTimeout(resolve, backoff));
+          backoff = Math.min(backoff * 2, 30_000);
+        }
+      }
+    })();
   }
   stop(){this.running=false;this.abort?.abort();clearTimeout(this.timer);this.timer=null;this.attached.clear();this.pending.clear();}
-  /** Opens and de-duplicates in order; returns the (async) handling of an accepted request. */
-  async receive({from,blob}){
-    const peer=this.peer(from);if(!peer)return null;
-    let msg;try{msg=await (await this.channel(peer)).open(blob);}catch{this.log('remote: dropped an unreadable message');return null;}
-    if(!await this.seen.claim(`${from}:${msg.id}`))return null;
-    const body=msg.body||{};
-    if(body.kind==='attach'){this.attached.set(from,this.now()+ATTACH_MS);return null;}
-    if(body.kind==='detach'){this.attached.delete(from);return null;}
-    if(body.kind!=='invoke'||typeof body.method!=='string')return null;
-    return this.call(peer,body);
+  #current(peer, signal) {
+    return !signal.aborted && this.peer(peer.id)?.boxKey === peer.boxKey;
   }
-  async call(peer,{rid,method,payload}){
+  /** Authenticate and claim in inbox order before handling a request. */
+  async #receive({from, blob}, signal) {
+    const paired = this.peer(from);
+    if (!paired) {
+      return;
+    }
+    const peer = {id: from, boxKey: paired.boxKey};
+    let message;
+    try {
+      message = await (await this.channel(peer)).open(blob);
+    } catch {
+      this.log('remote: dropped an unreadable message');
+      return;
+    }
+    if (!await this.seen.claim(`${from}:${message.id}`) || !this.#current(peer, signal)) {
+      return;
+    }
+    const body = message.body || {};
+    if (body.kind === 'attach') {
+      this.attached.set(from, this.now() + ATTACH_MS);
+      return;
+    }
+    if (body.kind === 'detach') {
+      this.attached.delete(from);
+      return;
+    }
+    if (body.kind !== 'invoke' || typeof body.method !== 'string') {
+      return;
+    }
+    if (body.method !== 'usage.refresh') {
+      return this.#call(peer, body, signal);
+    }
+    if (this.#usageRefreshing) {
+      return this.#reply(peer, {
+        kind: 'result', rid: body.rid, ok: false,
+        error: 'A phone usage refresh is already running. Try again after it finishes.',
+      }, signal);
+    }
+    // Once claimed, a metadata read can finish independently of Stop and other actions.
+    this.#usageRefreshing = true;
+    void this.#call(peer, body, signal).catch(error => {
+      if (!signal.aborted) {
+        this.log(`remote usage reply: ${error.code || error.message}`);
+      }
+    }).finally(() => {
+      this.#usageRefreshing = false;
+    });
+  }
+  async #call(peer, {rid, method, payload}, signal) {
     let reply;
-    try{
-      const clean=Object.hasOwn(REMOTE_METHODS,method)?REMOTE_METHODS[method](payload&&typeof payload==='object'?payload:{}):null;
-      if(!clean)throw Error('This action is only available on the computer.');
-      if(!this.running||!this.peer(peer.id))throw Error('Phone control is off.');
-      let value=await this.invoke(method,clean);
-      if(method==='bootstrap')value=trimBootstrap(value);
-      else if(method==='conversations.get')value=trimChat(value);
-      reply={kind:'result',rid,ok:true,value};
-    }catch(e){reply={kind:'result',rid,ok:false,error:String(e?.message||'Failed.').slice(0,500)};}
-    if(!this.peer(peer.id))return;
-    let blob=await (await this.channel(peer)).seal(reply);
-    if(blob.length>this.limits.maxBlob)blob=await (await this.channel(peer)).seal({kind:'result',rid,ok:false,error:'This is too large to show on the phone.'});
-    if(this.peer(peer.id))await this.client.send(peer.id,blob);
+    try {
+      const clean = Object.hasOwn(REMOTE_METHODS, method)
+        ? REMOTE_METHODS[method](payload && typeof payload === 'object' ? payload : {})
+        : null;
+      if (!clean) {
+        throw Error('This action is only available on the computer.');
+      }
+      let value = await this.invoke(method, clean);
+      if (method === 'bootstrap') {
+        value = trimBootstrap(value);
+      } else if (method === 'conversations.get') {
+        value = trimChat(value);
+      }
+      reply = {kind: 'result', rid, ok: true, value};
+    } catch (error) {
+      reply = {kind: 'result', rid, ok: false, error: String(error?.message || 'Failed.')
+        .slice(0, 500)};
+    }
+    await this.#reply(peer, reply, signal);
+  }
+  async #reply(peer, reply, signal) {
+    if (!this.#current(peer, signal)) {
+      return;
+    }
+    const channel = await this.channel(peer);
+    let blob = await channel.seal(reply);
+    if (blob.length > this.limits.maxBlob) {
+      blob = await channel.seal({
+        kind: 'result', rid: reply.rid, ok: false, error: 'This is too large to show on the phone.',
+      });
+    }
+    if (this.#current(peer, signal)) {
+      await this.client.send(peer.id, blob);
+    }
   }
   /** Called for every desktop event; batched per attached phone. */
   event(value){

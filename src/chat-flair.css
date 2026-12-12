@@ -18,7 +18,8 @@
   border-color:transparent;
   box-shadow:0 30px 70px -28px color-mix(in oklab,var(--t-accent) 75%,transparent),0 0 0 4px color-mix(in oklab,var(--t-accent) 7%,transparent),0 10px 30px color-mix(in oklab,var(--t-shadow) 28%,transparent)}
 :where(.app-frame:not([data-hud])) .chat-page .composer:focus-within::before{opacity:1;background-position:100% 0}
-:where(.app-frame:not([data-hud])) .chat-page .composer.is-running::before{opacity:.9;animation:flair-flow 2.6s linear infinite}
+/* No flow animation here: the composer-region ring fills its own box, so a moving background never showed and only repainted the ring every frame. */
+:where(.app-frame:not([data-hud])) .chat-page .composer.is-running::before{opacity:.9}
 :where(.app-frame:not([data-hud])) .chat-page .composer textarea{caret-color:var(--t-accent)}
 :where(.app-frame:not([data-hud])) .chat-page .composer textarea::placeholder{letter-spacing:.01em}
 :where(.app-frame:not([data-hud])) .chat-page .composer-toolbar .composer-chip:hover{background:color-mix(in oklab,var(--t-accent) 11%,transparent);color:var(--text)}
@@ -38,7 +39,9 @@
 .chat-page .send-button:not(:disabled):not(.stop):not(.queue):active{transform:scale(.94)}
 /* Waiting, stop and follow-up share one ring language instead of borrowed solid discs. */
 .chat-page .send-button:disabled:not(.stop){background:transparent;color:color-mix(in oklab,var(--t-accent) 40%,var(--text-3));box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--t-accent) 24%,transparent)}
-.chat-page .send-button.stop{background:color-mix(in oklab,var(--t-accent) 8%,transparent);color:var(--t-accent);box-shadow:inset 0 0 0 1.5px color-mix(in oklab,var(--t-accent) 75%,transparent),0 0 16px -2px color-mix(in oklab,var(--t-accent) 55%,transparent);animation:flair-stop 2s ease-in-out infinite;transition:background .2s,transform .18s}
+.chat-page .send-button.stop{background:color-mix(in oklab,var(--t-accent) 8%,transparent);color:var(--t-accent);box-shadow:inset 0 0 0 1.5px color-mix(in oklab,var(--t-accent) 75%,transparent),0 0 16px -2px color-mix(in oklab,var(--t-accent) 55%,transparent);position:relative;transition:background .2s,transform .18s}
+/* The Stop pulse fades a glow layer, so the compositor animates it without repainting the button. */
+.chat-page .send-button.stop::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 1.5px var(--t-accent),0 0 24px 0 color-mix(in oklab,var(--t-accent) 60%,transparent);opacity:0;animation:flair-stop 2s ease-in-out infinite}
 .chat-page .send-button.stop svg{filter:drop-shadow(0 0 4px color-mix(in oklab,var(--t-accent) 80%,transparent))}
 .chat-page .send-button.stop:hover:not(:disabled){background:color-mix(in oklab,var(--t-accent) 20%,transparent);transform:scale(1.06)}
 .chat-page .send-button.queue:not(:disabled){background:transparent;color:var(--t-accent);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--t-accent) 50%,transparent)}
@@ -59,9 +62,12 @@
   content:"";position:absolute;left:0;top:4px;bottom:6px;width:2px;border-radius:2px;pointer-events:none;
   background:linear-gradient(180deg,var(--t-accent),color-mix(in oklab,var(--t-lilac) 55%,transparent) 45%,transparent);
   background-size:100% 100%;width:3px;opacity:.9;box-shadow:0 0 14px color-mix(in oklab,var(--t-accent) 45%,transparent)}
-:where(html:not([data-artwork]):not([data-theme="matrix"]) .app-frame:not([data-hud])) .chat-page .message.assistant.is-streaming::before{
-  background:linear-gradient(180deg,transparent,var(--t-accent) 20%,transparent 40%,color-mix(in oklab,var(--t-lilac) 55%,transparent) 70%,transparent);
-  background-size:100% 260%;opacity:1;animation:flair-rail 1.6s linear infinite}
+:where(html:not([data-artwork]):not([data-theme="matrix"]) .app-frame:not([data-hud])) .chat-page .message.assistant.is-streaming::before{opacity:1}
+/* While a reply streams, a beam runs down the rail. It scales and fades its own layer, so the reply is not repainted each frame. */
+:where(html:not([data-artwork]):not([data-theme="matrix"]) .app-frame:not([data-hud])) .chat-page .message.assistant.is-streaming::after{
+  content:"";position:absolute;left:0;top:4px;bottom:6px;width:3px;border-radius:2px;pointer-events:none;transform-origin:50% 0;
+  background:linear-gradient(180deg,transparent,color-mix(in oklab,var(--t-lilac) 55%,transparent) 60%,var(--t-accent));
+  box-shadow:0 0 14px color-mix(in oklab,var(--t-accent) 55%,transparent);animation:flair-rail 1.6s cubic-bezier(.45,0,.25,1) infinite}
 :where(.app-frame:not([data-hud])) .chat-page .message{animation:flair-arrive .45s cubic-bezier(.2,.7,.2,1) both}
 :where(.app-frame:not([data-hud])) .chat-page .message.assistant .message-meta strong{font-size:11.5px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;color:color-mix(in oklab,var(--t-accent) 70%,var(--text))}
 :where(.app-frame:not([data-hud])) .chat-page .message.assistant .message-meta .provider-mark{box-shadow:0 0 0 3px color-mix(in oklab,var(--t-accent) 12%,transparent),0 0 16px color-mix(in oklab,var(--t-accent) 30%,transparent);border-radius:50%}
@@ -80,13 +86,12 @@
 :where(.app-frame:not([data-hud])) .chat-page .further-actions button{border-radius:999px;transition:border-color .2s,background .2s,box-shadow .2s}
 :where(.app-frame:not([data-hud])) .chat-page .further-actions button:hover{border-color:color-mix(in oklab,var(--t-accent) 55%,transparent);background:color-mix(in oklab,var(--t-accent) 9%,transparent);box-shadow:0 0 18px -6px color-mix(in oklab,var(--t-accent) 70%,transparent)}
 
-@keyframes flair-flow{to{background-position:220% 0}}
-@keyframes flair-rail{from{background-position:0 100%}to{background-position:0 -160%}}
-@keyframes flair-stop{50%{box-shadow:inset 0 0 0 1.5px var(--t-accent),0 0 24px 0 color-mix(in oklab,var(--t-accent) 70%,transparent)}}
+@keyframes flair-rail{0%{transform:scaleY(0);opacity:1}72%{transform:scaleY(1);opacity:1}100%{transform:scaleY(1);opacity:0}}
+@keyframes flair-stop{50%{opacity:1}}
 @keyframes flair-arrive{from{opacity:0;transform:translateY(10px)}}
 
-@media (prefers-reduced-motion:reduce){.chat-page .message,.chat-page .message::before,.chat-page .composer::before,.chat-page .send-button.stop{animation:none!important;transition:none!important}.chat-page .send-button{transition:none!important}}
-[data-motion="reduced"] .chat-page .message,[data-motion="reduced"] .chat-page .message::before,[data-motion="reduced"] .chat-page .composer::before,[data-motion="reduced"] .chat-page .send-button.stop{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){.chat-page .message,.chat-page .message::before,.chat-page .message::after,.chat-page .composer::before,.chat-page .send-button.stop,.chat-page .send-button.stop::after{animation:none!important;transition:none!important}.chat-page .send-button{transition:none!important}}
+[data-motion="reduced"] .chat-page .message,[data-motion="reduced"] .chat-page .message::before,[data-motion="reduced"] .chat-page .message::after,[data-motion="reduced"] .chat-page .composer::before,[data-motion="reduced"] .chat-page .send-button.stop,[data-motion="reduced"] .chat-page .send-button.stop::after{animation:none!important;transition:none!important}
 
 /* A shared colour and type composition for the conversation, with or without chrome.
    Local system fonts keep this offline. The user's serif/mono choice stays authoritative.
@@ -199,10 +204,16 @@ html[data-reading-font="mono"] .chat-page{--chat-quote-font:var(--reading-font)}
   width:2px;background:linear-gradient(180deg,var(--t-accent),color-mix(in oklab,var(--t-info) 45%,transparent) 35%,color-mix(in oklab,var(--t-warm) 22%,transparent) 72%,transparent);opacity:.8;
 }
 /* Keep the existing progress signals above the static rail. */
-[data-hud="hidden"] .chat-page .message.assistant.is-streaming::before{background-size:100% 260%}
 html[data-theme="matrix"] .chat-page .composer-region .composer{border-radius:18px}
 
 @media(max-width:760px){
   .chat-page .messages .message.assistant .message-content .md-h1{font-size:calc(var(--reading-size) * 1.6)}
   .chat-page .messages .message.assistant .message-content blockquote{padding:10px 14px}
 }
+
+/* A scheduled task's prompt in an ordinary chat: collapsed to its name. */
+.user-bubble .scheduled-turn>summary{cursor:pointer;font-size:.86em;letter-spacing:.02em;color:var(--muted,inherit);opacity:.85;list-style:none}
+.user-bubble .scheduled-turn>summary::-webkit-details-marker{display:none}
+.user-bubble .scheduled-turn>summary::before{content:'\25B8';display:inline-block;margin-right:.45em;transition:transform .15s}
+.user-bubble .scheduled-turn[open]>summary::before{transform:rotate(90deg)}
+.user-bubble .scheduled-turn[open]>summary{margin-bottom:.5em}

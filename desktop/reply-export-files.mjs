@@ -1,10 +1,10 @@
-import { lstat, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { createReplyExport } from './reply-export.mjs';
+import { publishReplyExport } from './reply-export-publication.mjs';
 
 /** Invoked by the user's Save reply control, with a native file chooser. */
-export async function saveReplyExport(input, { chooseFile, excludePrivate }) {
+export async function saveReplyExport(input, { chooseFile, excludePrivate, publishFile = publishReplyExport }) {
   const value = createReplyExport(input), extension = input.format;
   const result = await chooseFile({ title: 'Save reply', defaultPath: value.filename, properties: ['showOverwriteConfirmation'], filters: [{ name: { docx: 'Word document', xlsx: 'Excel workbook', md: 'Markdown', txt: 'Plain text' }[extension], extensions: [extension] }] });
   if (result.canceled) return { path: null };
@@ -17,23 +17,7 @@ export async function saveReplyExport(input, { chooseFile, excludePrivate }) {
   const existing = await lstat(target).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
   if (existing && (!existing.isFile() || existing.isSymbolicLink())) throw Error('Choose a regular file destination, not a link or folder.');
   if (existing && appended) throw Error('The completed filename already exists. Choose that full filename in Save reply so the file chooser can confirm its replacement.');
-  // Replacing a sibling file is atomic; never follow a destination link or leave
-  // a truncated document behind after a write failure.
-  const temporary = path.join(parent, '.exomina-export-' + randomUUID() + '.tmp');
-  let failure;
-  try {
-    await writeFile(temporary, value.bytes, { flag: 'wx', mode: 0o600 });
-    try { await rename(temporary, target); }
-    catch (error) {
-      if (!['EPERM','EBUSY'].includes(error.code)) throw error;
-      await new Promise(resolve => setTimeout(resolve, 80));
-      await rename(temporary, target);
-    }
-  } catch (error) { failure = error; }
-  finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT' && !failure) failure = error; }); }
-  if (failure) {
-    if (['EPERM','EBUSY','EACCES'].includes(failure.code)) throw new Error('Could not save the file. Close it in the app using it, or choose another writable location.', { cause: failure });
-    throw failure;
-  }
-  return { path: target };
+  // Keep this classification through publication: a name created after an
+  // absent check must not silently turn a new save into a replacement.
+  return publishFile({target,bytes:value.bytes,replace:Boolean(existing)});
 }

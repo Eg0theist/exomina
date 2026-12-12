@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
+import {writeFileBytes} from './file-write.mjs';
 
 // The main process also forwards keyboard input to the window. Whole-library
 // work therefore runs in slices that return to the event loop in between.
@@ -79,21 +80,28 @@ export function parseState(text){return validateState(JSON.parse(text));}
 
 /** Flush bytes before replacing a name. A renamed buffered file alone is not
  * durable through a power failure. Keep independent known-good generations. */
-export async function durableReplace(file,text){
+export async function durableReplace(file,text,receipt){
   const tmp=path.join(path.dirname(file),'state.'+randomUUID()+'.tmp');
-  let handle;
+  let handle,replacing=false;
   try{
     handle=await fs.open(tmp,'wx',0o600);
     if(typeof text==='string')await handle.writeFile(text,'utf8');
-    else for(const chunk of text)await handle.write(chunk,null,'utf8');
+    else for(const chunk of text)await writeFileBytes(handle,chunk);
     await handle.sync();await handle.close();handle=null;
+    replacing=true;
     await fs.rename(tmp,file);
     // POSIX supports directory fsync. Windows may reject directory handles;
     // flushed file bytes and independent snapshots are still retained there.
     let directory;
-    try{directory=await fs.open(path.dirname(file),'r');await directory.sync();}
-    catch(error){if(!['EPERM','EACCES','EINVAL','EISDIR','ENOTSUP'].includes(error.code))throw error;}
-    finally{await directory?.close();}
+    try{
+      try{directory=await fs.open(path.dirname(file),'r');await directory.sync();}
+      catch(error){if(!['EPERM','EACCES','EINVAL','EISDIR','ENOTSUP'].includes(error.code))throw error;}
+      receipt?.committed();
+    }finally{await directory?.close();}
+  }catch(error){
+    // A failure once rename was attempted may have left the replacement visible.
+    if(!replacing)receipt?.notPublished();
+    throw error;
   }finally{await handle?.close();await fs.rm(tmp,{force:true}).catch(()=>{});}
 }
 
@@ -115,20 +123,30 @@ export async function removeOrphanedTemps(dir){
   return removed;
 }
 
-export async function readRecoverableState(dir){
+export async function readRecoverableState(dir,{resolveBackup}={}){
   const file=path.join(dir,'state.json');let original,primaryError;
   try{original=await fs.readFile(file,'utf8');return{state:parseState(original),text:original};}
   catch(error){if(error.code&&error.code!=='ENOENT')throw error;primaryError=error;}
   let backupFound=false;
-  for(const name of ['state.backup.1.json','state.backup.2.json']){
-    let text,state;
-    try{text=await fs.readFile(path.join(dir,name),'utf8');backupFound=true;state=parseState(text);}
-    catch(error){if(error.code&&error.code!=='ENOENT')throw error;continue;}
+  const readBackup=async name=>{
+    try{
+      const text=await fs.readFile(path.join(dir,name),'utf8');backupFound=true;
+      return {name,text,state:parseState(text)};
+    }catch(error){if(error.code&&error.code!=='ENOENT')throw error;return null;}
+  };
+  const readOlder=()=>readBackup('state.backup.2.json');
+  const newest=await readBackup('state.backup.1.json');
+  const backup=newest||await readOlder();
+  if(backup){
+    const {name,text,state,rebuildBackup,replayedCurrent}=resolveBackup?await resolveBackup(backup,newest?readOlder:undefined):backup;
     let preservedFile;
     if(original!==undefined){preservedFile='state.corrupt-'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID()+'.json';
       await durableReplace(path.join(dir,preservedFile),original);}
+    // A folded legacy chain may no longer be replayable after the new
+    // primary starts its own journal. Keep a complete backup first.
+    if(rebuildBackup&&text!==backup.text)await backupState(dir,text);
     await durableReplace(file,text);
-    return{state,text,recovery:{backup:name,preservedFile}};
+    return{state,text,recovery:{backup:name,preservedFile},replayedCurrent};
   }
   if(primaryError?.code==='ENOENT'&&!backupFound)return{state:null,text:null};
   throw Error('App data could not be read. Preserve state.json and repair it before continuing: '+primaryError.message);

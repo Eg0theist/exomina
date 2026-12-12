@@ -15,5 +15,6 @@ export function browserAddressUrl(input) {
   const domain = /^(?:[^\s.:@\\]+\.)+[^\s.:@\\]+(?::\d{1,5})?$/.test(host);
   if (!/\s/.test(text) && (local || domain)) return webUrl((local ? 'http://' : 'https://') + text);
   if (/^[a-z][a-z0-9+.-]*:/i.test(text)) throw Error('Use an http or https address, or enter search terms.');
-  return 'https://www.google.com/search?q=' + encodeURIComponent(text);
+  // Match URL's replacement of lone UTF-16 surrogates instead of failing a search.
+  return 'https://www.google.com/search?q=' + encodeURIComponent(text.toWellFormed());
 }

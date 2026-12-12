@@ -8,20 +8,20 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const ANALYSIS_NODE_RUNTIME = Object.freeze({
-  schemaVersion: 1,
-  name: 'Node.js',
-  version: '24.22.1',
-  platform: 'win32',
-  architecture: 'x64',
-  executable: 'node.exe',
-  sha256: 'd702daa815eabbff763c7d3808e235cf031cf2ca70211b56847bc72f51e240e5',
-  executableSha256: 'd702daa815eabbff763c7d3808e235cf031cf2ca70211b56847bc72f51e240e5',
-  license: 'LICENSE',
-  licenseSha256: 'ed34dd8e3f0a78dbaf00d0444ce8e285b015b765379c2e17880455f70370f8e9',
-  archive: 'node-v24.22.1-win-x64.zip',
-  archiveSha256: 'd2046d28c2c3dcd211ac5145c0bf30e2047ef9dfb306693c8c6e2eccd8b95fa5',
-  source: 'https://nodejs.org/dist/v24.22.1/node-v24.22.1-win-x64.zip',
-  checksums: 'https://nodejs.org/dist/v24.22.1/SHASUMS256.txt',
+  "schemaVersion": 1,
+  "name": "Node.js",
+  "version": "24.24.0",
+  "platform": "win32",
+  "architecture": "x64",
+  "executable": "node.exe",
+  "sha256": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e",
+  "executableSha256": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e",
+  "license": "LICENSE",
+  "licenseSha256": "64baf6633cdbe45fcb8c0cabcb9c278b325b1ff1f828b51481d4e4e2b4c8c7c6",
+  "archive": "node-v24.24.0-win-x64.zip",
+  "archiveSha256": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
+  "source": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip",
+  "checksums": "https://nodejs.org/dist/v24.24.0/SHASUMS256.txt"
 });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const maxArchiveBytes = 64 * 1024 * 1024;

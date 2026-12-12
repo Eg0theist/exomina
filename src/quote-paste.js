@@ -8,7 +8,8 @@ export function quotePaste(value,start,end,text){
  let fence=null;
  for(const row of value.slice(0,lineStart).split('\n')){
   const match=row.match(/^ {0,3}(`{3,}|~{3,})/);if(!match)continue;
-  if(!fence)fence=match[1];else if(match[1][0]===fence[0]&&match[1].length>=fence.length)fence=null;
+  // A fence-like line with trailing text is code, not a closing delimiter.
+  if(!fence)fence=match[1];else if(match[1][0]===fence[0]&&match[1].length>=fence.length&&/^\s*$/.test(row.slice(match[0].length)))fence=null;
  }
  if(fence)return null;
  const depth=(prefix.match(/>/g)||[]).length;

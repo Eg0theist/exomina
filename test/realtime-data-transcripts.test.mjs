@@ -6,14 +6,19 @@ import {RealtimeVoiceSession} from '../src/realtime-voice-session.js';
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const sdp='v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n';
-function fixture({rejectTranscript=false}={}) {
+function fixture({rejectTranscript=false,stopRequest}={}) {
   const chat={id:'chat',messages:[]},calls=[],updates=[];
   let client;
   const rpc={request:async(method)=>{
     if(method==='account/read')return {account:{type:'chatgpt'}};
     if(method==='thread/realtime/listVoices')return {voices:{v1:['juniper'],defaultV1:'juniper'}};
     if(method==='thread/start')return {thread:{id:'native-voice'}};
-    if(method==='thread/realtime/start')host.notification('thread/realtime/sdp',{threadId:'native-voice',sdp});
+    if(method==='thread/realtime/start') {
+      host.notification('thread/realtime/sdp',{threadId:'native-voice',sdp});
+    }
+    if(method==='thread/realtime/stop'&&stopRequest) {
+      return stopRequest();
+    }
     return {};
   }};
   const host=new SubscriptionRealtimeVoice({getRpc:async()=>rpc,emit:event=>{
@@ -72,11 +77,80 @@ test('transcript save failures stop capture and report a visible error',async()=
   assert.match(f.updates.findLast(value=>value.error)?.error,/transcript could not be saved.*Synthetic transcript storage failed/);
 });
 
-test('previews and late data channel messages cannot append chat transcripts',async()=>{
-  const f=fixture();await f.client.start({previewVoice:'juniper'});
-  f.send({type:'transcript.done',role:'user',text:'Never save a preview.'});await tick();
-  assert.equal(f.calls.some(call=>call.method==='voice.realtime.transcript'),false);assert.equal(f.chat.messages.length,0);
+test('all native transcript finals reach chat before Stop acknowledges', async () => {
+  const request = Promise.withResolvers();
+  const acknowledgement = Promise.withResolvers();
+  const f = fixture({stopRequest: () => {
+    request.resolve();
+    return acknowledgement.promise;
+  }});
+  await f.client.start();
+  const notify = (method, params) => f.host.notification('thread/realtime/' + method, {
+    threadId: 'native-voice', ...params,
+  });
+  const canonical = {type: 'transcriptSegment', id: 'canonical', role: 'user', text: ''};
+  const segment = {
+    type: 'transcriptSegment', id: 'segment', role: 'user', text: 'Completed segment.',
+  };
+  const message = {
+    type: 'message', id: 'message', role: 'assistant', status: 'completed',
+    content: [{type: 'output_audio', transcript: 'Completed message.'}],
+  };
+  notify('item/started', {item: canonical});
+  notify('item/transcript/delta', {itemId: canonical.id, delta: 'Committed before Stop.'});
+
+  const stopped = f.client.stop();
+  try {
+    await request.promise;
+    assert.equal(f.track.stopped, true);
+    assert.equal(f.peer.closed, true);
+    assert.equal(f.host.mediaAllowed(), false);
+    notify('item/transcript/delta', {itemId: canonical.id, delta: ' Discard this partial.'});
+    notify('itemAdded', {item: {...message, status: 'in_progress'}});
+    notify('itemAdded', {item: {type: 'handoff_request', input_transcript: 'Discard handoff.'}});
+    notify('itemAdded', {threadId: 'unrelated', item: segment});
+    assert.equal(f.chat.messages.length, 0);
+
+    notify('item/completed', {item: canonical});
+    notify('transcript/done', {role: 'model', text: 'Completed flat transcript.'});
+    notify('item/completed', {item: {
+      type: 'transcriptSegment', id: 'flat-copy', role: 'assistant',
+      text: 'Completed flat transcript.',
+    }});
+    notify('itemAdded', {item: segment});
+    notify('itemAdded', {item: segment});
+    notify('itemAdded', {item: message});
+    notify('itemAdded', {item: message});
+    assert.deepEqual(f.chat.messages.map(({role, content}) => [role, content]), [
+      ['user', 'Committed before Stop.'],
+      ['assistant', 'Completed flat transcript.'],
+      ['user', 'Completed segment.'],
+      ['assistant', 'Completed message.'],
+    ]);
+  } finally {
+    acknowledgement.resolve({});
+    await stopped;
+  }
+  notify('itemAdded', {item: {...segment, id: 'late', text: 'Discard this late final.'}});
+  assert.equal(f.chat.messages.length, 4);
+});
+
+test('previews and late data channel messages cannot append chat transcripts', async () => {
+  const f = fixture({stopRequest: () => {
+    f.host.notification('thread/realtime/itemAdded', {
+      threadId: 'native-voice',
+      item: {type: 'transcriptSegment', id: 'preview', role: 'assistant', text: 'Preview.'},
+    });
+    return {};
+  }});
+  await f.client.start({previewVoice: 'juniper'});
+  f.send({type: 'transcript.done', role: 'user', text: 'Never save a preview.'});
+  await tick();
+  assert.equal(f.calls.some(call => call.method === 'voice.realtime.transcript'), false);
+  assert.equal(f.chat.messages.length, 0);
+
   await f.client.stop();
-  f.send({type:'transcript.done',role:'assistant',text:'Never save a closed session.'});await tick();
-  assert.equal(f.chat.messages.length,0);
+  f.send({type: 'transcript.done', role: 'assistant', text: 'Never save a closed session.'});
+  await tick();
+  assert.equal(f.chat.messages.length, 0);
 });

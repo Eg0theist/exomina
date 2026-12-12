@@ -3,29 +3,42 @@ import { questionAnswerDisplayMessages } from './question-answer-display.mjs';
 export const MAX_FIND_MATCHES = 1000;
 const literal = value => String(value || '').trim().slice(0, 1000);
 const expression = query => new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+/** Accept an already prepared needle: normalizing again after truncation can
+ * remove significant trailing whitespace. Reuse this per bounded text scan. */
+export const literalSearchExpression = expression;
 const visibleMessages = chat => questionAnswerDisplayMessages(Array.isArray(chat?.messages) ? chat.messages : []).filter(message => message && message.role !== 'system');
 
 // These are saved conversational text, including prose outside a final reply.
 // Never search thinking, provider internals, arbitrary metadata or tool payloads.
-function* messageTexts(message) {
+export function* messageTextSteps(message) {
+  yield 0;
   if (typeof message?.content === 'string') yield { text: message.content };
   for (const [index, step] of (Array.isArray(message?.activity) ? message.activity : []).entries()) {
+    yield 0;
     if (['note', 'status'].includes(step?.kind) && typeof step.text === 'string')
       yield { source: `activity:${index}`, label: step.kind === 'note' ? 'Progress update' : 'Work status', text: step.text };
   }
   for (const [index, item] of (Array.isArray(message?.followups) ? message.followups : []).entries()) {
+    yield 0;
     for (const [field, label] of [['text', 'Follow-up message'], ['answer', 'Follow-up answer'], ['summary', 'Follow-up resolution']]) {
       if (typeof item?.[field] === 'string') yield { source: `followup:${index}:${field}`, label, text: item[field] };
     }
   }
   for (const [index, group] of (Array.isArray(message?.questions) ? message.questions : []).entries()) {
+    yield 0;
     for (const [position, question] of (Array.isArray(group?.questions) ? group.questions : []).entries()) {
+      yield 0;
       if (typeof question?.question === 'string') yield { source: `question:${index}:${position}`, label: 'Question', text: question.question };
       for (const [answerIndex, text] of (Array.isArray(group?.answers?.[question?.id]?.answers) ? group.answers[question.id].answers : []).entries()) {
+        yield 0;
         if (typeof text === 'string') yield { source: `answer:${index}:${position}:${answerIndex}`, label: 'Your answer', text };
       }
     }
   }
+}
+
+function* messageTexts(message) {
+  for (const step of messageTextSteps(message)) if (typeof step === 'object') yield step;
 }
 
 /** Indices always refer to the original UTF-16 text, including Unicode case matches. */
@@ -103,3 +116,6 @@ export function searchChats(conversations, { query = '', scope = 'active', limit
   }
   return results;
 }
+
+/** Exact filters apply only to persisted host attribution, never inferred identity. */
+export function matchesWorkerAttribution(value,filters={}){return Object.entries(filters).every(([key,wanted])=>value&&value!=='unattributed'&&value[key]===wanted);}

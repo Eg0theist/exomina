@@ -1,0 +1,4 @@
+{"query":"bicycle","expected":["synthetic:0"],"kind":"exact"}
+{"query":"dentist","expected":["synthetic:1"],"kind":"exact"}
+{"query":"Where did I park my bike?","expected":["synthetic:0"],"kind":"paraphrase"}
+{"query":"When is my dental visit?","expected":["synthetic:1"],"kind":"paraphrase"}

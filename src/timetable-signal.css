@@ -1,0 +1,30 @@
+/* Enamel case, paper legend and mechanical status strips. Screen space is
+   intentional: the board can be read while the camera passes its signs. */
+.timetable-signal{position:absolute;z-index:3;pointer-events:auto;top:clamp(92px,18vh,196px);inset-inline-start:5vw;width:min(450px,82vw);display:flex;flex-direction:column;max-height:50vh;box-sizing:border-box;overflow:hidden;border:1px solid #596158;border-bottom:3px solid #242c26;border-radius:5px 5px 3px 3px;background:#19221ff3;box-shadow:0 3px 14px #0005;color:#efeddd;font:14px/1.3 var(--sans,system-ui,sans-serif);text-align:left;color-scheme:dark}
+.timetable-signal>header{display:flex;align-items:center;justify-content:space-between;gap:10px;background:linear-gradient(155deg,#ebe6d0,#d5ceae);border-bottom:4px double #697366;padding:11px 17px;color:#24332d;flex:none}
+.timetable-signal h2{font:650 clamp(18px,2vw,26px)/1.1 Georgia,serif;letter-spacing:-.035em;margin:0;color:inherit}
+.timetable-clock{display:flex;align-items:center;gap:6px;font:600 14px/1 var(--mono,monospace);font-variant-numeric:tabular-nums}
+.timetable-columns,.timetable-row{display:grid;grid-template-columns:5ch minmax(0,1fr) 71px 13px;gap:9px;align-items:center;padding:0 13px}
+.timetable-columns{font:600 10px/1.2 var(--mono,monospace);letter-spacing:.1em;text-transform:uppercase;color:#bbc4ad;padding-block:8px 5px;border-bottom:1px solid #4b5147}
+.timetable-signal>ul{margin:0;padding:0;list-style:none;overflow:auto;min-height:0;scrollbar-width:thin;overscroll-behavior:contain}
+.timetable-signal li{margin:0;list-style:none;border-bottom:1px solid #465047}
+.timetable-signal li:last-child{border:0}
+.timetable-row{width:100%;border:0;background:transparent;color:inherit;font:inherit;text-align:left;min-height:45px;cursor:pointer;border-radius:0}
+.timetable-row:hover,.timetable-row[aria-expanded="true"]{background:#344038}
+.timetable-row:focus-visible,.timetable-detail button:focus-visible{outline:2px solid #ffe3a0;outline-offset:-3px}
+.timetable-row>time{font:13px/1 var(--mono,monospace);color:#e2c48a;font-variant-numeric:tabular-nums}
+.timetable-task{font-weight:560;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.timetable-flaps>span{display:flex;gap:1px;text-transform:uppercase}
+.timetable-flaps i{display:grid;place-content:center;min-width:9px;height:17px;padding:0 .4px;border-radius:1px;background:linear-gradient(#3a3c32 47%,#181b19 48% 52%,#30352d 54%);color:#f8d596;font:600 10px/1 var(--mono,monospace);box-shadow:0 1px #080b09}
+.timetable-signal [data-status="Done"] .timetable-flaps i{color:#d0ddc6}
+.timetable-signal [data-status="Failed"] .timetable-flaps i{color:#ffb4a3}
+.timetable-row svg{color:#c2c9bd}
+.timetable-row[aria-expanded="true"] svg{transform:rotate(180deg)}
+.timetable-detail{background:#121c18;padding:9px 15px 11px;border-top:1px solid #384538}
+.timetable-detail p,.timetable-empty,.timetable-offline{margin:0;color:#e4e5d8;font:13px/1.5 var(--sans,system-ui,sans-serif);overflow-wrap:anywhere}
+.timetable-detail button{font:inherit;background:transparent;color:#efcb91;border:0;display:inline-flex;align-items:center;gap:4px;padding:6px 3px;margin-top:2px;cursor:pointer}
+.timetable-empty,.timetable-offline{padding:14px 17px}
+.timetable-announce{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.scene-theme[data-layout="timetable"][data-view="signal"] .scene-readout{display:none}
+@media(max-width:620px){.timetable-signal{inset-inline:4vw;width:auto;top:max(99px,16vh);max-height:45vh}.timetable-columns,.timetable-row{grid-template-columns:5ch minmax(0,1fr) 66px 12px;gap:5px;padding-inline:9px}}
+@media(max-height:530px){.timetable-signal{top:62px;max-height:43vh}.timetable-signal>header{padding-block:5px}.timetable-row{min-height:32px}}

@@ -1,8 +1,9 @@
-import {mkdir,lstat,realpath,open,rename,unlink} from 'node:fs/promises';
+import {mkdir,lstat,stat,realpath,open,rename,unlink} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
+import {sqlitePath} from './sqlite-path.mjs';
 
 export const MAX_ASSET_BYTES=20*1024*1024;
 const ID=/^[a-f0-9]{64}$/;
@@ -23,8 +24,11 @@ function bytesOf(value){
   if(value.byteLength>MAX_ASSET_BYTES)throw Error('Image exceeds the 20 MiB limit.');return Buffer.from(value);
 }
 function dimensions(width,height){if(!width||!height||width>32768||height>32768||width*height>100000000)throw Error('Image dimensions exceed the supported limit.');}
-/** Validate image container headers. This does not execute SVG or decode untrusted pixels. */
-function identify(bytes){
+/** Validate a supported media container in a Buffer. */
+export function assetMimeType(bytes) {
+  if (!bytes.length || bytes.length > MAX_ASSET_BYTES) {
+    throw Error('Image must contain between 1 byte and 20 MiB of data.');
+  }
   if(bytes.length>=24&&bytes.toString('ascii',4,8)==='ftyp'){
     let offset=0,brand=false,movie=false,media=false;
     while(offset+8<=bytes.length){let size=bytes.readUInt32BE(offset),header=8;const type=bytes.toString('ascii',offset+4,offset+8);if(size===1){if(offset+16>bytes.length)throw Error('Truncated MP4 box.');const large=bytes.readBigUInt64BE(offset+8);if(large>BigInt(bytes.length))throw Error('Truncated MP4 box.');size=Number(large);header=16;}else if(size===0)size=bytes.length-offset;if(size<header||size>bytes.length-offset)throw Error('Truncated MP4 video.');if(type==='ftyp'){if(size<16)throw Error('Malformed MP4 header.');brand=true;}if(type==='moov')movie=true;if(type==='mdat'&&size>header)media=true;offset+=size;}
@@ -47,11 +51,27 @@ function identify(bytes){
   }
   throw Error('Only PNG, JPEG and WebP images or MP4 videos are supported.');
 }
-export function validateImageAsset(value,{mimeType,id,sha256,bytes:expectedBytes}={}){
-  const bytes=bytesOf(value);if(!bytes.length||bytes.length>MAX_ASSET_BYTES)throw Error('Image must contain between 1 byte and 20 MiB of data.');
-  const actualMime=identify(bytes);if(mimeType!==undefined&&(!MIME.has(mimeType)||mimeType!==actualMime))throw Error('Image format does not match its MIME type.');
-  const hash=createHash('sha256').update(bytes).digest('hex');if(id!==undefined&&safeId(id)!==hash)throw Error('Image asset ID does not match its content.');if(sha256!==undefined&&sha256!==hash)throw Error('Image checksum does not match its content.');if(expectedBytes!==undefined&&expectedBytes!==bytes.length)throw Error('Image byte count does not match its content.');
-  return {metadata:{id:hash,mimeType:actualMime,bytes:bytes.length,sha256:hash},buffer:bytes};
+function assetMetadata(bytes, {mimeType, id, sha256, bytes: expectedBytes} = {}) {
+  const actualMime = assetMimeType(bytes);
+  if (mimeType !== undefined && (!MIME.has(mimeType) || mimeType !== actualMime)) {
+    throw Error('Image format does not match its MIME type.');
+  }
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  if (id !== undefined && safeId(id) !== hash) {
+    throw Error('Image asset ID does not match its content.');
+  }
+  if (sha256 !== undefined && sha256 !== hash) {
+    throw Error('Image checksum does not match its content.');
+  }
+  if (expectedBytes !== undefined && expectedBytes !== bytes.length) {
+    throw Error('Image byte count does not match its content.');
+  }
+  return {id: hash, mimeType: actualMime, bytes: bytes.length, sha256: hash};
+}
+
+export function validateImageAsset(value, expected) {
+  const buffer = bytesOf(value);
+  return {metadata: assetMetadata(buffer, expected), buffer};
 }
 
 /** Caller must initialize the existing EFS/encrypted-volume vault before opening
@@ -59,20 +79,150 @@ export function validateImageAsset(value,{mimeType,id,sha256,bytes:expectedBytes
 export class AssetStore {
   constructor(dataDir){this.root=path.resolve(typeof dataDir==='object'?dataDir.dataDir:dataDir);this.dir=path.join(this.root,'assets');this.db=null;}
   async checkDir(){const stat=await lstat(this.dir);if(!stat.isDirectory()||stat.isSymbolicLink())throw Error('The image store must be a regular protected directory.');const resolved=await realpath(this.dir);if(resolved.toLowerCase()!==this.dir.toLowerCase())throw Error('The image store cannot use redirected directories.');}
-  async init(){if(this.db)return;await mkdir(this.dir,{recursive:true,mode:0o700});await this.checkDir();const dbFile=path.join(this.dir,'index.sqlite');try{const s=await lstat(dbFile);if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1)throw Error('The image index must be a regular file.');}catch(e){if(e.code!=='ENOENT')throw e;}
-    this.db=new DatabaseSync(dbFile);this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,mimeType TEXT NOT NULL,bytes INTEGER NOT NULL,sha256 TEXT NOT NULL);');}
+  async init() {
+    if (this.db) {
+      return;
+    }
+    await mkdir(this.dir, {recursive: true, mode: 0o700});
+    await this.checkDir();
+    const dbFile = path.join(this.dir, 'index.sqlite');
+    try {
+      const info = await lstat(dbFile);
+      if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1) {
+        throw Error('The image index must be a regular file.');
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        throw error;
+      }
+    }
+    // Another caller may have initialized the index during the file checks.
+    if (this.db) {
+      return;
+    }
+    const db = new DatabaseSync(sqlitePath(dbFile));
+    try {
+      db.exec(`
+        PRAGMA journal_mode=WAL;
+        PRAGMA synchronous=FULL;
+        PRAGMA secure_delete=ON;
+        PRAGMA temp_store=MEMORY;
+        PRAGMA busy_timeout=5000;
+        CREATE TABLE IF NOT EXISTS assets(
+          id TEXT PRIMARY KEY, mimeType TEXT NOT NULL,
+          bytes INTEGER NOT NULL, sha256 TEXT NOT NULL
+        );
+      `);
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+    this.db = db;
+  }
   async ready(){if(!this.db)await this.init();await this.checkDir();}
   file(id){return path.join(this.dir,safeId(id)+'.asset');}
   index(){if(!this.db)throw Error('Image store is not open.');return this.db.prepare('SELECT id,mimeType,bytes,sha256 FROM assets ORDER BY id').all().map(metadata);}
-  async get(id){safeId(id);await this.ready();const row=this.db.prepare('SELECT * FROM assets WHERE id=?').get(id);if(!row)return null;const file=this.file(id),stat=await lstat(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1||stat.size>MAX_ASSET_BYTES||stat.size!==row.bytes)throw Error('Stored image file is missing, redirected or invalid.');
-    const handle=await open(file,constants.O_RDONLY|(constants.O_NOFOLLOW||0));let raw;try{const current=await handle.stat();if(!current.isFile()||current.size!==stat.size||current.ino!==stat.ino||current.nlink!==1)throw Error('Stored image changed during read.');raw=Buffer.alloc(current.size);let offset=0;while(offset<raw.length){const {bytesRead}=await handle.read(raw,offset,raw.length-offset,offset);if(!bytesRead)throw Error('Stored image is truncated.');offset+=bytesRead;}}finally{await handle.close();}
-    const checked=validateImageAsset(raw,row);return {...checked.metadata,dataBase64:raw.toString('base64')};}
-  async put(value,options={}){const checked=validateImageAsset(value,options),key=this.file(checked.metadata.id);return publishOnce(process.platform==='win32'?key.toLowerCase():key,()=>this.writeAsset(checked));}
-  async writeAsset(checked){await this.ready();const {id}=checked.metadata;if(this.db.prepare('SELECT 1 FROM assets WHERE id=?').get(id)){await this.get(id);return checked.metadata;}
+  async get(id) {
+    safeId(id);
+    await this.ready();
+    const row = this.db.prepare('SELECT * FROM assets WHERE id=?').get(id);
+    if (!row) {
+      return null;
+    }
+    const {metadata, buffer} = await this.#readVerifiedAsset(row);
+    return {...metadata, dataBase64: buffer.toString('base64')};
+  }
+
+  async #readVerifiedAsset(row) {
+    const file = this.file(row.id);
+    const stat = await lstat(file);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 ||
+        stat.size > MAX_ASSET_BYTES || stat.size !== row.bytes) {
+      throw Error('Stored image file is missing, redirected or invalid.');
+    }
+    const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+    let buffer;
+    try {
+      const current = await handle.stat();
+      if (!current.isFile() || current.size !== stat.size ||
+          current.ino !== stat.ino || current.nlink !== 1) {
+        throw Error('Stored image changed during read.');
+      }
+      buffer = Buffer.alloc(current.size);
+      let offset = 0;
+      while (offset < buffer.length) {
+        const {bytesRead} = await handle.read(buffer, offset, buffer.length - offset, offset);
+        if (!bytesRead) {
+          throw Error('Stored image is truncated.');
+        }
+        offset += bytesRead;
+      }
+    } finally {
+      await handle.close();
+    }
+    return {metadata: assetMetadata(buffer, row), buffer};
+  }
+
+  async put(value, options = {}) {
+    const checked = validateImageAsset(value, options);
+    const file = this.file(checked.metadata.id);
+    const key = process.platform === 'win32' ? file.toLowerCase() : file;
+    return publishOnce(key, () => this.writeAsset(checked));
+  }
+
+  async writeAsset(checked) {
+    await this.ready();
+    const {id} = checked.metadata;
+    const row = this.db.prepare('SELECT * FROM assets WHERE id=?').get(id);
+    if (row) {
+      await this.#readVerifiedAsset(row);
+      return checked.metadata;
+    }
     const file=this.file(id);try{const stat=await lstat(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)throw Error('Image target is redirected or invalid.');}catch(e){if(e.code!=='ENOENT')throw e;}
     const temp=path.join(this.dir,`${id}.${randomUUID()}.tmp`);let handle;try{handle=await open(temp,'wx',0o600);await handle.writeFile(checked.buffer);await handle.sync();await handle.close();handle=null;await rename(temp,file);this.db.prepare('INSERT OR IGNORE INTO assets VALUES(?,?,?,?)').run(id,checked.metadata.mimeType,checked.metadata.bytes,checked.metadata.sha256);}finally{await handle?.close();await unlink(temp).catch(e=>{if(e.code!=='ENOENT')throw e;});}return checked.metadata;}
   async export(id){return this.get(id);}
   async import(value){if(!value||typeof value!=='object')throw Error('Invalid image asset record.');return this.put(value.dataBase64,value);}
   async remove(id){safeId(id);await this.ready();const file=this.file(id);try{const stat=await lstat(file);if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)throw Error('Image target is redirected or invalid.');await unlink(file);}catch(e){if(e.code!=='ENOENT')throw e;}this.db.prepare('DELETE FROM assets WHERE id=?').run(id);}
   close(){this.db?.close();this.db=null;}
+}
+
+/** Build a chronological, collision-resistant default filename for saved chat media. */
+export function defaultAssetFilename(asset, now = new Date()) {
+  const mime = asset?.mimeType;
+  const kind = mime === 'video/mp4' ? 'video' : 'image';
+  const extension = mime === 'image/jpeg' ? 'jpg'
+    : mime === 'image/webp' ? 'webp'
+      : mime === 'video/mp4' ? 'mp4' : 'png';
+  const date = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const pad = value => String(value).padStart(2, '0');
+  const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+  const rawId = typeof asset?.id === 'string' ? asset.id : asset?.sha256;
+  const hash = typeof rawId === 'string' && /^[a-f0-9]{8,64}$/i.test(rawId)
+    ? rawId.slice(0, 8).toLowerCase() : '';
+  return `Exomina-${kind}-${stamp}${hash ? `-${hash}` : ''}.${extension}`;
+}
+
+/** Suggest a non-colliding save path inside the last used folder when it still exists. */
+export async function uniqueAssetDefaultPath(directory, asset, now = new Date()) {
+  const filename = defaultAssetFilename(asset, now);
+  if (typeof directory !== 'string' || !directory.trim()) return filename;
+  let folder;
+  try {
+    folder = await stat(directory);
+  } catch {
+    return filename;
+  }
+  if (!folder.isDirectory()) return filename;
+  const ext = path.extname(filename);
+  const stem = filename.slice(0, filename.length - ext.length);
+  for (let index = 1; index <= 99; index++) {
+    const candidate = path.join(directory, index === 1 ? filename : `${stem}-${index}${ext}`);
+    try {
+      await lstat(candidate);
+    } catch (error) {
+      if (error.code === 'ENOENT') return candidate;
+      return path.join(directory, filename);
+    }
+  }
+  return path.join(directory, filename);
 }

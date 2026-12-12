@@ -96,8 +96,11 @@ export class PhoneRemote {
             let opened; try { opened = await this.channel.open(message.blob); } catch { continue; }
             const key = `${message.from}:${opened.id}`;
             if (this.seen[key]) continue;
-            for (const [id, time] of Object.entries(this.seen)) if (Date.now() - time > 10 * 60_000) delete this.seen[id];
-            this.seen[key] = Date.now(); await this.storage.set('seen', this.seen);
+            // Publish replay state only after saving it, so a failed write can retry this reply.
+            const seen = { ...this.seen };
+            for (const [id, time] of Object.entries(seen)) if (Date.now() - time > 10 * 60_000) delete seen[id];
+            seen[key] = Date.now(); await this.storage.set('seen', seen);
+            this.seen = seen;
             if (!this.running || signal.aborted) break;
             const body = opened.body;
             if (body?.kind === 'result') {

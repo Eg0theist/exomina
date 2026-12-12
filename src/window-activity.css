@@ -1,0 +1,13 @@
+/* While Exomina is not the active window (for example during a game), the chat's decorative
+   "working" pulses show their resting state instead of animating. Each running animation makes
+   Chromium composite the whole window at the primary display's refresh rate. The states stay
+   visible and the pulses restart on focus. Theme films, scene feeds and Signal displays keep running. */
+html[data-window-inactive] .chat-state.replying::after,
+html[data-window-inactive] .activity-pulse::after,
+html[data-window-inactive] .chat-page .send-button.stop::after,
+html[data-window-inactive] .message.assistant.is-streaming::before,
+html[data-window-inactive] .message.assistant.is-streaming::after,
+html[data-window-inactive] .composer.is-running::before,
+html[data-window-inactive] .chat-outline .spin,
+html[data-window-inactive] .hud-pulse i,
+html[data-window-inactive] .is-naming{animation:none}

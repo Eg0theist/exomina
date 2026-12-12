@@ -7,6 +7,15 @@ export function hasRuntimeOption(help,flag){
   if(flag.startsWith('--'))return new Set(help.match(/--[a-z][a-z0-9-]*/g)||[]).has(flag);
   return new RegExp(`(?:^|\\s)${flag}(?=[\\s,=]|$)`,'m').test(help);
 }
+export function requiredRuntimeOptions(id){
+  // Codex CLI 0.175.0 removed the legacy `cloud` subcommand in favor of `--cloud`.
+  // Exomina's ChatGPT connection requires `app-server` and its JSON-RPC protocol.
+  return id==='codex'?['app-server']:['--input-format','--output-format','--replay-user-messages','--include-partial-messages','--permission-mode','--permission-prompt-tool','--strict-mcp-config','--mcp-config','--setting-sources','--no-session-persistence'];
+}
+export function assertRuntimeHelp(id,help){
+  const missing=requiredRuntimeOptions(id).filter(flag=>!hasRuntimeOption(help,flag));
+  if(missing.length)throw Error('The new connection is missing options required by Exomina: '+missing.join(', ')+'.');
+}
 // A capability probe has a fresh, empty config and no inherited credentials.
 // It sends no model prompt and connects no MCP server. This checks the protocol,
 // not account access or every native tool's behaviour.
@@ -17,12 +26,10 @@ export async function probeConnectionRuntime(id,command,version,directory){
   if(process.platform==='win32'){env.SystemRoot=process.env.SystemRoot||'C:\\Windows';env.WINDIR=env.SystemRoot;}
   await writeFile(path.join(home,'codex','config.toml'),'cli_auth_credentials_store = "file"\n','utf8');
   const common={cwd:home,env,shell:false,windowsHide:true,detached:process.platform!=='win32'};
-  const versionText=await capture(command,['--version'],common);
+  const versionText=await capture(command,['--version'],common,30000,{stdoutOnly:true});
   if(!(id==='codex'?new RegExp(`^codex-cli ${version.replaceAll('.','\\.')}\\s*$`):new RegExp(`^${version.replaceAll('.','\\.')} \\(Claude Code\\)\\s*$`)).test(versionText.trim()))throw Error('The downloaded connection reported a different version.');
   const help=await capture(command,['--help'],common);
-  const required=id==='codex'?['app-server','cloud']:['--input-format','--output-format','--replay-user-messages','--include-partial-messages','--permission-mode','--permission-prompt-tool','--strict-mcp-config','--mcp-config','--setting-sources','--no-session-persistence'];
-  const missing=required.filter(flag=>!hasRuntimeOption(help,flag));
-  if(missing.length)throw Error('The new connection is missing options required by Exomina: '+missing.join(', ')+'.');
+  assertRuntimeHelp(id,help);
   if(id==='codex'){
     const schema=path.join(home,'schema');await mkdir(schema);
     await capture(command,['app-server','generate-json-schema','--experimental','--out',schema],common,60000);
@@ -39,11 +46,11 @@ function kill(child){
     else try{process.kill(-child.pid,'SIGTERM');}catch{child.kill();}
   });
 }
-function capture(command,args,options,timeout=30000){return new Promise((resolve,reject)=>{
+function capture(command,args,options,timeout=30000,{stdoutOnly=false}={}){return new Promise((resolve,reject)=>{
   const child=spawn(command,args,{...options,stdio:['ignore','pipe','pipe']});let text='',bytes=0,done=false;
   const finish=(error)=>{if(done)return;done=true;clearTimeout(timer);if(error){kill(child).finally(()=>reject(error));}else resolve(text);};
   const timer=setTimeout(()=>finish(Error('Connection compatibility check timed out. The current version was kept.')),timeout);
-  const read=data=>{bytes+=data.length;if(bytes>2*1024*1024)finish(Error('Connection compatibility output is too large.'));else text+=data.toString('utf8');};child.stdout.on('data',read);child.stderr.on('data',read);child.on('error',finish);child.on('close',code=>finish(code===0?null:Error('Connection compatibility command failed.')));
+  const read=data=>{bytes+=data.length;if(bytes>2*1024*1024)finish(Error('Connection compatibility output is too large.'));else text+=data.toString('utf8');};child.stdout.on('data',read);if(stdoutOnly)child.stderr.resume();else child.stderr.on('data',read);child.on('error',finish);child.on('close',code=>finish(code===0?null:Error('Connection compatibility command failed.')));
 });}
 function handshake(command,args,options,id,version){return new Promise((resolve,reject)=>{
   const child=spawn(command,args,{...options,stdio:['pipe','pipe','pipe']}),requestId=randomUUID();let buffer='',done=false,bytes=0;

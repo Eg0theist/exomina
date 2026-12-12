@@ -19,7 +19,7 @@
 .sidebar-notebook-host>.composer-chip{display:none}
 .app-frame .topbar-provider{display:none}
 .app-frame .topbar-heading{font-weight:550;font-size:13px}
-.app-frame .chat-page.is-home{justify-content:center;overflow-y:auto;gap:0;padding-top:28px}
+.app-frame .chat-page.is-home{justify-content:safe center;overflow-y:auto;gap:0;padding-top:28px}
 .app-frame .chat-page.is-home .chat-scroll{flex:0 0 auto;overflow:visible}
 .app-frame .standard-home{max-width:760px;padding:0 28px 24px;gap:10px}
 .app-frame .standard-home .welcome-mark{margin-bottom:5px}

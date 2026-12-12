@@ -8,6 +8,41 @@ import { WorkspaceTools } from '../desktop/workspace-tools.mjs';
 
 const policyWith = (settings) => new PermissionPolicy({ getSettings: () => settings });
 
+test('Windows startup registration is blocked before shell dispatch, including under Full access', () => {
+  const key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+  const rule = normalizeRule({effect: 'allow', tool: 'workspace_shell', match: '*'});
+  const settings = {permissionMode: 'full', permissionRules: [rule]};
+  const policy = policyWith(settings);
+  policy.grant('chat', rule);
+  const decide = command => policy.evaluate(hostAction('workspace_shell', {command}), 'chat');
+  // Inert strings only. Never invoke a shell or modify the test machine.
+  for (const mode of ['full', 'auto-edit', 'ask', 'read-only']) {
+    settings.permissionMode = mode;
+    for (const command of [
+      "$key = '" + key + "'\r\nSet-ItemProperty -Path $key -Name Example -Value $value",
+      'REG.EXE ADD "' + key.toUpperCase() + 'Once"',
+      'New-ItemProperty -Path ' + key + ' -Name Example'
+    ]) {
+      const verdict = decide(command);
+      assert.equal(verdict.decision, 'deny');
+      assert.match(verdict.reason, /startup/);
+    }
+  }
+  settings.permissionMode = 'full';
+  assert.equal(decide('Get-ItemProperty ' + key).decision, 'allow');
+  assert.equal(decide('reg query ' + key).decision, 'allow');
+  assert.equal(decide('Set-ItemProperty ' + key + 'History').decision, 'allow');
+});
+
+test('preparing a procedure is read-only while recording acceptance remains a write', () => {
+  const settings={permissionMode:'read-only',permissionRules:[]},policy=policyWith(settings);
+  assert.equal(hostAction('skill_library',{action:'prepare',id:'report'}).kind,'read');
+  assert.equal(policy.evaluate(hostAction('skill_library',{action:'prepare',id:'report'})).decision,'allow');
+  assert.equal(policy.evaluate(hostAction('skill_library',{action:'evaluate',id:'report'})).decision,'deny');
+  settings.permissionRules=[normalizeRule({effect:'deny',tool:'skill_library',match:'report'})];
+  assert.equal(policy.evaluate(hostAction('skill_library',{action:'prepare',id:'report'})).decision,'deny');
+});
+
 test('soul inspection is a read and explicit learning deny rules remain effective', () => {
  const settings={permissionMode:'full',permissionRules:[normalizeRule({effect:'deny',tool:'soul_reflect',match:'consolidate'})]},policy=policyWith(settings);
  assert.deepEqual(hostAction('soul_reflect',{action:'inspect'}),{kind:'read',tool:'soul_reflect',target:'inspect'});

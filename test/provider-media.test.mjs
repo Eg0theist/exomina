@@ -63,6 +63,7 @@ test('MP4 survives storage, reopen, export, chat metadata merge and verified ren
 
 test('video publication stores metadata and cannot be read through the image tool',async()=>{
  const meta={id:createHash('sha256').update(mp4).digest('hex'),mimeType:'video/mp4',bytes:mp4.length,sha256:createHash('sha256').update(mp4).digest('hex')},published=[];
- const host=new ImageSupport({assets:{put:async()=>meta,get:async()=>({...meta,dataBase64:mp4.toString('base64')})},getRun:()=>({}),publish:async(_id,a)=>published.push(a),canReadAsset:()=>true});
+ const run={};
+ const host=new ImageSupport({assets:{put:async()=>meta,get:async()=>({...meta,dataBase64:mp4.toString('base64')})},getRun:()=>run,publish:async(_id,a)=>published.push(a),canReadAsset:()=>true});
  assert.equal(host.handle({type:'chat.media.generated',conversationId:'c',mimeType:'video/mp4',dataBase64:mp4.toString('base64')}),true);await host.finish('c');assert.equal(published[0].kind,'video');assert.equal(published[0].dataBase64,undefined);await assert.rejects(host.call('image_read',{id:meta.id},'c'),/images only/);
 });

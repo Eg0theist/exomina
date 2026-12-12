@@ -5,7 +5,7 @@ import { PassThrough } from 'node:stream';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ProviderManager, JsonRpcProcess, subscriptionEnvironment } from '../desktop/providers.mjs';
+import { CODEX_MODEL_REFRESH_MS, ProviderManager, JsonRpcProcess, subscriptionEnvironment } from '../desktop/providers.mjs';
 import {getProvider} from '../desktop/provider-catalog.mjs';
 import {codexPolicy} from '../desktop/permissions.mjs';
 import {UserQuestions} from '../desktop/user-questions.mjs';
@@ -209,6 +209,29 @@ test('Codex applies each newly selected permission level and workspace to creati
     assert.equal(thread.params.approvalsReviewer,'user');assert.equal(turn.params.approvalsReviewer,'user');
   }
   assert.equal(requests.filter(r=>r.method==='thread/start').length,1);assert.equal(requests.filter(r=>r.method==='thread/resume').length,3);
+});
+
+test('a Codex Council seat stays read-only under Full access and cannot request a native grant',async t=>{
+  const requests=[],f=await fixture(t,{getPermissionMode:()=> 'full'});
+  const checks=[];
+  f.setHandler(child=>codexServer(child,requests,{turn(message){
+    if(message.method!=='turn/start')return;
+    const params={threadId:'thread-test',turnId:'turn-test'};
+    for(const method of ['item/fileChange/requestApproval','item/commandExecution/requestApproval','item/permissions/requestApproval','item/tool/requestUserInput','mcpServer/elicitation/request']){
+      checks.push(assert.rejects(f.manager.codexRequest(method,params),/Council seats may use only their read and research tools/));
+    }
+    notification(child,'turn/completed',{turn:{status:'completed',items:[]}});
+  }}));
+  await f.manager.run({provider:'codex',conversationId:'council',prompt:'Synthetic Council seat',councilSeat:true,
+    hostToolsOnly:true,policy:codexPolicy('full'),toolDefinitions:[]});
+  await Promise.all(checks);
+  assert.equal(checks.length,5);
+  const thread=requests.find(r=>r.method==='thread/start'),turn=requests.find(r=>r.method==='turn/start');
+  assert.equal(thread.params.sandbox,'read-only');
+  assert.equal(thread.params.config.features.shell_tool,false);
+  assert.equal(thread.params.config.features.apply_patch_freeform,false);
+  assert.deepEqual(turn.params.sandboxPolicy,codexPolicy('read-only').sandboxPolicy);
+  assert.equal(turn.params.approvalPolicy,'never');
 });
 
 test('Codex rejects missing or incompatible permissions on a fresh thread before any turn',async t=>{
@@ -705,9 +728,9 @@ test('overlapping status callers also share slow metadata preparation',async t=>
 });
 
 test('a status request begun before explicit logout cannot restore a stale connected result',async t=>{
- const f=await fixture(t);let release;const gate=new Promise(resolve=>release=resolve);f.manager.codexUsage=async()=>({});f.manager.codexImageCapabilities=async()=>({});
- f.manager.claudeStatus=async()=>({installed:true,connected:false});f.manager.getCodex=async()=>({request:async method=>{if(method==='account/read'){await gate;return {account:{type:'chatgpt'}};}return {};}});
- const pending=f.manager.status();await new Promise(resolve=>setTimeout(resolve,10));await f.manager.logout('codex');release();const row=(await pending).find(row=>row.id==='codex');assert.equal(row.connected,false);
+ const f=await fixture(t);let release,started;const gate=new Promise(resolve=>release=resolve),entered=new Promise(resolve=>started=resolve);f.manager.codexUsage=async()=>({});f.manager.codexImageCapabilities=async()=>({});
+ f.manager.claudeStatus=async()=>({installed:true,connected:false});f.manager.getCodex=async()=>({request:async method=>{if(method==='account/read'){started();await gate;return {account:{type:'chatgpt'}};}return {};}});
+ const pending=f.manager.status();await entered;await f.manager.logout('codex');release();const row=(await pending).find(row=>row.id==='codex');assert.equal(row.connected,false);
 });
 
 test('Claude nonzero or malformed auth metadata is unknown unless the official runtime explicitly confirms sign-out',async t=>{
@@ -796,6 +819,73 @@ function claudeMetadata(child, requests, models) {
   });
 }
 
+test('Claude supplements an older account catalogue only with explicitly advertised Fable 5.2 metadata', async t => {
+  for (const outcome of ['allowed','restricted','disabled','failed','changed-runtime']) {
+    const f = await fixture(t), requests = [];
+    f.setHandler((child,args) => {
+      child.stdin.on('data', chunk => {
+        const request = JSON.parse(String(chunk)); requests.push(request);
+        const explicit = args.includes('--model');
+        assert.equal(request.request.subtype,'initialize');
+        assert.ok(args.includes('--no-session-persistence'));
+        assert.equal(args[args.indexOf('--tools')+1],'');
+        if (explicit && outcome === 'failed') { queueMicrotask(()=>child.finish(1)); return; }
+        const old = {value:'claude-fable-5-1[1m]',displayName:'Fable',resolvedModel:'claude-fable-5-1'};
+        const latest = {value:'claude-fable-5-2',displayName:'Fable',resolvedModel:'claude-fable-5-2',supportsEffort:true,supportedEffortLevels:['low','max'],...(outcome==='disabled'?{disabled:true}:{})};
+        const models = explicit ? outcome==='restricted'?[{value:'opus'}]:[latest] : [{value:'default',resolvedModel:'claude-opus-5-5'},{value:'opus'},old];
+        queueMicrotask(()=>child.json({type:'control_response',response:{subtype:'success',request_id:request.request_id,response:{models,claude_code_version:explicit&&outcome==='changed-runtime'?'2.1.322':'2.1.321'}}}));
+      });
+    });
+    const models = await f.manager.modelsFor('claude');
+    assert.equal(f.calls.length,2,outcome);
+    assert.equal(f.calls[1].args[f.calls[1].args.indexOf('--model')+1],'claude-fable-5-2');
+    assert.equal(models.some(model=>model.id==='claude-fable-5-2'),outcome==='allowed',outcome);
+    assert.equal(models.some(model=>model.id==='claude-fable-5-1[1m]'),outcome!=='allowed','older Fable stays only when 5.2 is not advertised');
+    if(outcome==='allowed') assert.equal(f.manager.modelDiagnosticsView().claude.supersededFableHidden,1);
+    assert.equal(models[0].isDefault,true);
+    assert.equal(requests.length,2,'no inference or model-switch requests');
+    const latest = models.find(model=>model.id==='claude-fable-5-2');
+    if(latest){assert.equal(latest.label,'Fable 5.2');assert.equal(latest.requiresExplicitSelection,true);assert.deepEqual(latest.efforts.map(e=>e.id),['low','max']);}
+    assert.equal(f.manager.modelDiagnosticsView().claude.explicitReleaseCheck,outcome==='allowed'?'advertised':outcome==='failed'?'unavailable':'not-advertised');
+  }
+});
+
+test('a long-running Codex connection picks up newly released models without interrupting work', async t => {
+  const f = await fixture(t); const requests = [];
+  const model = id => ({ model: id, displayName: id, supportedReasoningEfforts: [{ reasoningEffort: 'medium' }] });
+  // Each new app-server process sees the catalogue of its own start time.
+  const catalogues = [['old-model'], ['old-model', 'new-model'], ['old-model', 'new-model']];
+  let started = 0;
+  f.setHandler((child, args) => { if (args[0] === 'app-server') { const ids = catalogues[Math.min(started++, catalogues.length - 1)]; codexServer(child, requests, { models: ids.map(model) }); } });
+  const appServers = () => f.calls.filter(call => call.args[0] === 'app-server').length;
+
+  assert.deepEqual((await f.manager.modelsFor('codex', true)).map(m => m.id), ['old-model'], 'a young connection is trusted as-is');
+  assert.equal(appServers(), 1);
+  const first = f.manager.rpc;
+  first.startedAt -= CODEX_MODEL_REFRESH_MS + 1;
+
+  // A voice session holds the connection: the list updates, the connection stays.
+  let voice = true; f.manager.codexHeld = () => voice;
+  assert.deepEqual((await f.manager.modelsFor('codex', true)).map(m => m.id), ['old-model', 'new-model']);
+  assert.equal(appServers(), 2, 'one short-lived listing process');
+  assert.equal(f.calls[1].child.killed, true, 'the listing process is stopped');
+  assert.equal(first.modelsStale, true);
+  assert.equal(await f.manager.getCodex(), first, 'held connections are never replaced');
+  assert.equal(first.closed, false);
+
+  // Within the refresh gap no further listing process starts.
+  await f.manager.modelsFor('codex', true);
+  assert.equal(appServers(), 2);
+
+  voice = false;
+  const replacement = await f.manager.getCodex();
+  assert.notEqual(replacement, first, 'an idle stale connection is replaced');
+  assert.equal(first.closed, true);
+  assert.equal(appServers(), 3);
+  assert.equal(replacement.modelsStale, undefined);
+  assert.equal(requests.some(m => m.method === 'turn/start' || m.method === 'thread/start'), false, 'model discovery never starts work');
+});
+
 test('subscription discovery reads native metadata without starting turns and preserves dynamic Codex efforts', async t => {
   const f = await fixture(t); const codexRequests = [], claudeRequests = [];
   const model = { id: 'display-id', model: 'native-model', displayName: 'Native model', isDefault: true, defaultReasoningEffort: 'ultra', supportedReasoningEfforts: [{ reasoningEffort: 'ultra' }, { reasoningEffort: 'medium' }] };
@@ -810,7 +900,7 @@ test('subscription discovery reads native metadata without starting turns and pr
   assert.deepEqual(result.codex.map(model => model.id), ['native-model', 'other-model']);
   assert.equal(result.codex[0].defaultEffort, 'ultra');
   assert.deepEqual(result.codex[0].efforts.map(e => e.id), ['ultra', 'medium']);
-  if(getProvider('claude')){assert.deepEqual(result.claude.map(model => model.id), ['default', 'haiku']);assert.deepEqual(result.claude[1].efforts, []);}
+  if(getProvider('claude')){assert.deepEqual(result.claude.map(model => model.id), ['default', 'haiku', 'fable']);assert.deepEqual(result.claude[1].efforts, []);assert.equal(result.claude[2].requiresExplicitSelection,true);assert.match(result.claude[2].billingNote,/usage credits/);}
   else assert.equal(result.claude,undefined,'Beta discovery omits the unshipped runtime.');
   assert.deepEqual(codexRequests.filter(m => m.method === 'model/list').map(m => m.params), [{ limit: 100, includeHidden: false }, { limit: 100, includeHidden: false, cursor: 'next' }]);
   assert.equal(codexRequests.some(m => m.method === 'turn/start'), false);
@@ -819,6 +909,40 @@ test('subscription discovery reads native metadata without starting turns and pr
   result.codex[0].efforts.length = 0;
   assert.equal((await f.manager.subscriptionModels()).codex[0].efforts.length, 2, 'caller mutation must not change the cache');
   assert.equal(f.calls.length, getProvider('claude')?2:1);
+});
+
+test('Claude preserves advertised Fable versions and new model families, with their exact run settings', async t => {
+  const f = await fixture(t), requests = [];
+  const advertised = [
+    { value: 'default', displayName: 'Default', resolvedModel: 'claude-opus-5-5' },
+    { value: 'fable', displayName: 'Fable', resolvedModel: 'claude-fable-5-2', description: 'Fable 5.2 · Hardest tasks · $8/$40 per Mtok', supportsEffort: true, supportedEffortLevels: ['low', 'max', 'unsupported'] },
+    { value: 'claude-fable-5-1', displayName: 'Fable 5.1' },
+    { value: 'new-family', displayName: 'New runtime model' },
+    { value: '', displayName: 'Invalid' }, { value: 'best' },
+  ];
+  f.manager.claudeStatus = async () => ({ connected: true });
+  f.setHandler((child, args) => {
+    if (!args.includes('--replay-user-messages')) { claudeMetadata(child, requests, advertised); return; }
+    onClaudeInput(child, args, () => { child.json({ type: 'result', subtype: 'success', result: 'Synthetic Fable reply', session_id: 'fable-test' }); child.finish(); });
+  });
+  const models = await f.manager.modelsFor('claude');
+  assert.deepEqual(models.map(m => m.id), ['default', 'fable', 'new-family'], 'older Fable is hidden once a newer one is advertised');
+  assert.equal(models[0].label, 'Default (Opus 5.5)');
+  assert.equal(models[1].label, 'Fable 5.2');
+  assert.equal(models[1].resolvedModel, 'claude-fable-5-2');
+  assert.deepEqual(models[1].efforts.map(e => e.id), ['low', 'max']);
+  assert.equal(models[1].requiresExplicitSelection, true);
+  assert.equal(models[2].requiresExplicitSelection, undefined);
+  assert.match(models[1].description, /Hardest tasks.*usage credits/);
+  assert.doesNotMatch(models[1].description, /\$|per Mtok/);
+  assert.deepEqual(models[1].speeds, [], 'selecting Fable does not enable paid fast mode');
+  assert.equal(f.calls.length, 1, 'discovery sends no user prompt');
+  await f.manager.run({ provider: 'claude', conversationId: 'fable-chat', model: 'fable', effort: 'max', prompt: 'Synthetic fixture', noAuthRetry: true });
+  const run = f.calls.find(call => call.args.includes('--replay-user-messages'));
+  assert.equal(run.args[run.args.indexOf('--model') + 1], 'fable');
+  assert.equal(run.args[run.args.indexOf('--effort') + 1], 'max');
+  assert.equal(run.args.includes('--settings'), false);
+  assert.equal(requests.length, 1);
 });
 
 test('Codex validates model-specific effort before inference and applies it on a resumed turn', async t => {
@@ -859,6 +983,9 @@ test('provider metadata discovery fails independently and closes on manager shut
     else child.stdin.on('data', () => child.stdout.write('invalid-json\n'));
   });
   assert.deepEqual(await f.manager.subscriptionModels(), getProvider('claude')?{ codex: [], claude: [] }:{codex:[]});
+  // A finished Claude process gets a short grace period to exit (and finish any
+  // sign-in renewal) before it is stopped; it stays tracked until then.
+  for (let i = 0; i < 100 && f.manager.metadataProcesses.size; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(f.manager.metadataProcesses.size, 0);
   let spawned;
   const ready = new Promise(resolve => { spawned = resolve; });
@@ -1124,6 +1251,23 @@ test('a queued retry reserves its conversation and a failed launch is never repo
   assert.deepEqual(retries.map(event => event.phase), ['waiting', 'failed']);
   assert.match(retries.at(-1).reason, /could not start/);
   assert.equal(attempts, 2); assert.equal(f.manager.authRetries.size, 0);
+});
+
+test('only a launch its runtime proved idle is retried, once, through the same retry row', async t => {
+  for (const [label, failure, expectedAttempts] of [
+    ['plain failure', new Error('Synthetic provider failure.'), 1],
+    ['unconfirmed process', Object.assign(new Error('Synthetic pipe failure.'), { launchRetry: true, handoffUnsafe: true }), 1],
+    ['idle launch', Object.assign(new Error('Synthetic idle launch.'), { launchRetry: true }), 2],
+  ]) {
+    const f = await fixture(t); let attempts = 0; const seen = [];
+    f.manager.runOnce = async options => { attempts++; seen.push(options); throw failure; };
+    await assert.rejects(f.manager.run({ provider: 'claude', conversationId: 'idle', prompt: 'Synthetic task' }), /Synthetic/);
+    assert.equal(attempts, expectedAttempts, label);
+    const phases = f.events.filter(event => event.type === 'chat.retry').map(event => event.phase);
+    assert.deepEqual(phases, expectedAttempts === 2 ? ['waiting', 'failed'] : [], label);
+    if (expectedAttempts === 2) { assert.equal(seen[1].launchRetried, true); assert.ok(seen[1].retryAttempt?.id); assert.equal(seen[1].authRetried, undefined); }
+    assert.equal(f.manager.authRetries.size, 0, label);
+  }
 });
 
 test('request ownership covers admission and cancellation between process cleanup and retry', async t => {

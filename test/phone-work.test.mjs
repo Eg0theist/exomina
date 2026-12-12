@@ -24,6 +24,12 @@ test('pending questions remain answerable when the phone omits their original me
   assert.equal(result.earlierOmitted, 21);
 });
 
+test('phone history carries the suggested next message', () => {
+  const result = trimChat({ id: 'c', messages: [{ id: 'u', role: 'user', content: 'Hi' }, { id: 'a', role: 'assistant', content: 'Done.', nextPrompt: 'Add the phone view', nextPromptHidden: 'HIDDEN_BY_GATE' }] });
+  assert.equal(result.messages.at(-1).nextPrompt, 'Add the phone view');
+  assert.doesNotMatch(JSON.stringify(result), /HIDDEN_BY_GATE/);
+});
+
 test('phone history retains bounded follow-up answers and respects its UTF-8 byte budget', () => {
   const messages = Array.from({ length: 80 }, (_, i) => ({ id: String(i), content: '🦉'.repeat(10000), followups: [{ id: 'f' + i, text: 'What changed?', answer: 'ANSWER'.repeat(10000), summary: 'Saved', taskStatus: 'handled', nativeSession: 'NEVER_SEND' }] }));
   const result = trimChat({ id: 'c', messages });

@@ -69,7 +69,7 @@ test('public apply revalidates before spawning and passes authenticated receipt 
  await mkdir(path.join(resourcesDir,'app.asar.unpacked/scripts'),{recursive:true});await mkdir(path.join(resourcesDir,'app.asar.unpacked/desktop'),{recursive:true});
  await writeFile(path.join(appDir,'exomina.build.json'),JSON.stringify(installed));await writeFile(path.join(resourcesDir,'app.asar.unpacked/scripts/install-windows.ps1'),'Synthetic installed installer');await writeFile(path.join(resourcesDir,'app.asar.unpacked/desktop/update-runner.ps1'),'Synthetic installed runner');await writeFile(channelFile,JSON.stringify({format:2,feedUrl:f.feedUrl,...trust}));
  const updater=new Updater({packaged:true,appDir,resourcesDir,home:f.dir,stateDir:f.stateDir,exePath:path.join(appDir,'Exomina.exe'),channelFile,allowLoopback:true,readyTimeoutMs:1000,isProcessAlive:()=>true,spawnImpl:(command,args,options)=>{
-  if(!options.detached)return spawn(command,args,options);
+  if(!args.includes('-Relay'))return spawn(command,args,options);
   calls.push({command,args,options});const child=new EventEmitter();child.pid=12345;child.unref=()=>{};child.kill=()=>{};writeFile(path.join(f.stateDir,'update-ready.json'),JSON.stringify({attemptId:args[args.indexOf('-AttemptId')+1],pid:child.pid}));return child;
  }});t.after(()=>updater.close());await updater.init({automatic:true});await updater.check();const status=await updater.status();assert.equal(status.remote.downloadSupported,true);assert.equal(status.source,'public');
  const exe=path.join(status.buildPath,'Exomina.exe'),original=await readFile(exe);await writeFile(exe,'MODIFIED BEFORE APPLY');await assert.rejects(updater.launch(),/authenticate/);assert.equal(calls.length,0);

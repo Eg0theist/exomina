@@ -4,9 +4,9 @@ import {normalizePersonalization,normalizeSoul,soulBudget,SOUL_LIMITS,personaliz
 import {claudeUsage,codexUsage,usageWarnings,UsageTracker} from '../desktop/usage.mjs';
 
 test('personalisation becomes one context block; chat settings win over defaults', ()=>{
-  const settings={about:'Writer in Example City.',tone:'concise',instructions:'Avoid lists.',styles:[{id:'s1',name:'Essay',appliesTo:'documents',guide:'- Long, lyrical sentences.'},{id:'s2',name:'Off',enabled:false,guide:'x'}]};
+  const settings={about:'Writer in Hamburg.',tone:'concise',instructions:'Avoid lists.',styles:[{id:'s1',name:'Essay',appliesTo:'documents',guide:'- Long, lyrical sentences.'},{id:'s2',name:'Off',enabled:false,guide:'x'}]};
   const block=personalizationContext(settings,{tone:'warm',instructions:'Answer in German.'});
-  assert.match(block,/About the user: Writer in Example City\./);
+  assert.match(block,/About the user: Writer in Hamburg\./);
   assert.match(block,/Response tone for this chat: Be warm/);assert.doesNotMatch(block,/Be brief/);
   assert.match(block,/Avoid lists\./);assert.match(block,/this chat only.*Answer in German\./);
   assert.match(block,/"Essay" style for documents, files/);assert.doesNotMatch(block,/"Off"/);
@@ -273,4 +273,36 @@ test('usage percentages keep provider units and missing values stay unknown', ()
   assert.equal(claudeUsage({ unifiedWindows: { five_hour: { utilization: 1.1 } } }).windows[0].usedPercent, 100);
   const previous = claudeUsage({ rateLimitType: 'five_hour', utilization: 0.5 });
   assert.equal(claudeUsage({ status: 'rejected', rateLimitType: 'five_hour' }, previous).windows[0].usedPercent, 100);
+});
+
+test('soulContext keeps personality alive in technical work, leads with voice/continuity, and separates unrelated domain traits', () => {
+  const soul = {
+    traits: [
+      { id: 't-nodash', source: 'stated', text: 'Never use em-dashes, and avoid "That\'s not X, that\'s Y" constructions.', since: '2026-10-17' },
+      { id: 't-suno', source: 'stated', text: 'For Suno iteration, provide complete updated lyrics in code blocks and style descriptions.', since: '2026-10-17' },
+      { id: 't-novel', source: 'stated', text: 'For his novel, serve as an editor and sounding board while respecting that prose remains his own.', since: '2026-10-17' },
+      { id: 't-tech', source: 'inferred', text: 'For software work, verify observable outcomes before claiming success.', since: '2026-10-17' },
+    ],
+    self: {
+      entries: [
+        { id: 'self1', kind: 'manner', text: 'I run new checks against old code first.', quote: 'Run against the original code, 12 fail.', chatId: 'c1', messageId: 'a1', since: '2026-11-13', confirmedAt: '2026-11-28' },
+      ],
+    },
+    learning: {
+      examples: [
+        { id: 'e1', chatId: 'c1', messageId: 'a1', feedbackMessageId: 'u2', feedback: 'Spot on!', text: 'Plain explanation first, plumbing second.', reason: 'Readable technical briefing.', scope: 'technical' },
+        { id: 'e2', chatId: 'c1', messageId: 'a2', feedbackMessageId: 'u3', feedback: 'Love that!', text: 'Loose ends nag at me until they close.', reason: 'Distinctive voice.', scope: 'conversation' },
+      ],
+    },
+  };
+  const block = personalizationContext({ soul }, null, { request: 'Fix the startup bug in the build script.' });
+  assert.doesNotMatch(block, /never ornamental/i, 'technical work should not suppress character');
+  assert.ok(block.indexOf('What Vesper has come to hold') < block.indexOf('t-suno'), 'own continuity appears ahead of background traits');
+  assert.ok(block.indexOf('Plain explanation first, plumbing second.') < block.indexOf('t-suno'), 'welcomed voice examples appear ahead of background traits');
+  assert.match(block, /Loose ends nag at me/, 'conversation voice anchor carries into technical exchange');
+  assert.match(block, /Other contexts \(only if they come up\)/i, 'unrelated domain traits separated cleanly');
+  assert.ok(block.indexOf('t-tech') < block.indexOf('Other contexts'), 'technical trait stays in active section');
+  assert.ok(block.indexOf('t-nodash') < block.indexOf('Other contexts'), 'universal style trait stays in active section');
+  assert.ok(block.indexOf('t-suno') > block.indexOf('Other contexts'), 'Suno trait moves to other-contexts section during debugging');
+  assert.ok(block.indexOf('t-novel') > block.indexOf('Other contexts'), 'novel trait moves to other-contexts section during debugging');
 });

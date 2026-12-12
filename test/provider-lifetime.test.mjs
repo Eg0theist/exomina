@@ -5,6 +5,7 @@ import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { AcpTransport } from '../desktop/provider-acp.mjs';
 import { ProviderManager, JsonRpcProcess } from '../desktop/providers.mjs';
 
 class Child extends EventEmitter {
@@ -86,6 +87,80 @@ test('a closed Codex runtime cannot dispatch queued reverse requests or notifica
   child.json({ method: 'test/late-notification' });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(rpc.closed, true); assert.equal(requests, 0); assert.equal(notifications, 0);
+});
+
+for (const Transport of [JsonRpcProcess, AcpTransport]) {
+  const version = Transport === AcpTransport ? { jsonrpc: '2.0' } : {};
+  const line = message => JSON.stringify({ ...version, ...message }) + '\n';
+  for (const [kind, frame] of [
+    ['null', 'null'], ['array', '[]'], ['boolean', 'false'],
+    ['number', '42'], ['string', '"fixture"'],
+  ]) {
+    test(Transport.name + ' refuses a top-level ' + kind, async t => {
+      const child = new Child();
+      const kill = t.mock.method(child, 'kill');
+      const dispatched = [];
+      const observe = method => { dispatched.push(method); };
+      const rpc = new Transport(child, { request: observe, notification: observe });
+      t.after(() => rpc.close());
+      const pending = rpc.request('fixture/metadata').catch(error => error);
+      const batch = line({ id: 'queued', method: 'fixture/request' }) + frame + '\n'
+        + line({ method: 'fixture/trailing' }) + line({ id: 1, result: {} });
+
+      assert.doesNotThrow(() => child.stdout.write(batch));
+      assert.equal(rpc.closed, true);
+      assert.equal(rpc.pending.size, 0);
+      assert.match((await pending).message, /invalid (protocol message|ACP response)/);
+      child.stdout.write(line({ method: 'fixture/late' }));
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(dispatched, []);
+      assert.equal(kill.mock.callCount(), 1);
+    });
+  }
+
+  test(Transport.name + ' accepts ordinary requests and replies', async t => {
+    const child = new Child();
+    const dispatched = [];
+    const rpc = new Transport(child, {
+      request(method) { dispatched.push(method); return {}; },
+      notification(method) { dispatched.push(method); },
+    });
+    t.after(() => rpc.close());
+    const pending = rpc.request('fixture/metadata');
+    child.stdout.write(line({ id: 'server', method: 'fixture/reverse' })
+      + line({ method: 'fixture/event' }) + line({ id: 1, result: null }));
+
+    assert.deepEqual(await pending, Transport === AcpTransport ? {} : null);
+    assert.deepEqual(dispatched, ['fixture/event', 'fixture/reverse']);
+    assert.equal(rpc.closed, false);
+  });
+}
+
+test('ACP stops dispatch in the same delivery after a notification failure', async t => {
+  const child = new Child();
+  const failure = new Error('Synthetic notification failure');
+  const dispatched = [];
+  const rpc = new AcpTransport(child, {
+    request(method) { dispatched.push(method); },
+    notification(method) {
+      dispatched.push(method);
+      if (method === 'fixture/failure') {
+        throw failure;
+      }
+    },
+  });
+  t.after(() => rpc.close());
+  const pending = rpc.request('fixture/metadata').catch(error => error);
+  child.json({ jsonrpc: '2.0', id: 'queued', method: 'fixture/request' });
+  child.stdout.write([
+    { method: 'fixture/failure' },
+    { method: 'fixture/trailing' },
+    { id: 'late', method: 'fixture/late' },
+  ].map(message => JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n').join(''));
+
+  assert.equal(await pending, failure);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(dispatched, ['fixture/failure']);
 });
 
 test('real synthetic Codex processes can exit or be killed and be replaced without closing their host', async t => {

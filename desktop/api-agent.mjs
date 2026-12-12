@@ -1,3 +1,5 @@
+import {bindWorkspaceRequest,assertRunWorkspace} from './run-workspace.mjs';
+
 const MAX_ROUNDS = 16;
 const MAX_OUTPUT_TOKENS = 8192;
 const MAX_TEXT = 8 * 1024 * 1024;
@@ -135,8 +137,8 @@ function toolContent(result) {
 
 export class ApiAgent {
   /** beforeRequest counts one request per reply; meter (the request guard) caps the estimated tokens each round sends and receives. */
-  constructor({ getConnection, emit = () => {}, callTool, getTools = () => [], fetchImpl = globalThis.fetch, requestTimeoutMs = 120000, beforeRequest = () => {}, meter = null }) {
-    Object.assign(this, { getConnection, emit, callTool, getTools, fetchImpl, requestTimeoutMs, beforeRequest, meter });
+  constructor({ getConnection, emit = () => {}, callTool, getTools = () => [], fetchImpl = globalThis.fetch, requestTimeoutMs = 120000, beforeRequest = () => {}, meter = null, getWorkspaceBinding }) {
+    Object.assign(this, { getConnection, emit, callTool, getTools, fetchImpl, requestTimeoutMs, beforeRequest, meter, getWorkspaceBinding });
     this.active = new Map(); this.closed = false;
   }
   check(state) { if (state.controller.signal.aborted) throw new Error('Stopped.'); }
@@ -160,6 +162,8 @@ export class ApiAgent {
       const reservation = Math.ceil(Buffer.byteLength(serialized) / 3) + (connection.maxOutputTokens || MAX_OUTPUT_TOKENS);
       if(this.meter?.reserveTokens)await this.meter.reserveTokens(state.provider,reservation);
       else this.meter?.checkTokens(state.provider);
+      if(state.workspaceBinding)await assertRunWorkspace(state.workspaceBinding);
+      this.check(state);
       const response = await this.fetchImpl(endpoint(connection), {
         method: 'POST', redirect: 'error', signal: controller.signal,
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(connection.protocol === 'anthropic' ? { ...(connection.apiKey ? { 'x-api-key': connection.apiKey } : {}), 'anthropic-version': '2023-06-01' } : connection.apiKey ? { Authorization: `Bearer ${connection.apiKey}` } : {}) },
@@ -250,7 +254,7 @@ export class ApiAgent {
       return { role: 'assistant', content: blocks.filter(Boolean) };
     });
   }
-  async run({ provider, conversationId, prompt, promptBlocks, model, workspace = '', images = [], toolDefinitions, ephemeral = false, noPersistence = false }) {
+  async run({ provider, conversationId, prompt, promptBlocks, model, workspace = '', workspaceBinding, images = [], toolDefinitions, ephemeral = false, noPersistence = false }) {
     if (this.closed) throw new Error('The API runner is closed.');
     if (!conversationId || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2 * 1024 * 1024) throw new Error('Provide a conversation and a nonempty prompt within the size limit.');
     if (this.active.has(conversationId)) throw new Error('This conversation already has a running API request.');
@@ -258,6 +262,9 @@ export class ApiAgent {
     this.active.set(conversationId, state);
     let connection;
     try {
+      const bound=await bindWorkspaceRequest({workspace:workspace||undefined,workspaceBinding},this.getWorkspaceBinding);
+      state.workspaceBinding=bound.workspaceBinding;workspace=bound.workspace||workspace;
+      this.check(state);
       await this.beforeRequest({ provider, kind: ephemeral ? 'background' : 'reply', conversationId });
       connection = await this.getConnection(provider); this.check(state);
       if (!connection) throw new Error('Connect an API provider before sending a request.');
@@ -300,6 +307,7 @@ export class ApiAgent {
         messages.push(message);
         const outputs = [], imageParts = []; let outputBytes = 0;
         for (const call of calls) {
+          if(state.workspaceBinding)await assertRunWorkspace(state.workspaceBinding);
           this.check(state);
           this.emit({ type: 'chat.tool', conversationId, id: call.id, name: call.name, input: call.arguments, executionContext: {provider, workspace}, status: 'running' });
           let result;
@@ -324,7 +332,11 @@ export class ApiAgent {
         else { messages.push(...outputs); if (imageParts.length) messages.push({ role: 'user', content: imageParts }); }
       }
       throw new Error('The API tool loop stopped without a final response.');
-    } catch (error) { throw new Error(redact(error, connection?.apiKey)); }
+    } catch (error) {
+      const safe=new Error(redact(error, connection?.apiKey));
+      if(['runWorkspaceChanged','runWorkspaceStopped'].includes(error.code))safe.code=error.code;
+      throw safe;
+    }
     finally { this.active.delete(conversationId); }
   }
   cancel(conversationId) { this.active.get(conversationId)?.controller.abort(); }

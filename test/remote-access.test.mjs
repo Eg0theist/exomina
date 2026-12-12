@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -43,9 +43,10 @@ function encryption() {
 }
 async function setup(t) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'exomina-phone-test-'));
+  const webRoot = path.join(directory, 'phone-shell');
   const accounts = new AccountService({ secret: 'synthetic-test-secret-0123456789', inviteOnly: true });
   const relay = new RelayService({ accounts });
-  const server = createAccountServer(accounts, { relay, webRoot: path.resolve('dist') });
+  const server = createAccountServer(accounts, { relay, webRoot });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = 'http://127.0.0.1:' + server.address().port, calls = [];
   const secure = encryption();
@@ -56,7 +57,8 @@ async function setup(t) {
   const desktop = await new RemoteAccess({ dataDir: directory, encryption: secure, invoke, allowLocalHttp: true, pollMs: 200 }).init();
   const phoneStorage = storage(), phone = new PhoneRemote({ base, storage: phoneStorage, timeoutMs: 500 });
   t.after(async () => { phone.stop(); desktop.close(); relay.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); accounts.close(); await rm(directory, { recursive: true, force: true }); });
-  return { desktop, phone, phoneStorage, directory, accounts, relay, base, secure, calls, invoke };
+  return { desktop, phone, phoneStorage, directory, accounts, relay, base, secure, calls,
+    invoke, webRoot };
 }
 async function pair(e) {
   await e.desktop.configure({ base: e.base, invitation: e.accounts.createInvite('owner@example.com').code });
@@ -88,11 +90,62 @@ test('owner UI flow: confirmation, non-extractable phone keys, encrypted persist
   assert.deepEqual(await e.phone.invoke('chat.send', { text: 'Hi', permissionMode: 'full', background: true, speed: 'fast' }), { conversationId: 'c1', ok: true });
   assert.deepEqual(e.calls.at(-1).payload, { text: 'Hi' });
   for (const method of ['remote.enabled', 'remote.approve', 'remote.configure', 'settings.save', 'provider.connect', 'permissions.resetChats']) await assert.rejects(e.phone.invoke(method), /only available on the computer/);
+  const asset = '/assets/remote-fixture.js';
+  const htmlFixture = `<!doctype html><script type="module" src=".${asset}"></script>`;
+  const scriptFixture = 'export const fixture = true;\n';
+  const denied = ['/sw.js', '/desktop/main.mjs', '/accounts.sqlite', '/index.html'];
+  await mkdir(path.join(e.webRoot, 'assets'), { recursive: true });
+  await mkdir(path.join(e.webRoot, 'desktop'));
+  await writeFile(path.join(e.webRoot, 'remote.html'), htmlFixture);
+  await writeFile(path.join(e.webRoot, asset.slice(1)), scriptFixture);
+  for (const file of denied) {
+    await writeFile(path.join(e.webRoot, file.slice(1)), 'Fixture outside phone routes.\n');
+  }
+
   const html = await fetch(e.base + '/remote');
-  assert.equal(html.status, 200); assert.match(html.headers.get('content-security-policy'), /frame-ancestors 'none'/);
-  assert.match(await html.text(), /assets\/remote-/);
-  for (const file of ['/sw.js', '/desktop/main.mjs', '/accounts.sqlite', '/index.html']) assert.equal((await fetch(e.base + file)).status, 404);
+  assert.equal(html.status, 200);
+  assert.match(html.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.equal(await html.text(), htmlFixture.replace('.' + asset, asset));
+  const script = await fetch(e.base + asset);
+  assert.equal(script.status, 200);
+  assert.match(script.headers.get('content-type'), /^text\/javascript\b/);
+  assert.equal(await script.text(), scriptFixture);
+  for (const file of denied) {
+    assert.equal((await fetch(e.base + file)).status, 404, file);
+  }
 });
+
+test('a paired phone receives Stop before a held usage refresh returns', {timeout: 10_000},
+  async t => {
+    const e = await setup(t);
+    const read = Promise.withResolvers();
+    const entered = Promise.withResolvers();
+    e.desktop.invoke = (method, payload) => {
+      if (method === 'usage.refresh') {
+        entered.resolve(payload);
+        return read.promise;
+      }
+      return e.invoke(method, payload);
+    };
+    await pair(e);
+    e.phone.timeoutMs = 3_000;
+    let refreshed = false;
+    const snapshot = {codex: {usedPercent: 42}};
+    const pending = e.phone.invoke('usage.refresh', {details: true});
+    pending.then(() => { refreshed = true; }, () => {});
+    try {
+      assert.deepEqual(await entered.promise, {details: true});
+      const result = await e.phone.invoke('chat.cancel', {conversationId: 'c1'});
+      assert.deepEqual(result, {conversationId: 'c1', ok: true});
+      assert.deepEqual(e.calls.at(-1), {method: 'chat.cancel', payload: {conversationId: 'c1'}});
+      assert.equal(refreshed, false);
+      read.resolve(snapshot);
+      assert.deepEqual(await pending, snapshot);
+    } finally {
+      read.resolve(snapshot);
+      await pending.catch(() => {});
+    }
+  });
 
 test('off drops queued requests across re-enable; removal is immediate and persists', async t => {
   const e = await setup(t); const pin = await pair(e);
@@ -164,4 +217,102 @@ test('failed server revocation retains a retryable tombstone and never restores 
   const loaded=await new RemoteAccess({dataDir:e.directory,encryption:e.secure,invoke:e.invoke,allowLocalHttp:true}).init();
   assert.equal(loaded.config.peers.length,0);assert.equal(loaded.status().phones[0].revoking,true);loaded.close();
   offline=false;await e.desktop.refresh();assert.equal(e.desktop.status().phones.length,0);
+});
+
+for (const stage of ['relay reply', 'profile save']) {
+  test(`phone refresh retires while awaiting its ${stage}`, {timeout: 10_000}, async t => {
+    const {desktop, base, accounts, directory, secure, invoke} = await setup(t);
+    await desktop.configure({
+      base,
+      invitation: accounts.createInvite('fixture@example.test').code,
+    });
+    const first = {id: 'first-phone', name: 'First fixture phone'};
+    const second = {id: 'second-phone', name: 'Second fixture phone'};
+    desktop.config.revoking = [first, second];
+    await desktop.save();
+
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const calls = [];
+    const revoked = new Set();
+    async function revoke(id) {
+      calls.push(`revoke ${id}`);
+      if (revoked.has(id)) {
+        throw Object.assign(Error('Fixture phone already revoked'), {status: 404});
+      }
+      revoked.add(id);
+      if (stage === 'relay reply' && id === first.id) {
+        entered.resolve();
+        await release.promise;
+      }
+    }
+    async function devices() {
+      calls.push('list devices');
+      return [];
+    }
+    const save = desktop.save.bind(desktop);
+    desktop.client.revoke = revoke;
+    desktop.client.devices = devices;
+    desktop.save = async () => {
+      calls.push('save');
+      await save();
+      if (stage === 'profile save') {
+        entered.resolve();
+        await release.promise;
+      }
+    };
+
+    const pending = desktop.refresh();
+    try {
+      await Promise.race([
+        entered.promise,
+        pending.then(() => assert.fail('Refresh missed the fixture boundary.')),
+      ]);
+      desktop.close();
+    } finally {
+      release.resolve();
+      await pending;
+    }
+    const admitted = stage === 'profile save';
+    const beforeClose = [`revoke ${first.id}`];
+    if (admitted) {
+      beforeClose.push('save');
+    }
+    assert.deepEqual(calls, beforeClose, 'A retired refresh must start no work.');
+    assert.deepEqual([...revoked], [first.id]);
+
+    const reopened = await new RemoteAccess({
+      dataDir: directory, encryption: secure, invoke, allowLocalHttp: true,
+    }).init();
+    try {
+      assert.deepEqual(reopened.config.revoking, admitted ? [second] : [first, second]);
+      assert.deepEqual(reopened.config.peers, []);
+      reopened.client.revoke = revoke;
+      reopened.client.devices = devices;
+      calls.length = 0;
+      const status = await reopened.refresh();
+      const expected = admitted ? [] : [`revoke ${first.id}`];
+      expected.push(`revoke ${second.id}`, 'list devices');
+      assert.deepEqual(calls, expected);
+      assert.deepEqual(status.phones, []);
+      assert.deepEqual(reopened.config.peers, []);
+      assert.deepEqual([...revoked], [first.id, second.id]);
+      const envelope = JSON.parse(await readFile(reopened.file, 'utf8'));
+      const profile = JSON.parse(secure.decryptString(Buffer.from(envelope.encrypted, 'base64')));
+      assert.deepEqual(profile.revoking, []);
+      assert.deepEqual(profile.peers, []);
+    } finally {
+      reopened.close();
+    }
+  });
+}
+
+test('a relay server error names its HTTP status and operation, and nothing the relay sent',()=>{
+ const hostile={status:503,path:'/v1/devices',message:'SECRET_MARKER upstream said <b>hello</b>',code:'SECRET_MARKER'};
+ assert.equal(relayFailure(hostile).message,'The phone relay returned HTTP 503 while listing devices. Exomina keeps retrying; if it persists, check the relay service and its logs.');
+ assert.match(relayFailure({status:502,path:'/v1/devices/revoke'}).message,/HTTP 502 while revoking a device/);
+ assert.match(relayFailure({status:500,path:'/v1/relay/reset'}).message,/HTTP 500 while starting the bridge/);
+ assert.equal(relayFailure({status:503,path:'/SECRET_MARKER'}).message,'The phone relay returned HTTP 503. Exomina keeps retrying; if it persists, check the relay service and its logs.');
+ assert.equal(relayFailure({status:1e9}).message,'The phone relay is responding with a server error. Check the relay service and its logs.');
+ for(const error of [hostile,{status:503,path:'/SECRET_MARKER'}])assert.ok(!relayFailure(error).message.includes('SECRET_MARKER'));
 });

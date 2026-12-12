@@ -1,15 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import os from 'node:os';
 import {CodexChildRouting} from '../desktop/codex-child-routing.mjs';
 import {ProviderManager} from '../desktop/providers.mjs';
 import {codexPermissions} from '../desktop/codex-permissions.mjs';
 import {codexPolicy} from '../desktop/permissions.mjs';
 
-const workspace = path.resolve('synthetic-helper-workspace');
+const workspace = path.join(os.tmpdir(), 'exomina-synthetic-helper-workspace');
 function fixture(overrides = {}) {
   const events = [], calls = [], interrupts = [];
-  const manager = new ProviderManager({dataDir: path.resolve('synthetic-helper-profile'), workspace,
+  const manager = new ProviderManager({dataDir: path.join(os.tmpdir(), 'exomina-synthetic-helper-profile'), workspace,
     emit: event => events.push(event), callTool: async (...args) => {calls.push(args); return {content: [{type: 'text', text: 'Synthetic observation.'}]};}, ...overrides});
   manager.rpc = {closed: false, request: async (method, params) => {interrupts.push({method, params}); return {};}};
   const root = {provider: 'codex', conversationId: 'chat', sessionId: 'root', turnId: 'root-turn', text: '',

@@ -7,7 +7,7 @@ import {MemoryStore} from '../desktop/memory.mjs';
 async function fixture(t){const dir=await mkdtemp(path.join(os.tmpdir(),'exomina-memory-'));const stores=[];t.after(async()=>{for(const s of stores)s.close();await rm(dir,{recursive:true,force:true})});return {dir,open(){const store=new MemoryStore(dir);stores.push(store);return store}};}
 test('durable Unicode notes, search and explicit approvals',async t=>{
  const f=await fixture(t),a=f.open();await a.init();await a.note('Remember café and 🌙.');await a.note('Second note: Windows 11.');const b=f.open();await b.init();assert.equal((await b.list('CAFÉ'))[0].text,'Remember café and 🌙.');assert.match((await b.run(['wake'])).text,/Remember café/);
- await assert.rejects(()=>b.note('é'.repeat(141)),/280/);await assert.rejects(()=>b.note('one\ntwo'),/one line/);await assert.rejects(()=>a.call('memory_note',{text:'Do not persist'},async()=>false,'test'),/declined/);assert.equal((await b.list()).length,2);
+ await assert.rejects(()=>b.note('é'.repeat(257)),/512.*514 bytes/);await assert.rejects(()=>b.note('one\ntwo'),/one line/);await assert.rejects(()=>a.call('memory_note',{text:'Do not persist'},async()=>false,'test'),/declined/);assert.equal((await b.list()).length,2);
 });
 test('hierarchical compression preserves source notes, paginated recall and expandable summaries',async t=>{
  const f=await fixture(t),a=f.open();await a.init();for(let n=1;n<=160;n++)await a.note(`Synthetic source ${n}: café 🌙`);
@@ -58,7 +58,18 @@ test('10,000 originals use bounded SELECT results for wake and nap, with stable 
  returned=0;const pending=JSON.parse((await a.run(['nap'])).text);assert.equal(pending.sources.length,8);assert.ok(returned<30);assert.equal(maxResult,8);
  a.db.prepare=originalPrepare;await a.note('Arrived after the snapshot',{id:'later'});
  const second=JSON.parse((await a.run(['wake',first.nextPart,first.snapshot,first.nextCursor])).text);assert.equal(second.snapshot,10000);assert.equal(second.total,10000);assert.ok(second.notes.every(x=>x.seq<first.notes.at(-1).seq));assert.equal(second.notes.some(x=>x.id==='later'),false);
- const expanded=JSON.parse((await a.run(['zoom','1-10000'])).text);assert.equal(expanded.notes.length,200);assert.equal(expanded.nextCursor,200);const continuation=JSON.parse((await a.run(['zoom','1-10000',expanded.nextCursor])).text);assert.equal(continuation.notes[0].seq,201);
+ const expandedResult = await a.run(['zoom', '1-10000']);
+ assert.equal(expandedResult.error, false);
+ assert.ok(Buffer.byteLength(expandedResult.text) <= 8192);
+ const expanded = JSON.parse(expandedResult.text);
+ assert.ok(expanded.notes.length > 0 && expanded.notes.length <= 200);
+ assert.equal(expanded.notes[0].seq, 1);
+ assert.equal(typeof expanded.nextCursor, 'string');
+ const continuationResult = await a.run(['zoom', expanded.range, expanded.nextCursor]);
+ assert.equal(continuationResult.error, false);
+ assert.ok(Buffer.byteLength(continuationResult.text) <= 8192);
+ const continuation = JSON.parse(continuationResult.text);
+ assert.equal(continuation.notes[0].seq, expanded.notes.at(-1).seq + 1);
 });
 
 test('malformed legacy sources stay intact; verified old tombstones remove remaining legacy copies',async t=>{

@@ -1,0 +1,186 @@
+[
+  {
+    "deferred": true,
+    "id": "claude-agent",
+    "family": "native",
+    "shape": "all",
+    "tool": "Agent"
+  },
+  {
+    "deferred": true,
+    "id": "claude-task",
+    "family": "native",
+    "shape": "all",
+    "tool": "Task"
+  },
+  {
+    "deferred": true,
+    "id": "codex-lifecycle",
+    "family": "native",
+    "shape": "all",
+    "tool": "subAgentActivity"
+  },
+  {
+    "deferred": true,
+    "id": "codex-collaboration",
+    "family": "native",
+    "shape": "all",
+    "tool": "collabAgentToolCall"
+  },
+  {
+    "deferred": true,
+    "id": "request-only",
+    "family": "fields",
+    "shape": "input",
+    "tool": "Agent"
+  },
+  {
+    "deferred": true,
+    "id": "result-only",
+    "family": "fields",
+    "shape": "output",
+    "tool": "Task"
+  },
+  {
+    "deferred": true,
+    "id": "note-only",
+    "family": "fields",
+    "shape": "detail",
+    "tool": "collabAgentToolCall"
+  },
+  {
+    "deferred": true,
+    "id": "multiline-unicode",
+    "family": "fields",
+    "shape": "format",
+    "tool": "Agent"
+  },
+  {
+    "deferred": true,
+    "id": "same-step-two-replies",
+    "family": "ownership",
+    "shape": "all",
+    "tool": "Agent",
+    "pair": "same-id"
+  },
+  {
+    "deferred": true,
+    "id": "claude-continuation",
+    "family": "ownership",
+    "shape": "all",
+    "tool": "Agent",
+    "continuation": true
+  },
+  {
+    "deferred": true,
+    "id": "same-codex-helper",
+    "family": "ownership",
+    "shape": "all",
+    "tool": "collabAgentToolCall",
+    "pair": "shared-helper"
+  },
+  {
+    "deferred": true,
+    "id": "two-native-siblings",
+    "family": "ownership",
+    "shape": "all",
+    "tool": "Task",
+    "pair": "siblings"
+  },
+  {
+    "deferred": false,
+    "id": "below-inline-limit",
+    "family": "controls",
+    "shape": "short",
+    "tool": "Agent"
+  },
+  {
+    "deferred": false,
+    "id": "at-inline-limit",
+    "family": "controls",
+    "shape": "limit",
+    "tool": "Task"
+  },
+  {
+    "deferred": true,
+    "id": "ordinary-tool",
+    "family": "controls",
+    "shape": "all",
+    "tool": "workspace_read"
+  },
+  {
+    "deferred": false,
+    "id": "warm-completed-reply",
+    "family": "controls",
+    "shape": "all",
+    "tool": "Agent",
+    "warm": true
+  },
+  {
+    "deferred": true,
+    "id": "removed-record",
+    "family": "unavailable",
+    "shape": "all",
+    "tool": "Agent",
+    "behavior": "missing"
+  },
+  {
+    "deferred": true,
+    "id": "transport-rejected",
+    "family": "unavailable",
+    "shape": "all",
+    "tool": "collabAgentToolCall",
+    "behavior": "recover"
+  },
+  {
+    "deferred": false,
+    "lifecycle": true,
+    "id": "lifecycle-without-fields",
+    "family": "unavailable",
+    "shape": "none",
+    "tool": "subAgentActivity"
+  },
+  {
+    "deferred": true,
+    "id": "only-one-record-removed",
+    "family": "unavailable",
+    "shape": "all",
+    "tool": "Task",
+    "pair": "same-id",
+    "behavior": "missing"
+  },
+  {
+    "deferred": true,
+    "id": "close-and-reopen-pending",
+    "family": "timing",
+    "shape": "all",
+    "tool": "Agent",
+    "behavior": "pending"
+  },
+  {
+    "deferred": true,
+    "id": "close-and-reopen-ready",
+    "family": "timing",
+    "shape": "all",
+    "tool": "Task",
+    "behavior": "cached"
+  },
+  {
+    "deferred": true,
+    "id": "two-replies-reversed-results",
+    "family": "timing",
+    "shape": "all",
+    "tool": "Agent",
+    "pair": "same-id",
+    "behavior": "reverse"
+  },
+  {
+    "deferred": true,
+    "id": "late-result-after-chat-switch",
+    "family": "timing",
+    "shape": "all",
+    "tool": "collabAgentToolCall",
+    "pair": "chats",
+    "behavior": "switch"
+  }
+]

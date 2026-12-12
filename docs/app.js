@@ -51,6 +51,15 @@
     if (document.readyState === 'complete') go(); else addEventListener('load', go, { once: true });
   }
 
+  /* Keep the layout tips usable even if the optional image is unavailable. */
+  const shot = $('.workspace-shot');
+  if (shot) {
+    const image = $('img', shot);
+    const hideShot = () => { shot.hidden = true; };
+    image.addEventListener('error', hideShot, { once: true });
+    if (image.complete && !image.naturalWidth) hideShot();
+  }
+
   /* Operating-system hint. Never guesses a Mac or Linux processor architecture. */
   const platform = navigator.userAgentData?.platform || navigator.platform || '';
   const ua = navigator.userAgent || '';

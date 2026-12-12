@@ -1,8 +1,8 @@
 {
   "name": "exomina",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
-  "description": "Exomina desktop workspace for AI, memory and tools",
+  "description": "Local-first AI workspace for writing, research and software development across models",
   "author": "Exomina",
   "type": "module",
   "main": "desktop/main.mjs",
@@ -10,9 +10,11 @@
     "prebuild": "node scripts/prepare-version.mjs",
     "build": "vite build",
     "start": "electron .",
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test --test-concurrency=1 \"test/feature-*-app.test.mjs\" && node --test --test-concurrency=3 \"test/!(feature-*-app).test.mjs\"",
+    "pretest": "node scripts/prepare-dependency-compat.mjs",
     "package": "node scripts/package-local.mjs",
     "stage": "node scripts/stage-build.mjs",
+    "bench:typing": "node scripts/benchmark-typing-latency.mjs",
     "package:public": "node scripts/release-windows.mjs",
     "package:official": "node scripts/package-official.mjs",
     "release:update": "node scripts/create-public-update.mjs",
@@ -24,6 +26,7 @@
     "security:prepare": "node scripts/security-maintenance.mjs --prepare",
     "qa:package": "node scripts/qa-packaged.mjs",
     "qa:installer": "node scripts/qa-beta-installer.mjs",
+    "package:beta": "electron-builder --config scripts/private-beta-installer-config.mjs --win nsis --x64 --publish never",
     "package:mac": "node scripts/package-cross-platform.mjs darwin",
     "package:linux": "node scripts/package-cross-platform.mjs linux"
   },
@@ -32,7 +35,7 @@
     "@lydell/node-pty": "1.1.0",
     "@modelcontextprotocol/client": "2.3.1",
     "@muse-code/sdk": "1.4.6",
-    "@openai/codex": "0.160.1",
+    "@openai/codex": "0.177.1",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "htmlparser2": "12.0.0",
@@ -59,11 +62,18 @@
     "vite": "8.3.5"
   },
   "overrides": {
-    "minimatch": "11.0.4",
-    "glob@>=9": "14.0.3",
+    "minimatch": "11.0.12",
+    "glob@>=9": "14.0.9",
+    "cross-spawn@7": "7.1.2",
+    "tar@7": "8.1.7",
+    "temp@0.9.4": {
+      "rimraf": "6.1.4"
+    },
     "@electron/asar": "4.3.1",
     "rea-agents": {
-      "zod": "4.6.7"
+      "zod": "4.6.7",
+      "isomorphic-git": "1.38.8",
+      "ws": "8.23.2"
     }
   },
   "build": {
@@ -88,6 +98,7 @@
       "README.md",
       "PROVIDER-TOOLS.md",
       "TERMINAL.md",
+      "WORKFLOWS.txt",
       "PUBLIC-UPDATES.md",
       "VALIDATION.txt",
       "THIRD-PARTY-NOTICES.txt",

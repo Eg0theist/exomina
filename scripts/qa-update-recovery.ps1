@@ -1,6 +1,7 @@
 <# Production recovery functions, disposable synthetic programs only. No real
    app processes, accounts, storage settings, shortcuts or UAC are touched. #>
 param([Parameter(Mandatory)][string]$Output, [Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$NodeExe)
+if ($env:EXOMINA_RND_STEP -eq '1') { throw 'Installer QA runs in owner adoption and packaging, not in R&D steps.' }
 $ErrorActionPreference='Stop'
 $Output=[IO.Path]::GetFullPath($Output)
 $null=New-Item -ItemType Directory -Path $Output -Force
@@ -15,6 +16,9 @@ $Report='';$UpdateLauncherPid=0;$ExpectedManifest='';$ExpectedManifestHash='';$A
 $script:verifiedFiles=0;$script:totalFiles=0;$script:lastProgressWrite=[DateTime]::MinValue
 $script:qaProcesses=@();$script:healthy=$false;$script:stops=@();$script:failSecond=$false
 $script:move=(Get-Command Move-ProgramDirectory).ScriptBlock
+$script:repairLink=(Get-Command Repair-RestoredShortcut).ScriptBlock
+# Exercise the actual link update, with its Start-menu location inside the case.
+function Repair-RestoredShortcut([string]$installRoot,[string]$previous){& $script:repairLink $installRoot $previous $installRoot}
 function Get-Process {param([string]$Name,[int]$Id) if($Name -eq 'Exomina'){return}; if($Id){return $script:qaProcess};throw 'Unexpected process query.'}
 function Get-CimInstance {param([string]$ClassName) if($ClassName -ne 'Win32_Process'){throw 'Unexpected process enumeration.'};return $script:qaProcesses}
 function Stop-Process {param($InputObject,[switch]$Force) if($InputObject.Path -notlike ($fixtureRoot+'\*\App\Exomina.exe')){throw 'A stop left the synthetic fixture.'};$script:stops+=,$InputObject}
@@ -32,7 +36,7 @@ function New-Scenario([string]$name){
   foreach($number in 1..2){
     $BuildId='synthetic-build-'+$number
     [IO.File]::WriteAllText((Join-Path $build 'exomina.build.json'),(@{id=$BuildId;builtAt=('2026-11-0'+$number+'T00:00:00Z')}|ConvertTo-Json -Compress))
-    $program=Install-Program $build $fixtureHome
+    $program=Install-Program $build $fixtureHome $BuildId $ExpectedManifest $ExpectedManifestHash $UpdateLauncherPid
   }
   foreach($directory in @('Private','Workspace','Source')){$null=New-Item -ItemType Directory -Path (Join-Path $fixtureHome $directory);[IO.File]::WriteAllText((Join-Path $fixtureHome ($directory+'\sentinel.txt')),'UNCHANGED SYNTHETIC DATA')}
   return @{home=$fixtureHome;build=$build;previous=$program.previous;app=(Join-Path $fixtureHome 'App');buildId='synthetic-build-2'}
@@ -83,19 +87,31 @@ try{
   $f=New-Scenario 'recovery-shortcut';$shortcut=New-ProgramRecoveryShortcut $f.home $f.previous $f.home
   $shell=New-Object -ComObject WScript.Shell;$link=$shell.CreateShortcut($shortcut)
   Assert-True ($link.TargetPath -eq (Join-Path $f.previous 'Exomina.exe') -and $link.WorkingDirectory -eq $f.home -and (Test-Path -LiteralPath $link.TargetPath)) 'The recovery shortcut does not reach the retained program.'
+  $when=[IO.File]::GetLastWriteTimeUtc($shortcut);$null=New-ProgramRecoveryShortcut $f.home $f.previous $f.home
+  Assert-True ([IO.File]::GetLastWriteTimeUtc($shortcut) -eq $when) 'An unchanged shortcut was rewritten.'
+  try { $null=New-ProgramRecoveryShortcut $f.home (Join-Path $f.home 'does-not-exist') $f.home;throw 'A missing target was accepted.' }
+  catch { if($_.Exception.Message -notlike '*unavailable program*'){throw} }
+  Assert-True ($shell.CreateShortcut($shortcut).TargetPath -eq (Join-Path $f.previous 'Exomina.exe')) 'A missing target displaced the working shortcut.'
+  $null=Restore-PreviousProgram $f.home $f.previous $f.buildId ([DateTime]::UtcNow)
+  Assert-True ($shell.CreateShortcut($shortcut).TargetPath -eq (Join-Path $f.app 'Exomina.exe')) 'Recovery did not follow the restored verified program.'
   Assert-Data $f;$reportResult.checks.nativeRecoveryShortcutTargetsRetainedProgram=$true
   # Real native processes, both under this disposable App, verify that stopping
   # the main program and a bundled runtime releases the actual rename locks.
   $f=New-Scenario 'native-processes';$appPrefix=$f.app+'\'
-  Copy-Item -LiteralPath $NodeExe -Destination (Join-Path $f.app 'Exomina.exe') -Force
+  # Keep the native test runtime's own name and signature. The app fixture
+  # remains inert. The production stop predicate scopes by directory and time.
+  $runtimeName=[IO.Path]::GetFileName($NodeExe)
+  Copy-Item -LiteralPath $NodeExe -Destination (Join-Path $f.app $runtimeName)
   $null=New-Item -ItemType Directory -Path (Join-Path $f.app 'runtime')
-  Copy-Item -LiteralPath $NodeExe -Destination (Join-Path $f.app 'runtime\worker.exe')
+  Copy-Item -LiteralPath $NodeExe -Destination (Join-Path $f.app ('runtime\'+$runtimeName))
   $children=@();$created=[DateTime]::UtcNow
   function Get-CimInstance {param([string]$ClassName) CimCmdlets\Get-CimInstance -ClassName $ClassName -ErrorAction Stop}
   function Get-Process {param([int]$Id) Microsoft.PowerShell.Management\Get-Process -Id $Id -ErrorAction SilentlyContinue}
   function Stop-Process {param($InputObject,[switch]$Force) if(-not $InputObject.Path.StartsWith($appPrefix,[StringComparison]::OrdinalIgnoreCase)){throw 'Native process stop escaped its disposable App.'};Microsoft.PowerShell.Management\Stop-Process -InputObject $InputObject -Force -ErrorAction Stop}
   try{
-    foreach($exe in @((Join-Path $f.app 'Exomina.exe'),(Join-Path $f.app 'runtime\worker.exe'))){$children+=Start-Process -FilePath $exe -ArgumentList '-e "setInterval(()=>{},1000)"' -WorkingDirectory $f.home -WindowStyle Hidden -PassThru}
+    $waitScript=Join-Path $f.home 'hold-for-recovery-test.cjs'
+    [IO.File]::WriteAllText($waitScript,'setTimeout(() => {}, 30000);')
+    foreach($exe in @((Join-Path $f.app $runtimeName),(Join-Path $f.app ('runtime\'+$runtimeName)))){$children+=Start-Process -FilePath $exe -ArgumentList ('"'+$waitScript+'"') -WorkingDirectory $f.home -WindowStyle Hidden -PassThru}
     Start-Sleep -Milliseconds 400
     $recovered=Restore-PreviousProgram $f.home $f.previous $f.buildId $created
     Assert-True ($recovered.status -eq 'rolled-back' -and (Current-Id $f) -eq 'synthetic-build-1') 'Native program recovery failed.'

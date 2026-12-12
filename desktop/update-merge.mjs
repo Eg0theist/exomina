@@ -105,12 +105,18 @@ export class UpdateMerge {
     const walk=async(relative='')=>{for(const name of (await rawFs.readdir(path.join(root,relative))).sort()){const rel=relative?relative+'/'+name:name,file=path.join(root,...rel.split('/')),info=await rawFs.lstat(file);if(info.isSymbolicLink()||info.isFile()&&info.nlink>1)throw Error('Linked build files are not allowed.');if(info.isDirectory())await walk(rel);else{if(info.isFile()&&rel.toLowerCase()==='debug.log')continue;if(++count>60000)throw Error('The update package is too large.');const bytes=await rawFs.readFile(file);if(bytes.length!==info.size)throw Error('A program file changed during capture.');hashes.push({path:rel,size:bytes.length,sha256:digest(bytes)});}}};await walk();return hashes;
   }
   async packageHash(root){return digest(JSON.stringify(await this.programTree(root)));}
-  async assertProgramUnmodified(installed){
-    const manifest=await json(path.join(this.appDir,'exomina.program.json'));if(!manifest)return;
+  async assertProgramUnmodified(installed,directory=this.appDir,{required=false}={}){
+    const manifest=await json(path.join(directory,'exomina.program.json'));
+    if(!manifest){if(required)throw Error('The rollback inventory is unavailable. Exomina Recovery will stay open.');return;}
     if(manifest.schema!==1||manifest.buildId!==installed?.id||!Array.isArray(manifest.files))throw Error('The installed program inventory is invalid. Preserve this installation and review it manually.');
-    const actual=new Map((await this.programTree(this.appDir)).filter(f=>f.path!=='exomina.program.json').map(f=>[f.path.toLowerCase(),f]));
-    for(const expected of manifest.files){const key=String(expected.path||'').replaceAll('\\','/').toLowerCase();if(key==='debug.log')continue;const file=actual.get(key);if(!file||file.size!==expected.length||Buffer.from(file.sha256,'hex').toString('base64')!==expected.sha256)throw Error('Installed program files have been customized: '+expected.path+'. Preserve this copy and port the changes into Source before updating.');actual.delete(key);}
+    const actual=new Map((await this.programTree(directory)).filter(f=>f.path!=='exomina.program.json').map(f=>[f.path.toLowerCase(),f]));
+    // Changed and added files are customizations. Files that are only missing
+    // (protection software can remove Exomina.exe) are reported separately so a
+    // recovery update can replace the damaged copy instead of refusing forever.
+    const missing=[];
+    for(const expected of manifest.files){const key=String(expected.path||'').replaceAll('\\','/').toLowerCase();if(key==='debug.log')continue;const file=actual.get(key);if(!file){missing.push(String(expected.path));continue;}if(file.size!==expected.length||Buffer.from(file.sha256,'hex').toString('base64')!==expected.sha256)throw Error('Installed program files have been customized: '+expected.path+'. Preserve this copy and port the changes into Source before updating.');actual.delete(key);}
     if(actual.size)throw Error('Unrecognized files were added to the installed program. Preserve and review this copy before updating.');
+    if(missing.length)throw Object.assign(Error('Installed program files are missing: '+missing.slice(0,3).join(', ')+(missing.length>3?' and '+(missing.length-3)+' more':'')+'. Preserve this copy and review it before updating.'),{code:'PROGRAM_FILES_MISSING',missing});
   }
   async approvedBuild(current){
     const plan=await this.plan();if(!plan||plan.phase!=='verified'||plan.release.id!==current.staged.id||plan.installedId!==current.installed.id)throw Error('Prepare, resolve and verify this merged release before applying.');

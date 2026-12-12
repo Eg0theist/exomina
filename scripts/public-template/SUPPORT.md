@@ -1,6 +1,6 @@
 # Platform support
 
-The compatibility beta uses standard per-user storage on Windows, macOS and Linux. Existing Windows EFS profiles keep their encryption and recovery checks. Exact native build, startup and installation results accompany each published release in VALIDATION.md.
+The compatibility beta uses standard per-user storage on Windows, macOS and Linux. Existing Windows EFS profiles keep their encryption and recovery checks. The 0.8 release includes QUALIFICATION.json with automated check results and SHA256SUMS.txt with installer hashes. The release notes describe what remains untested.
 
 | Platform | Package | Runtime architecture |
 | --- | --- | --- |

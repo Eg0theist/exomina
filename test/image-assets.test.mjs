@@ -49,3 +49,15 @@ test('streaming asset events preserve assistant text, pending user input and unr
   const otherRun = mergeChatAsset([], event, { ...pending, id: 'not-c1' });
   assert.equal(otherRun[0].messages.length, 1, 'another run must not inherit a pending user message');
 });
+
+test('a delayed asset belongs to its saved reply, even after another reply has started',()=>{
+  const first={id:'older',role:'assistant',content:'Original reply'};
+  const latest={id:'newer',role:'assistant',content:'Follow-up'};
+  const conversations=[{id:'c1',messages:[first,latest]}];
+  const event={conversationId:'c1',messageId:first.id,attachment};
+  const updated=mergeChatAsset(conversations,event);
+  assert.deepEqual(updated[0].messages[0].attachments,[attachment]);
+  assert.equal(updated[0].messages[1],latest);
+  assert.equal(mergeChatAsset(updated,event),updated);
+  assert.equal(mergeChatAsset(updated,{...event,messageId:'unknown'}),updated);
+});

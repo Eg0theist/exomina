@@ -4,6 +4,20 @@ import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {MessagingHub,chunk,CHANNEL_TOOLS,discordAttachments} from '../desktop/messaging.mjs';
+import {discordSelection} from '../desktop/discord-models.mjs';
+
+test('Discord requests Max for Astra and Sol and High for Opus, including legacy selections', () => {
+  const models = {
+    codex: ['gpt-6.2-astra', 'gpt-6.2-sol'].map(id => ({id, defaultEffort: 'low'})),
+    claude: [{id: 'opus', resolvedModel: 'claude-opus-5-5'}],
+  };
+  for (const family of ['astra', 'sol']) {
+    assert.deepEqual(discordSelection(family, models), {provider: 'codex', model: `gpt-6.2-${family}`, effort: 'max'});
+  }
+  assert.deepEqual(discordSelection('opus', models), {provider: 'claude', model: 'opus', effort: 'high'});
+  assert.deepEqual(discordSelection('claude', models), discordSelection('opus', models));
+  assert.deepEqual(discordSelection(undefined, models), discordSelection('astra', models));
+});
 
 test('Discord attachments preserve upload bytes without credentials and reject unsafe or oversized downloads',async()=>{
   const item={url:'https://cdn.discordapp.com/attachments/1/2/screenshot.png',filename:'screenshot.png',content_type:'image/png',size:3};
@@ -128,6 +142,42 @@ test('rejected bot credentials do not replace a saved token or enable a new bot'
   await assert.rejects(f.hub.connect('telegram','123456789:invalidTokenValue_x'),/rejected/);
   assert.equal(f.hub.config('telegram').enabled,false);assert.equal(await f.hub.token('telegram'),null);
   assert.equal(f.hub.view().telegram.state,'error');assert.equal(f.hub.bridges.size,0);
+});
+
+/** A saved, enabled Discord bot, then Exomina "opens" again with a bridge whose start does `start`. */
+async function reopenWithDiscord(t,start){
+  const f=await setup(t);await f.hub.connect('discord','MTIzNDU2Nzg5MDEyMzQ1Njc4.Gabcde.fakeTokenValue_x');
+  const attempts={count:0},Real=f.hub.Bridges.discord;
+  f.hub.stopAll();f.hub.startRetryDelay=5;
+  f.hub.Bridges={...f.hub.Bridges,discord:class extends Real{async start(){attempts.count++;return start(attempts.count);}}};
+  t.after(()=>f.hub.stopAll());
+  await f.hub.startAll();
+  return {...f,attempts};
+}
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+
+test('a saved bot that cannot reach the service when Exomina opens keeps trying until it connects',async t=>{
+  const f=await reopenWithDiscord(t,count=>{if(count<3)throw new Error('fetch failed');return {name:'@exo_bot'};});
+  assert.equal(f.hub.view().discord.state,'retrying');
+  assert.match(f.hub.view().discord.error,/^Discord could not be reached \(fetch failed\)\. Trying again in \d+ seconds\.$/);
+  await pause(80);
+  assert.equal(f.attempts.count,3);assert.equal(f.hub.view().discord.state,'connected');assert.equal(f.hub.bridges.has('discord'),true);
+  assert.equal(f.hub.retryTimers.size,0);
+});
+
+test('a rejected token when Exomina opens is reported once, without retries',async t=>{
+  const f=await reopenWithDiscord(t,()=>{throw Object.assign(new Error('Unauthorized'),{status:401});});
+  await pause(50);
+  assert.equal(f.attempts.count,1);assert.equal(f.hub.view().discord.state,'error');assert.equal(f.hub.view().discord.error,'The bot token was rejected.');
+  assert.equal(f.hub.retryTimers.size,0);
+});
+
+test('disconnecting while a start is waiting to retry ends the retries',async t=>{
+  const f=await reopenWithDiscord(t,()=>{throw new Error('fetch failed');});
+  assert.equal(f.hub.view().discord.state,'retrying');
+  await f.hub.disconnect('discord');
+  await pause(50);
+  assert.equal(f.attempts.count,1);assert.equal(f.hub.view().discord.state,'off');assert.equal(f.hub.retryTimers.size,0);
 });
 
 test('disconnect while a bot is starting cannot resurrect its connection',async t=>{

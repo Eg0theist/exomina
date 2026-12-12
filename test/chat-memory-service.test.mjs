@@ -1,32 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ChatMemoryTree } from '../desktop/chat-memory-tree.mjs';
 import { ChatMemoryCompactor } from '../desktop/chat-memory-compactor.mjs';
 import { ChatMemoryService } from '../desktop/chat-memory-service.mjs';
 import { attachmentReferences, clipToolHistory, fingerprint, historyObject, historyText, recordableTool, splitHistory, toolResultHistory } from '../desktop/chat-memory-records.mjs';
-import { chatViewBlocks, formatChatView } from '../desktop/chat-memory-context.mjs';
+import {
+  chatMemoryPrompt, chatViewBlocks, formatChatView,
+} from '../desktop/chat-memory-context.mjs';
 import { ConversationTools } from '../desktop/conversation-tools.mjs';
 import {DatabaseSync} from 'node:sqlite';
+import { temporaryDirectory } from './support/temporary-directory.mjs';
 
-const parent = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.verification', 'chat-memory-service-tests');
 const unpack = response => JSON.parse(response.content[0].text);
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 async function fixture(t, options = {}) {
-  await mkdir(parent, { recursive: true });
-  const directory = await mkdtemp(path.join(parent, 'synthetic-'));
+  let service;
+  const directory = await temporaryDirectory(t, 'exomina-chat-memory-service-', {
+    dispose: () => service?.close(),
+  });
   const tree = new ChatMemoryTree(directory, options.treeOptions);
   const settings = { chatMemoryEnabled: true, chatMemorySummaries: true };
   const notifications = [], statuses = [];
   const compactor = options.summarize ? new ChatMemoryCompactor({ tree, available: () => [{ provider: 'codex', model: 'gpt-luna', role: 'light', available: true, efforts: ['low'] }], summarize: options.summarize }) : { notify: chatId => notifications.push(chatId), stats: () => ({ state: 'idle' }), close: async () => {} };
-  const service = new ChatMemoryService({ tree, compactor, settings: () => settings, onStatus: value => statuses.push(value), ...options.serviceOptions });
-  t.after(async () => {
-    await service.close();
-    const target = path.resolve(directory);
-    assert.ok(target.startsWith(parent + path.sep) && path.basename(target).startsWith('synthetic-'));
-    await rm(target, { recursive: true, force: true });
+  service = new ChatMemoryService({
+    tree, compactor, settings: () => settings,
+    onStatus: value => statuses.push(value),
+    ...options.serviceOptions,
   });
   return { tree, service, settings, compactor, notifications, statuses, directory };
 }
@@ -300,7 +300,9 @@ test('failed background summaries preserve the source queue and an over-budget t
   const after = await f.service.prepare(chat), stats = await f.tree.stats('chat');
   assert.ok(calls > 0); assert.ok(stats.jobs.failed > 0); assert.equal(stats.total, chat.messages.length);
   assert.equal(before.usable, false); assert.equal(after.usable, false);
-  assert.equal(after.text.includes('<chat>'), true);
+  const fallback = chatMemoryPrompt({prompt: 'Host context.\n', memoryPlan: after});
+  assert.equal(fallback.treeViewBytes, null);
+  assert.match(fallback.prompt, /recent-message handoff is a preview/);
   assert.match((await f.tree.zoom('chat', 19, 1)).text, /^Reference 19: \/project\/new-19/);
   const attempts = calls; await nextTurn(); await f.service.prepare(chat); await f.compactor.drain();
   assert.equal(calls, attempts, 'Same transcript must not unlock failed helpers repeatedly.');
@@ -478,3 +480,103 @@ test('worker repair rolls back a failed transaction and leaves unrelated running
   assert.equal(f.service.repairFailed,false);assert.equal((await f.tree.stats('chat')).retiredDuplicates,1);
   assert.equal((await f.tree.commitSummary(unrelated,'Unique unrelated user evidence is retained.')).committed,true);
 });
+
+for (const held of ['first read', 'first card']) {
+  test(`follow-up repair stops at shutdown with a held ${held}`, async t => {
+    const f = await fixture(t);
+    const date = '2026-10-28T10:00:00Z';
+    const items = ['First completed answer.', 'Second completed answer.'].map((answer, index) => ({
+      id: 'card-' + index, answer, status: 'answered', finishedAt: date,
+    }));
+    const chats = [{id: 'chat', messages: [{followups: items}]}];
+    const fragment = 'First completed';
+    await f.tree.append('chat', {
+      key: 'followup:card-0:answer:' + fingerprint(fragment) + ':part:0',
+      kind: 'assistant', role: 'assistant', text: fragment, metadata: {followupId: 'card-0'},
+    });
+
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    let treeClosed = false, lateReads = 0, closeSettled = false;
+    const stats = f.tree.stats.bind(f.tree);
+    const append = f.tree.append.bind(f.tree);
+    const close = f.tree.close.bind(f.tree);
+    let holdRead = held === 'first read';
+    f.tree.stats = async id => {
+      if (treeClosed) {
+        lateReads++;
+      }
+      const result = await stats(id);
+      if (holdRead) {
+        holdRead = false;
+        entered.resolve();
+        await release.promise;
+      }
+      return result;
+    };
+    f.tree.append = async (id, event) => {
+      const result = await append(id, event);
+      if (held === 'first card' && event.key === 'followup:card-0:answer:part:0') {
+        entered.resolve();
+        await release.promise;
+      }
+      return result;
+    };
+    f.tree.close = async () => {
+      await close();
+      treeClosed = true;
+    };
+
+    const repair = f.service.repairFollowupHistory(chats);
+    await entered.promise;
+    const recording = f.service.append('chat', {
+      key: 'ordinary', kind: 'user', text: 'Record queued before Close.',
+    });
+    const closing = f.service.close().then(() => { closeSettled = true; });
+    await nextTurn();
+    const settledWhileHeld = closeSettled;
+    release.resolve();
+    const [result] = await Promise.all([repair, recording, closing]);
+    assert.deepEqual({
+      settledWhileHeld, lateReads, result,
+      wakes: f.notifications.filter(id => id === '*').length,
+    }, {
+      settledWhileHeld: false, lateReads: 0,
+      result: {chats: 0, answers: 0, retired: 0, failed: false}, wakes: 0,
+    });
+
+    const reopenedTree = new ChatMemoryTree(f.directory);
+    const reopened = new ChatMemoryService({tree: reopenedTree, settings: () => f.settings});
+    try {
+      const before = (await reopenedTree.originals('chat')).originals;
+      assert.deepEqual(before.map(row => row.text), [
+        fragment,
+        ...(held === 'first card' ? [items[0].answer] : []),
+        'Record queued before Close.',
+      ]);
+      assert.deepEqual(await reopened.repairFollowupHistory(chats), {
+        chats: 1, answers: 2, retired: 1, failed: false,
+      });
+      const {originals: rows} = await reopenedTree.originals('chat');
+      assert.deepEqual(rows.filter(row => row.kind === 'assistant').map(row => row.text),
+        items.map(item => item.answer));
+      assert.equal((await reopenedTree.zoom('chat', 0)).text, items[0].answer);
+      assert.equal((await reopenedTree.audit('chat')).valid, true);
+    } finally {
+      await reopened.close();
+    }
+  });
+}
+
+test('the startup follow-up repair stays idle if called after memory closes', async t => {
+  const f = await fixture(t);
+  await f.service.close();
+  const result = await f.service.repairFollowupHistory([{
+    id: 'chat', messages: [{followups: [{id: 'late', answer: 'Saved answer.'}]}],
+  }]);
+  assert.deepEqual({result, notifications: f.notifications, statuses: f.statuses}, {
+    result: {chats: 0, answers: 0, retired: 0, failed: false},
+    notifications: [], statuses: [],
+  });
+});
+

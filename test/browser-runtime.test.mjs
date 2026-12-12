@@ -11,7 +11,7 @@ function fixture() {
   wc.isDestroyed = () => false;
   wc.stop = () => { wc.stops++; wc.loading = false; };
   wc.executeJavaScript = () => { wc.nativeReads++; return never(); };
-  wc.mainFrame = { executeJavaScript: async () => { wc.frameReads++; return { url: wc.url, title: 'Fixture', text: 'Readable text', elements: [{ selector: '[data-exomina-node="fixture"]' }], readyState: 'interactive' }; } };
+  wc.mainFrame = { executeJavaScript: async () => { wc.frameReads++; return JSON.stringify({ url: wc.url, title: 'Fixture', text: 'Readable text', elements: [{ selector: '[data-exomina-node="fixture"]' }], readyState: 'interactive' }); } };
   wc.capturePage = async () => image;
   wc.throttling = true;
   wc.getBackgroundThrottling = () => wc.throttling;
@@ -162,6 +162,18 @@ test('text-only snapshot does not start native screenshot capture', async () => 
   runtime.close();
 });
 
+for (const payload of ['{broken', 'null', '"not a snapshot"']) {
+  test('invalid serialized snapshot '+payload+' remains unavailable without invented selectors', async () => {
+    const {wc,runtime}=fixture();
+    wc.mainFrame.executeJavaScript=async()=>payload;
+    const result=await runtime.snapshot();
+    assert.equal(data(result).pageRead.available,false);
+    assert.deepEqual(data(result).elements,[]);
+    assert.equal(data(result).screenshot.available,true);
+    runtime.close();
+  });
+}
+
 test('a capture that never settles still returns successful text and selectors', async () => {
   const { wc, runtime } = fixture(); wc.capturePage = never;
   const result = await runtime.snapshot();
@@ -242,7 +254,7 @@ test('browser deadlines handle late rejection and do not execute after prior can
 test('a stable Chromium error page reports its network failure rather than claiming repeated navigation', async () => {
   const {wc,runtime}=fixture();
   runtime.readState=()=>({url:wc.url,title:'Failed page',loading:false,error:'Network access was denied.',errorCode:'ERR_NETWORK_ACCESS_DENIED'});
-  wc.mainFrame.executeJavaScript=async()=>({url:'chrome-error://chromewebdata/',title:'',text:'',elements:[]});
+  wc.mainFrame.executeJavaScript=async()=>JSON.stringify({url:'chrome-error://chromewebdata/',title:'',text:'',elements:[]});
   const result=await runtime.snapshot(undefined,{include_screenshot:false}),page=data(result);
   assert.equal(result.isError,true);assert.equal(page.pageChanged,undefined);assert.equal(page.pageReady,false);
   assert.equal(page.navigationError.code,'ERR_NETWORK_ACCESS_DENIED');assert.equal(page.url,wc.url);assert.deepEqual(page.elements,[]);
@@ -274,4 +286,84 @@ test('a script-blocked plain-text document is read from its response body', asyn
   assert.equal(failed.isError, true);
   assert.equal(data(failed).pageRead.available, false);
   runtime.close(); none.close();
+});
+
+test('include_elements:false omits element collection and adjusts snapshot notice without capturing screenshot', async () => {
+  const { wc, runtime } = fixture();
+  let captured = false;
+  wc.capturePage = async () => { captured = true; return image; };
+  wc.mainFrame.executeJavaScript = async source => {
+    assert.ok(!source.includes('getComputedStyle'), 'snapshotElements must not be embedded when include_elements is false');
+    return JSON.stringify({ url: wc.url, title: 'Fixture', readyState: 'complete', text: 'Body', elements: [], elementsTruncated: false, namesTruncated: false, elementsOmitted: true });
+  };
+  const result = await runtime.snapshot(undefined, { include_screenshot: false, include_elements: false });
+  const page = JSON.parse(result.content[0].text);
+  assert.equal(captured, false);
+  assert.equal(page.elementsOmitted, true);
+  assert.deepEqual(page.elements, []);
+  assert.match(page.notice, /omitted by request/);
+});
+
+test('Council and worker scopes get isolated temporary browser pages without disturbing the parent chat', async () => {
+  const { ChatBrowser } = await import('../desktop/browser-pages.mjs');
+  const { ConnectedBrowser, BrowserChoice } = await import('../desktop/browser-choice.mjs');
+  const emitted = [], saved = [], pages = [];
+  const createPage = (ownerId, emit) => {
+    let url = '', closed = false, cancelled = 0;
+    const page = {
+      ownerId, get closed() { return closed; }, get cancelled() { return cancelled; },
+      state: () => ({ url, title: url || 'Browser', loading: false }),
+      show() {}, setBounds() {}, cancel() { cancelled++; }, close() { closed = true; },
+      async navigate(next) { url = next; emit({ type: 'browser.state', ...page.state() }); return page.state(); },
+      async call(name, input, cid) {
+        assert.equal(cid, 'chat-1');
+        if (name === 'browser_open') { url = input.url; emit({ type: 'browser.state', ...page.state() }); return { content: [{ type: 'text', text: JSON.stringify(page.state()) }] }; }
+        if (name === 'browser_snapshot') return { content: [{ type: 'text', text: JSON.stringify({ url, elements: [] }) }] };
+        throw Error('unexpected ' + name);
+      },
+      definitions: [],
+    };
+    pages.push(page);
+    return page;
+  };
+  const embedded = new ChatBrowser({ createPage, emit: event => emitted.push(event), saveState: async (id, state) => saved.push({ id, state }) });
+  await embedded.call('browser_open', { url: 'https://parent.test' }, 'chat-1');
+  emitted.length = 0; saved.length = 0;
+
+  await embedded.call('browser_open', { url: 'https://seat-a.test' }, 'chat-1', { scope: 'seat-a' });
+  await embedded.call('browser_open', { url: 'https://seat-b.test' }, 'chat-1', { scope: 'seat-b' });
+  const snapA = JSON.parse((await embedded.call('browser_snapshot', {}, 'chat-1', { scope: 'seat-a' })).content[0].text);
+  const snapB = JSON.parse((await embedded.call('browser_snapshot', {}, 'chat-1', { scope: 'seat-b' })).content[0].text);
+  assert.equal(snapA.url, 'https://seat-a.test');
+  assert.equal(snapB.url, 'https://seat-b.test');
+  assert.equal(embedded.state('chat-1').url, 'https://parent.test');
+  assert.equal(embedded.state('chat-1').tabs.length, 1);
+  assert.equal(emitted.filter(e => e.type === 'browser.state').length, 0);
+  assert.equal(saved.length, 0);
+
+  embedded.cancel('chat-1');
+  assert.ok(pages.every(p => p.cancelled === 1));
+  embedded.closeScope('seat-a');
+  assert.equal(pages[1].closed, true);
+  assert.equal(pages[2].closed, false);
+  assert.equal(pages[0].closed, false);
+  embedded.remove('chat-1');
+  assert.equal(pages[2].closed, true);
+
+  // ConnectedBrowser isolates by scope while using parent chat for approvals and closes only used scopes.
+  const bridgeCalls = [], approvals = [];
+  const connected = new ConnectedBrowser({
+    bridge: { status: () => ({ connected: true }), pages: new Map(), cancel() {}, request: async (...args) => { bridgeCalls.push(args); return { content: [{ type: 'text', text: JSON.stringify({ key: args[2] }) }] }; } },
+    approve: async req => { approvals.push(req.conversationId); return true; },
+    getSettings: () => ({ browserEnabled: true }), isActive: id => id === 'chat-1', emit: () => {},
+  });
+  const choice = new BrowserChoice({ embedded, connected, getSource: () => 'connected' });
+  await choice.call('browser_open', { url: 'https://seat-a.test' }, 'chat-1', { scope: 'seat-a' });
+  await choice.call('browser_open', { url: 'https://seat-b.test' }, 'chat-1', { scope: 'seat-b' });
+  assert.deepEqual(approvals, ['chat-1', 'chat-1']);
+  assert.deepEqual(bridgeCalls.map(c => c[2]), ['seat-a', 'seat-b']);
+  choice.closeScope('unused-seat');
+  assert.equal(bridgeCalls.filter(c => c[0] === 'remove').length, 0);
+  choice.closeScope('seat-a');
+  assert.deepEqual(bridgeCalls.filter(c => c[0] === 'remove').map(c => c[2]), ['seat-a']);
 });

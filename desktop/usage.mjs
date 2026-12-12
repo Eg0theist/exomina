@@ -8,7 +8,9 @@ export const USAGE_WARNING_PERCENT = 90;
 const CLAUDE_WINDOWS = { five_hour: '5-hour session', seven_day: 'Weekly', seven_day_oauth_apps: 'Weekly (connected apps)', seven_day_opus: 'Weekly (Opus)', seven_day_sonnet: 'Weekly (Sonnet)', seven_day_overage_included: 'Weekly (extra usage)', overage: 'Extra usage' };
 export const USAGE_STALE_MS = 3 * 60_000;
 export const percentageText = value => `${Math.round(Math.max(0, value) * 10) / 10}%`;
-export const usageStale = (entry, now = Date.now()) => entry?.stale === true || !Number.isFinite(Date.parse(entry?.updatedAt)) || now - Date.parse(entry.updatedAt) > USAGE_STALE_MS || ['error', 'cached'].includes(entry.fetchStatus);
+// An entry read on a slower schedule says how long its figures stay current.
+const staleAfter = entry => Number.isFinite(entry?.staleAfterMs) && entry.staleAfterMs > 0 ? entry.staleAfterMs : USAGE_STALE_MS;
+export const usageStale = (entry, now = Date.now()) => entry?.stale === true || !Number.isFinite(Date.parse(entry?.updatedAt)) || now - Date.parse(entry.updatedAt) > staleAfter(entry) || ['error', 'cached'].includes(entry.fetchStatus);
 
 const percent = (value, fractional = false) => { if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null; const number = Number(value); if (!Number.isFinite(number) || number < 0) return null; return Math.min(100, Math.round(number * (fractional ? 100 : 1) * 10) / 10); };
 const time = value => { if (value === null || value === undefined || value === '') return null; const number = Number(value); const ms = Number.isFinite(number) ? (number < 1e12 ? number * 1000 : number) : Date.parse(value); const date = new Date(ms); return Number.isFinite(date.getTime()) ? date.toISOString() : null; };
@@ -154,18 +156,89 @@ export function museUsage(value={},previous=null){
   return {provider:'muse-code',plan,status:windows.some(w=>w.usedPercent>=100)?'rejected':windows.some(w=>w.usedPercent>=USAGE_WARNING_PERCENT)?'allowed_warning':'allowed',windows,source:'Muse Code subscription limits',reportedAfterRequest:true,fetchStatus:value.fromCache?'cached':'ready',stale:value.fromCache===true,updatedAt:new Date(quota.observedAtMs).toISOString()};
 }
 
+/** Each Gemini usage read starts Google's CLI (a few seconds of work), so
+ * background polls read it at most this often. Refresh reads it at once. */
+export const ANTIGRAVITY_USAGE_INTERVAL_MS = 5 * 60_000;
+const ANTIGRAVITY_PERIODS = [[/\bfive[ -]hour\b|\b5[ -]hour\b/i, '5-hour session', '5h'], [/\bweekly\b/i, 'Weekly', 'weekly'], [/\bdaily\b/i, 'Daily', 'daily'], [/\bmonthly\b/i, 'Monthly', 'monthly']];
+const geminiGroup = group => /^gemini models?$/i.test(group);
+/** Which picker models a limit applies to. Google reports separate allowances
+ * for its Claude/GPT models and for Gemini 4 Argon; spending one of those must
+ * not block Gemini Neon. An unrecognised group blocks nothing. */
+function antigravityScope(group) {
+  if (/claude|gpt/i.test(group)) return ['claude', 'gpt'];
+  if (/argon/i.test(group)) return ['argon'];
+  return geminiGroup(group) ? ['gemini'] : [];
+}
+/** `agy --print /usage` prints one tab-separated row per limit:
+ * group, limit name, percent remaining, reset time (ISO). Google labels most
+ * limits "... Remaining"; the Argon row omits the word but uses the same column
+ * (an untouched account reports 100% there, which cannot mean used). */
+export function parseAntigravityUsage(text) {
+  const windows = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const [group = '', limit = '', value = '', reset = ''] = line.split('\t').map(cell => cell.trim());
+    const match = /^(\d+(?:\.\d+)?)\s*%$/.exec(value);
+    if (!group || !limit || !match) continue;
+    const remaining = Math.min(100, Number(match[1]));
+    const period = ANTIGRAVITY_PERIODS.find(([pattern]) => pattern.test(limit));
+    const id = `${group}:${period?.[2] || limit}`.toLowerCase().replace(/[^a-z0-9:]+/g, '-');
+    if (windows.some(item => item.id === id)) continue;
+    const name = geminiGroup(group) ? 'Gemini' : /claude|gpt/i.test(group) ? 'Claude & GPT' : group;
+    windows.push({ id, label: `${name} · ${period?.[1] || limit}`, usedPercent: Math.round((100 - remaining) * 10) / 10, resetsAt: time(reset), modelScope: antigravityScope(group), primary: geminiGroup(group) });
+  }
+  return windows;
+}
+/** Antigravity limits as Google's CLI reports them; Exomina never estimates them. */
+export function antigravityUsage(value = {}) {
+  const windows = parseAntigravityUsage(value.text);
+  if (!windows.length) return null;
+  const main = windows.some(item => item.primary) ? windows.filter(item => item.primary) : windows;
+  return { provider: 'antigravity', plan: null, status: main.some(item => item.usedPercent >= 100) ? 'rejected' : windows.some(item => item.usedPercent >= USAGE_WARNING_PERCENT) ? 'allowed_warning' : 'allowed', windows, source: 'Google Antigravity limits', fetchStatus: 'ready', staleAfterMs: ANTIGRAVITY_USAGE_INTERVAL_MS + USAGE_STALE_MS, updatedAt: time(value.observedAt) || new Date().toISOString() };
+}
+
 /** Windows past the warning line that have not reset yet. */
 export function usageWarnings(entry, now = Date.now()) {
   return (entry?.windows || []).filter(item => item.usedPercent >= USAGE_WARNING_PERCENT && (!item.resetsAt || Date.parse(item.resetsAt) > now));
 }
 
 export class UsageTracker {
-  constructor({ emit = () => {}, initial = {}, onUpdate = () => {} } = {}) { this.emit = emit; this.onUpdate = onUpdate; this.entries = Object.fromEntries(Object.entries(initial).map(([id, entry]) => [id, { ...entry, fetchStatus: 'cached' }])); }
+  #antigravityReadAt = -Infinity;
+
+  constructor({ emit = () => {}, initial = {}, onUpdate = () => {} } = {}) {
+    this.emit = emit;
+    this.onUpdate = onUpdate;
+    this.entries = Object.fromEntries(Object.entries(initial).map(([id, entry]) => [
+      id, { ...entry, fetchStatus: 'cached' },
+    ]));
+    this.observations = new Map();
+
+    // Transfer the cached age once. Later wall-clock corrections cannot move a poll.
+    const saved = this.entries.antigravity;
+    const lastRead = Math.max(
+      Date.parse(saved?.updatedAt) || 0,
+      Date.parse(saved?.checkedAt) || 0,
+    );
+    const age = Date.now() - lastRead;
+    if (lastRead > 0 && age >= 0) {
+      this.#antigravityReadAt = performance.now() - age;
+    }
+  }
+  antigravityReadAge() {
+    return performance.now() - this.#antigravityReadAt;
+  }
+  // Process-local publication identities: never persisted or sent to the UI.
+  observation(provider) { return this.observations.get(provider); }
   update(provider, raw) {
-    const next = provider === 'claude' ? claudeUsage(raw, this.entries.claude) : provider === 'codex' ? codexUsage(raw, this.entries.codex) : provider === 'muse-code' ? museUsage(raw, this.entries['muse-code']) : null;
+    const next = provider === 'claude' ? claudeUsage(raw, this.entries.claude) : provider === 'codex' ? codexUsage(raw, this.entries.codex) : provider === 'muse-code' ? museUsage(raw, this.entries['muse-code']) : provider === 'antigravity' ? antigravityUsage(raw) : null;
     if (!next) return null;
     const previous = this.entries[provider];
     this.entries[provider] = next;
+    if (provider === 'antigravity') {
+      this.#antigravityReadAt = performance.now();
+    }
+    // Muse returns the previous object when it rejects an older timestamp.
+    // Such a no-op must not retire a still-current metadata read.
+    if (next !== previous) this.observations.set(provider, Symbol());
     // A repeated Muse observation changes fetch status in the UI, not its quota.
     // Avoid serializing the full chat store for the same counters every minute.
     if (provider !== 'muse-code' || !previous || next.updatedAt !== previous.updatedAt || next.plan !== previous.plan || JSON.stringify(next.windows) !== JSON.stringify(previous.windows)) this.onUpdate(this.entries);
@@ -174,6 +247,11 @@ export class UsageTracker {
   }
   /** A signed-out account has no allowance to show; its numbers must not linger. */
   forget(provider) {
+    if (provider === 'antigravity') {
+      this.#antigravityReadAt = -Infinity;
+    }
+    // Retire in-flight reads even when the account has no saved figures yet.
+    this.observations.set(provider, Symbol());
     if (!Object.hasOwn(this.entries, provider)) return false;
     delete this.entries[provider];
     this.onUpdate(this.entries, { immediate: true });
@@ -181,10 +259,17 @@ export class UsageTracker {
     return true;
   }
   refreshing(provider) {
+    const token = Symbol();
+    this.observations.set(provider, token);
     this.entries[provider] = { provider, windows: [], ...this.entries[provider], stale: usageStale(this.entries[provider]), fetchStatus: 'refreshing' };
     this.emit({ type: 'usage', usage: this.snapshot() });
+    return token;
   }
   failed(provider, error) {
+    if (provider === 'antigravity') {
+      this.#antigravityReadAt = performance.now();
+    }
+    this.observations.set(provider, Symbol());
     this.entries[provider] = { provider, windows: [], ...this.entries[provider], stale: true, fetchStatus: 'error', checkedAt: new Date().toISOString(), error: String(error?.message || 'Usage refresh failed.').slice(0, 500) };
     this.emit({ type: 'usage', usage: this.snapshot() });
   }

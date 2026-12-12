@@ -1,3 +1,7 @@
+/** Code on the refusal in work(): the guard refused before anything started, so a
+ * scheduled run can safely be handed back and started after the restart. */
+export const UPDATE_HANDOVER = 'EXOMINA_UPDATE_HANDOVER';
+
 /** Reserve chat/voice preparation before it becomes an active run. An approved
  * update owns the same gate through the runner handshake, so new work cannot
  * slip between the idle check and quitting the application. */
@@ -16,7 +20,7 @@ export class UpdateRestartGuard {
   }
   blockedError() { return Error('Update is waiting: '+this.status().blockers.map(item=>item.message).join(' ')); }
   async work(task) {
-    if(this.handingOver||this.completed)throw Error('Exomina is preparing the approved update. Send this after the app reopens.');
+    if(this.handingOver||this.completed)throw Object.assign(Error('Exomina is preparing the approved update. Send this after the app reopens.'),{code:UPDATE_HANDOVER});
     this.preparing++;
     try { return await task(); }
     finally { this.preparing--;this.settled(); }
@@ -37,10 +41,11 @@ export class UpdateRestartGuard {
 
 /** Counts only live host state. An interactive shell remains open while idle;
  * terminal output cannot reliably prove whether its child programs are idle. */
-export function updateRestartBlockers({quitting=false,replies=0,reflections=0,queued=0,commands=0,terminals=0,analysis=0,followups=0,voice=false,realtime=false,realtimeClosing=0}={}) {
+export function updateRestartBlockers({quitting=false,rnd=0,replies=0,reflections=0,queued=0,commands=0,terminals=0,analysis=0,followups=0,voice=false,realtime=false,realtimeClosing=0}={}) {
   const result=[],add=(kind,count,message)=>{if(count>0)result.push({kind,count,message});};
   add('closing',quitting?1:0,'Exomina is closing.');
   add('replies',replies,`Finish or stop ${replies} active ${replies===1?'reply':'replies'}.`);
+  add('rnd',rnd,'R&D pauses at its checkpoint for the update and continues after the restart.');
   add('reflections',reflections,'Wait for automatic Soul reflection to finish, or pause automatic learning in Settings → Personalisation.');
   add('queued',queued,`Send or remove ${queued} queued ${queued===1?'message':'messages'}.`);
   add('commands',commands,`Finish or stop ${commands} terminal ${commands===1?'command':'commands'}.`);
@@ -78,7 +83,28 @@ export class UpdateInstallAction {
   }
 }
 
+/** Apply update while unattended R&D is working. R&D is the only work the update
+ * may pause on its own: it yields at its checkpoint, stays enabled and continues
+ * after the restart. Every other blocker still refuses the update. */
+export async function applyUpdateAroundBackground({guard,setYield,install,timeoutMs=45000,pollMs=200,now=Date.now,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}) {
+  const kinds=()=>guard.status().blockers.map(item=>item.kind);
+  if(!kinds().includes('rnd'))return install();
+  if(kinds().some(kind=>kind!=='rnd'&&kind!=='terminals'))throw guard.blockedError();
+  setYield(true);
+  try{
+    const until=now()+timeoutMs;
+    while(kinds().includes('rnd')){
+      if(kinds().some(kind=>kind!=='rnd'&&kind!=='terminals'))throw guard.blockedError();
+      if(now()>=until)throw Error('R&D did not reach its checkpoint in time. Pause it under R&D, then apply the update again.');
+      await sleep(pollMs);
+    }
+    const result=await install();
+    if(result?.restarting!==true)setYield(false);
+    return result;
+  }catch(error){setYield(false);throw error;}
+}
+
 export const VOICE_START_METHODS=new Set([
-  'voice.listen','voice.speak','voice.realtime.prepare','voice.realtime.start',
+  'voice.listen','voice.speak','voice.local.install','voice.local.transcribe','voice.realtime.prepare','voice.realtime.start',
   'voice.realtime.preview.prepare','voice.realtime.preview.start','voice.realtime.preview.sample',
 ]);

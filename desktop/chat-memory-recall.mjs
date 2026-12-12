@@ -14,7 +14,15 @@ export function isConcrete(term) {
 
 /** The most telling terms in the recent messages, newest weighing most. */
 export function recallTerms(messages, { maxTerms = MAX_TERMS } = {}) {
-  const recent = (messages || []).filter(message => ['user', 'assistant'].includes(message?.role)).slice(-RECENT_MESSAGES);
+  const recent = [];
+  const last = (messages?.length ?? 0) - 1;
+  for (let index = last; index >= 0 && recent.length < RECENT_MESSAGES; index--) {
+    const message = messages[index];
+    const role = message?.role;
+    if (role === 'user' || role === 'assistant') {
+      recent.unshift(message);
+    }
+  }
   const scores = new Map();
   recent.forEach((message, index) => {
     const weight = 1 + index / Math.max(1, recent.length);

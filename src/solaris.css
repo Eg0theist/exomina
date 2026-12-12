@@ -1,0 +1,457 @@
+/* Solaris: path-traced Cycles 3D Coastal Water Sanctuary + live Orrery orbital telemetry
+   + organically integrated basalt-and-bronze Sanctuary, Mind, and Chat surfaces.
+   Strictly Exomina theme tokens (no hex literals) and attribute-driven state selectors. */
+
+/* ---------- Normal HUD-on mode: smoked basalt louvers & brushed-bronze hairlines ---------- */
+[data-theme="solaris"] .main-shell{position:relative;isolation:isolate;overflow:hidden;background:var(--t-ground)}
+[data-theme="solaris"] .main-shell>.chat-page,[data-theme="solaris"] .main-shell>.topbar,[data-theme="solaris"] .main-shell>.content-page{position:relative;z-index:1}
+[data-theme="solaris"] .chat-page{background:transparent}
+[data-theme="solaris"] .sidebar{
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-ground) 90%,transparent),color-mix(in oklab,var(--t-ground) 95%,var(--t-accent) 2%));
+  border-right-color:color-mix(in oklab,var(--t-accent) 16%,transparent);
+}
+[data-theme="solaris"] .topbar{
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-ground) 84%,transparent),color-mix(in oklab,var(--t-ground) 64%,transparent));
+  border-bottom-color:color-mix(in oklab,var(--t-accent) 14%,transparent);
+}
+[data-theme="solaris"] .message.assistant{
+  background:linear-gradient(135deg,color-mix(in oklab,var(--t-ground) 84%,transparent),color-mix(in oklab,var(--t-ground) 72%,transparent));
+  border-color:color-mix(in oklab,var(--t-accent) 16%,transparent);
+}
+[data-theme="solaris"] .composer{
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-ground) 76%,transparent),color-mix(in oklab,var(--t-ground) 88%,transparent));
+  border-color:color-mix(in oklab,var(--t-accent) 24%,transparent);
+}
+
+/* ---------- Cinema stage & organic curved-gallery reading alcove ---------- */
+.solaris{display:contents;pointer-events:none}
+.solaris-stage{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;opacity:.42;transition:opacity .55s ease}
+.solaris-stage .scene-video{position:absolute;inset:0;opacity:1}
+.solaris-canvas{position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%;pointer-events:none}
+/* Soft, organically feathered shadow alcove over the curved right stone wall and left colonnade edge:
+   keeps the Orrery, oculus beam, ocean horizon, and golden wall caustics alive while letting text read effortlessly. */
+.solaris-scrim{
+  position:absolute;inset:0;z-index:2;pointer-events:none;opacity:0;transition:opacity .45s ease;
+  background:
+    linear-gradient(90deg,color-mix(in oklab,var(--t-ground) 44%,transparent) 0%,color-mix(in oklab,var(--t-ground) 18%,transparent) 15%,transparent 28%,transparent 52%,color-mix(in oklab,var(--t-ground) 36%,transparent) 64%,color-mix(in oklab,var(--t-ground) 58%,transparent) 82%,color-mix(in oklab,var(--t-ground) 66%,transparent) 100%),
+    linear-gradient(180deg,color-mix(in oklab,var(--t-ground) 32%,transparent) 0%,transparent 13%,transparent 86%,color-mix(in oklab,var(--t-ground) 44%,transparent) 100%);
+}
+[data-theme="solaris"] [data-hud="hidden"] .main-shell{background:var(--t-ground)}
+[data-theme="solaris"] [data-hud="hidden"] .solaris-stage{opacity:1}
+[data-theme="solaris"] [data-hud="hidden"] .solaris[data-view="mind"] .solaris-scrim,
+[data-theme="solaris"] [data-hud="hidden"] .solaris[data-view="chat"] .solaris-scrim{opacity:1}
+.solaris[data-view="sanctuary"] .solaris-scrim{display:none;opacity:0}
+[data-theme="solaris"] [data-hud="hidden"] .feature-loop-toggle{display:none}
+[data-theme="solaris"] [data-hud="hidden"] .hud-pulse{display:none}
+[data-theme="solaris"] [data-hud="hidden"] .chat-page{background:transparent;padding-top:max(82px,8.8vh);box-sizing:border-box}
+[data-theme="solaris"] [data-hud="hidden"] .chat-page.is-home{justify-content:flex-end;overflow:hidden}
+[data-theme="solaris"] [data-hud="hidden"] .chat-page.is-home .chat-scroll{flex:1 1 auto;min-height:0;overflow:hidden}
+[data-theme="solaris"] [data-hud="hidden"] .chat-page.is-home .standard-home{display:none}
+[data-theme="solaris"] [data-hud="hidden"] .chat-page.is-home .composer-region{max-width:none;padding-bottom:3.6vh}
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="mind"] .chat-scroll,
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="sanctuary"] .chat-scroll{overflow:hidden;display:flex;flex-direction:column;min-height:0}
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="sanctuary"] .chat-scroll{pointer-events:none}
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="mind"] .chat-scroll>.messages,
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="sanctuary"] .chat-scroll>.messages{display:none}
+
+/* Smooth architectural scroll fade for Chat view so messages emerge organically out of stone shadow */
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="chat"] .chat-scroll{
+  scrollbar-width:thin;
+  scrollbar-color:color-mix(in oklab,var(--t-accent) 26%,transparent) transparent;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0%,black 7%,black 93%,transparent 100%);
+  mask-image:linear-gradient(to bottom,transparent 0%,black 7%,black 93%,transparent 100%);
+}
+
+/* ---------- Whisper-quiet top-right view switcher ---------- */
+.solaris-switch{
+  position:absolute;z-index:4;top:max(48px,4.8vh);right:4.5vw;
+  display:flex;align-items:center;gap:16px;pointer-events:auto;
+  padding-bottom:5px;
+  border-bottom:1px solid color-mix(in oklab,var(--t-accent) 12%,transparent);
+  opacity:.56;transition:opacity .25s ease,border-color .25s ease;
+}
+.solaris[data-view="sanctuary"] .solaris-switch{opacity:.42;border-bottom-color:transparent}
+.solaris-switch:hover,.solaris-switch:focus-within,.solaris[data-mode="waiting"] .solaris-switch{
+  opacity:1;border-bottom-color:color-mix(in oklab,var(--t-accent) 20%,transparent);
+}
+.solaris-switch button{position:relative;padding:4px 2px;font:500 12px/1 var(--reading-font);letter-spacing:.04em;color:var(--text-3);background:none;border:0;cursor:pointer;transition:color .2s}
+.solaris-switch button:hover:not(:disabled){color:var(--t-ink)}
+.solaris-switch button[aria-pressed="true"]{color:var(--t-ink)}
+.solaris-switch button[aria-pressed="true"]::after{content:"";position:absolute;left:-2px;right:-2px;bottom:-6px;height:1.5px;border-radius:2px;background:linear-gradient(90deg,transparent,var(--t-accent) 25%,var(--t-accent) 75%,transparent);box-shadow:0 0 12px color-mix(in oklab,var(--t-accent) 75%,transparent)}
+.solaris-switch button:disabled{opacity:.38;cursor:default}
+.solaris-switch button:focus-visible{outline:2px solid var(--t-accent);outline-offset:4px;border-radius:3px}
+.solaris-alert-tag{font:500 11.5px/1 var(--reading-font);color:var(--t-warn);letter-spacing:.02em}
+
+/* ---------- Parallel Task Constellation (Mind view left edge) ---------- */
+.solaris-constellation{position:absolute;z-index:3;left:3.6vw;top:6.5vh;width:clamp(220px,22vw,340px);max-height:54vh;overflow:auto;scrollbar-width:none;pointer-events:auto}
+.solaris-tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.solaris-tasks li{position:relative;display:flex;align-items:flex-start;gap:4px;padding:6px 6px 6px 12px;border-left:1.5px solid color-mix(in oklab,var(--lane,var(--t-accent)) 28%,transparent);transition:border-color .22s,opacity .22s}
+.solaris-tasks li:not([data-focused]){opacity:.66}
+.solaris-tasks li:hover,.solaris-tasks li[data-focused]{opacity:1;border-left-color:var(--lane,var(--t-accent))}
+.solaris-tasks li[data-state="waiting"]{border-left-color:var(--t-warn);opacity:1}
+.solaris-tasks li[data-state="failed"]{border-left-color:var(--t-danger)}
+.solaris-task-btn{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;padding:0;text-align:left;background:none;border:0;color:var(--t-ink);cursor:pointer}
+.solaris-task-top{display:flex;align-items:center;gap:8px;min-width:0}
+.solaris-task-top strong{flex:1;min-width:0;font:500 13px/1.3 var(--reading-font);color:var(--t-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 12px var(--t-ground)}
+.solaris-task-top time{flex-shrink:0;font:11px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--text-3);font-variant-numeric:tabular-nums}
+.solaris-task-gist{font:12px/1.45 var(--reading-font);color:color-mix(in oklab,var(--t-ink) 64%,transparent);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 1px 10px var(--t-ground)}
+.solaris-task-open{flex-shrink:0;width:22px;height:22px;display:grid;place-items:center;border:0;border-radius:999px;background:none;color:var(--text-3);opacity:0;cursor:pointer;transition:opacity .18s,color .18s}
+.solaris-tasks li:hover .solaris-task-open,.solaris-task-open:focus-visible{opacity:1}
+.solaris-task-open:hover{color:var(--t-accent)}
+
+/* Shared subtle state dot */
+.solaris-dot{width:7px;height:7px;flex-shrink:0;border-radius:50%;background:color-mix(in oklab,var(--lane,var(--t-accent)) 85%,var(--t-ink));box-shadow:0 0 10px color-mix(in oklab,var(--lane,var(--t-accent)) 65%,transparent)}
+.solaris-dot[data-state="active"]{animation:solaris-pulse 2.4s ease-in-out infinite}
+.solaris-dot[data-state="waiting"]{background:var(--t-warn);box-shadow:0 0 14px color-mix(in oklab,var(--t-warn) 80%,transparent);animation:solaris-pulse 1.5s ease-in-out infinite}
+.solaris-dot[data-state="done"]{background:transparent;border:1.5px solid var(--t-leaf);box-shadow:none}
+.solaris-dot[data-state="failed"]{background:var(--t-danger);box-shadow:0 0 10px color-mix(in oklab,var(--t-danger) 70%,transparent)}
+.solaris-dot[data-state="idle"]{background:color-mix(in oklab,var(--t-ink) 32%,transparent);box-shadow:none}
+
+/* Bottom-left whisper R&D + allowance filament (Mind view) */
+.solaris-rnd{position:absolute;z-index:3;left:3.6vw;bottom:4.8vh;width:clamp(220px,22vw,340px);pointer-events:auto;display:flex;flex-direction:column;gap:8px;opacity:.76;transition:opacity .22s}
+.solaris-rnd:hover,.solaris-rnd:focus-within{opacity:1}
+.solaris-rnd-row{display:flex;flex-direction:column;gap:3px}
+.solaris-rnd-link{display:flex;flex-direction:column;gap:2px;padding:0;text-align:left;background:none;border:0;cursor:pointer;color:var(--t-ink)}
+.solaris-rnd-kicker{font:500 10.5px/1.3 ui-monospace,"Cascadia Mono",Consolas,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--t-leaf)}
+.solaris-rnd-link strong{font:450 13.5px/1.35 var(--reading-font);color:var(--t-ink);text-shadow:0 1px 12px var(--t-ground)}
+.solaris-rnd-link:hover strong{color:var(--t-accent)}
+.solaris-rnd-counts{font:11.5px/1.4 var(--reading-font);color:var(--text-2);text-shadow:0 1px 10px var(--t-ground)}
+.solaris-allowance{display:flex;flex-direction:column;gap:4px}
+.solaris-allowance span{font:10.5px/1.3 ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--text-2);font-variant-numeric:tabular-nums;text-shadow:0 1px 10px var(--t-ground)}
+.solaris-bar{position:relative;height:2px;width:100%;border-radius:2px;background:color-mix(in oklab,var(--t-ink) 14%,transparent);overflow:visible}
+.solaris-bar-fill{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,var(--t-leaf),var(--t-accent))}
+.solaris-bar-reserve{position:absolute;top:-3px;width:1.5px;height:8px;background:var(--t-warn);opacity:.85}
+
+/* ---------- The Living Mind: editorial Chain-of-Thought recessed into the caustic gallery ---------- */
+.solaris-mind{position:relative;z-index:2;display:flex;flex-direction:column;min-height:0;flex:1;width:min(680px,46vw);margin:0 4.5vw 0 auto;box-sizing:border-box;color:var(--t-ink);pointer-events:auto}
+.solaris-mind-head{
+  flex:0 0 auto;display:flex;flex-direction:column;gap:5px;padding:0 0 14px;
+  border-bottom:1px solid transparent;
+  border-image:linear-gradient(90deg,color-mix(in oklab,var(--t-accent) 26%,transparent),color-mix(in oklab,var(--t-accent) 8%,transparent) 65%,transparent) 1;
+}
+.solaris-mind-title{display:flex;align-items:center;gap:10px;min-width:0}
+.solaris-mind-title h1{margin:0;min-width:0;flex:0 1 auto;font:480 18px/1.25 var(--reading-font);letter-spacing:-.015em;color:var(--t-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 14px var(--t-ground)}
+.solaris-state-word{flex-shrink:0;font:500 11.5px/1 var(--reading-font);letter-spacing:.03em;color:var(--t-accent)}
+.solaris-mind[data-waiting] .solaris-state-word{color:var(--t-warn)}
+.solaris-mind:not([data-live]):not([data-waiting]) .solaris-state-word{color:var(--text-3)}
+.solaris-elapsed{margin-left:auto;flex-shrink:0;font:11.5px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--text-3);font-variant-numeric:tabular-nums}
+.solaris-mind-meta{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-height:16px}
+.solaris-whisper-verb{font:12px/1.3 var(--reading-font);font-style:italic;color:color-mix(in oklab,var(--t-accent) 76%,var(--text-3))}
+.solaris-plan-pill{font:11.5px/1.35 var(--reading-font);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:440px}
+.solaris-link{margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:0;background:none;border:0;font:12px/1 var(--reading-font);color:var(--t-accent);cursor:pointer;opacity:.85}
+.solaris-link:hover{opacity:1}
+
+.solaris-seal{flex:0 0 auto;display:flex;align-items:baseline;gap:10px;margin:12px 0 0;padding:8px 12px;border-left:1.5px solid var(--t-leaf);background:linear-gradient(90deg,color-mix(in oklab,var(--t-leaf) 12%,transparent),transparent 80%);font:13px/1.4 var(--reading-font);animation:solaris-arrive .5s ease-out both}
+.solaris-seal[data-status="error"]{border-left-color:var(--t-danger);background:linear-gradient(90deg,color-mix(in oklab,var(--t-danger) 14%,transparent),transparent 80%)}
+.solaris-seal strong{font-weight:600;color:var(--t-leaf)}
+.solaris-seal[data-status="error"] strong{color:var(--t-danger)}
+.solaris-seal span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--t-ink)}
+.solaris-seal time{font:11px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--text-3)}
+
+.solaris-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in oklab,var(--t-accent) 28%,transparent) transparent;padding:22px 12px 18px 8px;-webkit-mask-image:linear-gradient(to bottom,transparent,black 7%,black 93%,transparent);mask-image:linear-gradient(to bottom,transparent,black 7%,black 93%,transparent)}
+.solaris-scroll:focus-visible{outline:none}
+.solaris-chain{list-style:none;margin:0;padding:4px 0 12px 22px;border-left:1px solid color-mix(in oklab,var(--t-accent) 18%,transparent);display:flex;flex-direction:column;gap:20px}
+.solaris-item{position:relative;transition:opacity .3s ease;animation:solaris-arrive .45s ease-out both}
+.solaris-item.fade-older{opacity:.58}
+.solaris-item.fade-recent{opacity:.82}
+.solaris-item.fade-fresh,.solaris-item:hover{opacity:1}
+
+/* Node mark along the vertical bronze-and-crystal chain thread */
+.solaris-item::before{content:"";position:absolute;left:-25.5px;top:7px;width:6px;height:6px;border-radius:50%;background:var(--t-ground);border:1.5px solid color-mix(in oklab,var(--t-accent) 52%,var(--t-ink) 18%);box-sizing:border-box}
+.solaris-item.is-live::before{background:var(--t-info);border-color:var(--t-info);box-shadow:0 0 12px var(--t-info);animation:solaris-pulse 2.2s ease-in-out infinite}
+.solaris-item.is-reply::before,.solaris-item.is-update::before{background:var(--t-accent);border-color:var(--t-accent);box-shadow:0 0 10px color-mix(in oklab,var(--t-accent) 65%,transparent)}
+.solaris-item.is-problem::before{background:var(--t-danger);border-color:var(--t-danger)}
+.solaris-item.is-done::before{background:var(--t-leaf);border-color:var(--t-leaf)}
+
+/* Whisper beads representing silent background actions between thoughts */
+.solaris-beads{display:flex;align-items:center;gap:5px;margin:0 0 8px;opacity:.45}
+.solaris-beads i{width:3px;height:3px;border-radius:50%;background:var(--t-accent)}
+
+.solaris-thought-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 5px}
+.solaris-thought-head h2{margin:0;font:560 15px/1.38 var(--reading-font);letter-spacing:-.01em;color:var(--t-ink);text-shadow:0 1px 12px var(--t-ground)}
+.solaris-thought-head time{flex-shrink:0;font:11px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--text-3);font-variant-numeric:tabular-nums}
+.solaris-prose{font:380 calc(var(--reading-size,15px) * 1.02)/1.7 var(--reading-font);color:color-mix(in oklab,var(--t-ink) 86%,transparent);text-shadow:0 1px 12px var(--t-ground);overflow-wrap:anywhere}
+.solaris-prose p{margin:0 0 10px}
+.solaris-prose p:last-child{margin-bottom:0}
+.solaris-prose strong{font-weight:580;color:var(--t-ink)}
+.solaris-prose code{font-size:.88em;padding:1px 5px;border-radius:4px;background:color-mix(in oklab,var(--t-accent) 9%,transparent);border:1px solid color-mix(in oklab,var(--t-accent) 14%,transparent)}
+.solaris-thinking-cue{display:inline-flex;align-items:center;gap:8px;margin:0;font:14px/1.5 var(--reading-font);font-style:italic;color:var(--t-accent)}
+
+/* Crystallized Answer block inside the Mind stream: seamless warm-bronze light veil, no hard box */
+.solaris-crystal{
+  position:relative;padding:14px 18px;
+  border-left:1.5px solid color-mix(in oklab,var(--t-accent) 72%,transparent);
+  background:linear-gradient(100deg,color-mix(in oklab,var(--t-accent) 10%,transparent),color-mix(in oklab,var(--t-ground) 30%,transparent) 58%,transparent 96%);
+}
+.solaris-crystal::before{
+  content:"";position:absolute;left:0;top:0;right:24%;height:1px;pointer-events:none;
+  background:linear-gradient(90deg,color-mix(in oklab,var(--t-accent) 42%,transparent),transparent);
+}
+.solaris-crystal-tag{display:block;margin:0 0 7px;font:500 10px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--t-accent)}
+.solaris-crystal-prose{font:410 calc(var(--reading-size,15px) * 1.06)/1.74 var(--reading-font);color:var(--t-ink);text-shadow:0 1px 14px var(--t-ground);overflow-wrap:anywhere}
+.solaris-crystal-prose p{margin:0 0 10px}
+.solaris-crystal-prose p:last-child{margin-bottom:0}
+
+.solaris-problem{margin:0;padding:8px 12px;border-left:1.5px solid var(--t-danger);background:linear-gradient(90deg,color-mix(in oklab,var(--t-danger) 12%,transparent),transparent 85%);font:13.5px/1.5 var(--reading-font);color:var(--t-danger)}
+.solaris-item.is-done{display:flex;align-items:baseline;gap:10px;font:12.5px/1.4 var(--reading-font);color:var(--t-leaf)}
+.solaris-item.is-done[data-status="error"]{color:var(--t-danger)}
+.solaris-item.is-done time{font:11px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--text-3)}
+
+.solaris-quiet{margin-top:16vh;max-width:440px}
+.solaris-quiet-lead{margin:0 0 8px;font:360 22px/1.35 var(--reading-font);letter-spacing:-.02em;color:color-mix(in oklab,var(--t-ink) 82%,transparent);text-shadow:0 1px 14px var(--t-ground)}
+.solaris-quiet-sub{margin:0;font:14px/1.65 var(--reading-font);color:var(--text-3);text-shadow:0 1px 12px var(--t-ground)}
+
+.solaris-mind-foot{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;padding:8px 0 2px}
+.solaris-offline{font:11.5px/1.4 var(--reading-font);color:var(--t-warn)}
+.solaris-follow{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;border:1px solid color-mix(in oklab,var(--t-accent) 34%,transparent);background:color-mix(in oklab,var(--t-ground) 64%,transparent);font:11.5px/1 var(--reading-font);color:var(--t-accent);cursor:pointer}
+.solaris-follow:hover{border-color:var(--t-accent)}
+
+/* ---------- Organically sculpted Chat & Answer window (no-HUD Chat view) ---------- */
+[data-theme="solaris"] [data-hud="hidden"] .messages{
+  max-width:min(680px,46vw);margin:0 4.5vw 0 auto;padding:5.5vh 12px 34px 4px;
+}
+[data-theme="solaris"] [data-hud="hidden"] .message{margin:0 0 36px}
+/* Assistant answers: feathered bronze light spine + luminous crystal node, warm-ivory prose cast over dark basalt */
+[data-theme="solaris"] [data-hud="hidden"] .messages .message.assistant{
+  position:relative;padding:2px 0 2px 24px;
+  background:linear-gradient(100deg,color-mix(in oklab,var(--t-accent) 4%,transparent),transparent 55%);
+}
+[data-theme="solaris"] [data-hud="hidden"] .message.assistant::before{
+  left:0;top:0;bottom:0;width:1.5px;border-radius:2px;opacity:.82;
+  background:linear-gradient(180deg,transparent,var(--t-accent) 14%,color-mix(in oklab,var(--t-accent) 32%,transparent) 82%,transparent);
+  box-shadow:0 0 12px color-mix(in oklab,var(--t-accent) 28%,transparent);
+}
+[data-theme="solaris"] [data-hud="hidden"] .message.assistant.is-streaming::before{
+  background:linear-gradient(180deg,transparent,var(--t-info) 45%,var(--t-accent) 85%,transparent);
+  box-shadow:0 0 16px color-mix(in oklab,var(--t-info) 55%,transparent);
+}
+[data-theme="solaris"] [data-hud="hidden"] .message.assistant.is-streaming::after{
+  height:1px;width:44%;margin-top:14px;
+  background:linear-gradient(90deg,transparent,var(--t-accent),var(--t-info),transparent);
+}
+[data-theme="solaris"] [data-hud="hidden"] .message.assistant .message-content{
+  color:color-mix(in oklab,var(--t-ink) 92%,transparent);
+  text-shadow:0 1px 14px var(--t-ground),0 0 28px color-mix(in oklab,var(--t-ground) 72%,transparent);
+}
+[data-theme="solaris"] [data-hud="hidden"] .message.assistant .message-content pre,
+[data-theme="solaris"] [data-hud="hidden"] .message.assistant .message-content table{
+  background:color-mix(in oklab,var(--t-ground) 62%,transparent);
+  border:0;border-top:1px solid color-mix(in oklab,var(--t-accent) 20%,transparent);
+  border-bottom:1px solid color-mix(in oklab,var(--t-accent) 14%,transparent);
+  border-radius:4px;
+}
+[data-theme="solaris"] [data-hud="hidden"] .message.assistant .message-content blockquote{
+  border-left:1.5px solid color-mix(in oklab,var(--t-accent) 52%,transparent);
+  color:color-mix(in oklab,var(--t-ink) 78%,transparent);
+}
+/* User prompts: engraved champagne-bronze margin note with a feathered bronze hairline underneath, zero chat bubble */
+[data-theme="solaris"] [data-hud="hidden"] .message.user{margin-bottom:26px}
+[data-theme="solaris"] [data-hud="hidden"] .user-bubble{
+  position:relative;padding:0 0 10px;max-width:min(82%,560px);
+  background:none;border:0;border-radius:0;box-shadow:none;
+}
+[data-theme="solaris"] [data-hud="hidden"] .user-bubble::after{
+  content:"";position:absolute;right:0;bottom:0;width:min(220px,68%);height:1px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,color-mix(in oklab,var(--t-accent) 36%,transparent));
+}
+[data-theme="solaris"] [data-hud="hidden"] .user-bubble .message-content{
+  font-size:14px;font-style:normal;letter-spacing:.005em;
+  color:color-mix(in oklab,var(--t-accent) 72%,var(--t-ink) 28%);
+  text-shadow:0 1px 14px var(--t-ground);
+}
+[data-theme="solaris"] [data-hud="hidden"] .user-bubble .message-content>:first-child::before{
+  content:"› ";opacity:.68;color:var(--t-accent);
+}
+/* Interactive question cards inside no-HUD Solaris match the basalt-and-bronze sanctuary */
+[data-theme="solaris"] [data-hud="hidden"] .question-card,
+[data-theme="solaris"] [data-hud="hidden"] .live-followup{
+  border-radius:10px;
+  background:linear-gradient(180deg,color-mix(in oklab,var(--t-ground) 76%,transparent),color-mix(in oklab,var(--t-ground) 86%,transparent));
+  border:1px solid color-mix(in oklab,var(--t-accent) 26%,transparent);
+  box-shadow:0 16px 42px color-mix(in oklab,var(--t-shadow) 55%,transparent);
+}
+
+/* ---------- Organically integrated Basalt & Bronze Writing Rail (Composer across all no-HUD views) ---------- */
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer-region{
+  width:min(680px,46vw);max-width:none;margin:0 4.5vw 0 auto;padding:10px 0 3.6vh;
+}
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer{
+  position:relative;border-radius:0;padding:11px 6px 11px 10px;
+  background:linear-gradient(90deg,transparent,color-mix(in oklab,var(--t-ground) 38%,transparent) 10%,color-mix(in oklab,var(--t-ground) 48%,transparent) 90%,transparent);
+  border:0;box-shadow:none;opacity:.82;
+  transition:opacity .28s ease,background .28s ease;
+}
+/* Feathered golden architectural catchlights along the top & bottom bronze inlays (zero hard box corners) */
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer::before,
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer::after{
+  content:"";position:absolute;left:0;right:0;height:1px;pointer-events:none;transition:opacity .28s ease;
+}
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer::before{
+  top:0;opacity:.62;
+  background:linear-gradient(90deg,transparent,color-mix(in oklab,var(--t-accent) 44%,transparent) 18%,color-mix(in oklab,var(--t-accent) 78%,var(--t-ink) 12%) 50%,color-mix(in oklab,var(--t-accent) 44%,transparent) 82%,transparent);
+}
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer::after{
+  bottom:0;opacity:.36;
+  background:linear-gradient(90deg,transparent,color-mix(in oklab,var(--t-accent) 32%,transparent) 20%,color-mix(in oklab,var(--t-accent) 42%,transparent) 80%,transparent);
+}
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer:is(:hover,:focus-within,.is-running){
+  opacity:1;border:0;box-shadow:none;
+  background:linear-gradient(90deg,transparent,color-mix(in oklab,var(--t-ground) 58%,transparent) 8%,color-mix(in oklab,var(--t-ground) 66%,transparent) 92%,transparent);
+}
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer:is(:hover,:focus-within,.is-running)::before{opacity:1}
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer:is(:hover,:focus-within,.is-running)::after{opacity:.72}
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer textarea[aria-label="Message"]{
+  color:var(--t-ink);text-shadow:0 1px 12px var(--t-ground);
+}
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer textarea[aria-label="Message"]::placeholder{
+  color:color-mix(in oklab,var(--t-ink) 44%,transparent);
+}
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer .send-button{
+  background:color-mix(in oklab,var(--t-ground) 56%,transparent);
+  color:var(--t-accent);
+  border:1px solid color-mix(in oklab,var(--t-accent) 34%,transparent);
+  box-shadow:0 0 14px color-mix(in oklab,var(--t-accent) 14%,transparent);
+  transition:border-color .2s,background .2s,color .2s,box-shadow .2s;
+}
+[data-theme="solaris"] [data-hud="hidden"].app-frame .composer .send-button:hover:not(:disabled){
+  background:color-mix(in oklab,var(--t-accent) 18%,var(--t-ground));
+  border-color:var(--t-accent);
+  color:var(--t-ink);
+  box-shadow:0 0 18px color-mix(in oklab,var(--t-accent) 34%,transparent);
+}
+
+/* ---------- Sanctuary pure visual mode: whisper-minimal telemetry & floor-aligned bronze rail ---------- */
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="sanctuary"] .composer-region{
+  width:min(390px,32vw);max-width:min(390px,32vw);margin:0 3.8vw 0 auto;padding:0 0 3.2vh;
+}
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="sanctuary"] .composer{
+  padding:8px 6px 8px 10px;opacity:.56;
+  background:transparent;
+}
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="sanctuary"] .composer::before{opacity:0}
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="sanctuary"] .composer::after{opacity:.52}
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="sanctuary"] .composer:is(:hover,:focus-within){
+  opacity:1;
+  background:linear-gradient(90deg,transparent,color-mix(in oklab,var(--t-ground) 56%,transparent) 10%,color-mix(in oklab,var(--t-ground) 64%,transparent) 90%,transparent);
+}
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="sanctuary"] .composer:is(:hover,:focus-within)::before{opacity:.65}
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="sanctuary"] .composer:is(:hover,:focus-within)::after{opacity:1}
+
+/* Sanctuary single whisper line: frameless museum typography anchored over the dark basalt foreground */
+.solaris-whisper{
+  position:absolute;z-index:4;left:3.6vw;bottom:4.0vh;max-width:min(560px,48vw);
+  display:flex;align-items:center;gap:12px;pointer-events:auto;
+  transition:opacity .3s ease;
+}
+.solaris-whisper[data-idle]{opacity:.46}
+.solaris-whisper[data-idle]:hover{opacity:.92}
+.solaris-whisper-btn{
+  min-width:0;display:inline-flex;align-items:center;gap:8px;padding:4px 0;
+  background:none;border:0;color:var(--t-ink);cursor:pointer;text-align:left;
+  font:420 13px/1.3 var(--reading-font);text-shadow:0 1px 14px var(--t-ground),0 0 24px var(--t-ground);
+  transition:color .2s;
+}
+.solaris-whisper-btn:hover strong,.solaris-whisper-btn:hover .solaris-whisper-note{color:var(--t-accent)}
+.solaris-whisper-btn:focus-visible{outline:2px solid var(--t-accent);outline-offset:4px;border-radius:4px}
+.solaris-whisper-btn strong{flex-shrink:0;max-width:210px;font-weight:540;color:var(--t-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.solaris-whisper-btn.is-seal strong{color:var(--t-leaf)}
+.solaris-whisper-btn.is-seal[data-status="error"] strong{color:var(--t-danger)}
+.solaris-whisper-sep{flex-shrink:0;color:var(--text-3);opacity:.7}
+.solaris-whisper-note{min-width:0;flex:1 1 auto;color:color-mix(in oklab,var(--t-ink) 74%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.solaris-whisper-btn time{flex-shrink:0;font:11px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--text-3);font-variant-numeric:tabular-nums}
+.solaris-whisper-btn.is-quiet span{letter-spacing:.06em;font-size:12px;color:var(--text-2)}
+
+/* Tiny clickable orbital index pips for parallel tasks */
+.solaris-pips{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;padding-left:6px;border-left:1px solid color-mix(in oklab,var(--t-ink) 14%,transparent)}
+.solaris-pip{
+  width:7px;height:7px;padding:0;border-radius:50%;border:0;cursor:pointer;
+  background:color-mix(in oklab,var(--lane,var(--t-accent)) 62%,transparent);
+  opacity:.52;transition:transform .2s,opacity .2s,box-shadow .2s;
+}
+.solaris-pip[data-state="done"]{background:transparent;border:1.5px solid var(--t-leaf)}
+.solaris-pip[data-state="waiting"]{background:var(--t-warn);opacity:1}
+.solaris-pip:hover,.solaris-pip[aria-pressed="true"]{
+  opacity:1;transform:scale(1.28);
+  background:var(--lane,var(--t-accent));
+  box-shadow:0 0 10px color-mix(in oklab,var(--lane,var(--t-accent)) 80%,transparent);
+}
+.solaris-pip[data-state="done"][aria-pressed="true"]{background:var(--t-leaf)}
+.solaris-pip:focus-visible{outline:2px solid var(--t-accent);outline-offset:3px}
+
+/* Whisper-minimal R&D horizon filament in Sanctuary mode */
+.solaris-rnd-mini{
+  position:absolute;z-index:4;left:3.6vw;bottom:8.6vh;
+  display:inline-flex;align-items:center;gap:8px;padding:3px 0;
+  background:none;border:0;cursor:pointer;pointer-events:auto;
+  opacity:.58;transition:opacity .22s ease;
+  text-shadow:0 1px 12px var(--t-ground);
+}
+.solaris-rnd-mini:hover,.solaris-rnd-mini:focus-visible{opacity:1}
+.solaris-rnd-mini:focus-visible{outline:2px solid var(--t-accent);outline-offset:4px;border-radius:4px}
+.solaris-rnd-mini-label{font:500 10px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--t-leaf)}
+.solaris-rnd-mini-bar{position:relative;display:block;width:54px;height:2px;border-radius:2px;background:color-mix(in oklab,var(--t-ink) 16%,transparent)}
+.solaris-rnd-mini-bar>span{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,var(--t-leaf),var(--t-accent))}
+.solaris-rnd-mini-bar>i{position:absolute;top:-2.5px;width:1.5px;height:7px;background:var(--t-warn);opacity:.85}
+.solaris-rnd-mini-count{font:10.5px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--text-2);font-variant-numeric:tabular-nums}
+
+/* Floating glass tooltip when hovering a live orbital satellite around the Orrery */
+.solaris-orbit-peek{
+  position:absolute;z-index:5;pointer-events:none;
+  width:max-content;max-width:290px;padding:9px 12px;border-radius:8px;
+  background:color-mix(in oklab,var(--t-ground) 84%,transparent);
+  border:0;
+  border-top:1px solid color-mix(in oklab,var(--lane,var(--t-accent)) 52%,transparent);
+  border-bottom:1px solid color-mix(in oklab,var(--lane,var(--t-accent)) 22%,transparent);
+  box-shadow:0 14px 36px color-mix(in oklab,var(--t-shadow) 68%,transparent);
+  backdrop-filter:blur(10px);
+  transform:translate(16px,-50%);
+  animation:solaris-arrive .2s ease-out both;
+}
+.solaris-orbit-peek[data-side="left"]{transform:translate(calc(-100% - 16px),-50%)}
+.solaris-orbit-peek-head{display:flex;align-items:center;gap:7px;margin:0 0 4px}
+.solaris-orbit-peek-head strong{font:540 12.5px/1.3 var(--reading-font);color:var(--t-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
+.solaris-orbit-peek-head time{margin-left:auto;font:10.5px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--text-3);font-variant-numeric:tabular-nums}
+.solaris-orbit-peek p{margin:0 0 5px;font:12px/1.45 var(--reading-font);color:color-mix(in oklab,var(--t-ink) 80%,transparent);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.solaris-orbit-peek>span{display:block;font:10px/1 ui-monospace,"Cascadia Mono",Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--t-accent);opacity:.82}
+
+/* ---------- 32:9 Super-Ultrawide choreography ---------- */
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-tier="ultrawide"] .solaris-mind,
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-tier="ultrawide"] .composer-region,
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-tier="ultrawide"] .messages{
+  width:min(760px,36vw);max-width:min(760px,36vw);margin:0 5.5vw 0 auto;
+}
+[data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="sanctuary"][data-solaris-tier="ultrawide"] .composer-region{
+  width:min(400px,25vw);max-width:min(400px,25vw);margin:0 4.5vw 0 auto;padding:0 0 3.2vh;
+}
+.solaris[data-tier="ultrawide"] .solaris-constellation{left:4.2vw;top:7.2vh;width:clamp(260px,19vw,380px)}
+.solaris[data-tier="ultrawide"] .solaris-rnd{left:6.2vw;bottom:5.2vh;width:clamp(260px,19vw,380px)}
+.solaris[data-tier="ultrawide"] .solaris-switch{right:5.5vw}
+.solaris[data-tier="ultrawide"] .solaris-whisper{left:41.5%;transform:translateX(-50%);bottom:4.0vh;max-width:min(660px,40vw)}
+.solaris[data-tier="ultrawide"] .solaris-rnd-mini{left:9.2vw;bottom:4.2vh}
+
+/* ---------- Narrow windows (<1080px) ---------- */
+@media(max-width:1079px){
+  .solaris-scrim{background:linear-gradient(180deg,color-mix(in oklab,var(--t-ground) 48%,transparent) 0%,color-mix(in oklab,var(--t-ground) 64%,transparent) 100%)}
+  .solaris-switch{top:48px;right:18px;opacity:.75}
+  .solaris-constellation{position:absolute;left:18px;right:210px;top:44px;width:auto;max-height:none;overflow-x:auto;overflow-y:hidden}
+  .solaris-tasks{flex-direction:row;gap:8px}
+  .solaris-tasks li{flex:0 0 auto;max-width:210px;padding:4px 8px;border-left:1.5px solid var(--lane,var(--t-accent));background:color-mix(in oklab,var(--t-ground) 64%,transparent);border-radius:0 4px 4px 0}
+  .solaris-task-gist,.solaris-task-open,.solaris-rnd{display:none}
+  [data-theme="solaris"] [data-hud="hidden"] .chat-page{padding-top:92px}
+  .solaris-mind,[data-theme="solaris"] [data-hud="hidden"].app-frame .composer-region,[data-theme="solaris"] [data-hud="hidden"] .messages,
+  [data-theme="solaris"] .app-frame[data-hud="hidden"][data-solaris-view="sanctuary"] .composer-region{
+    width:100%;max-width:680px;box-sizing:border-box;margin:0 auto;padding-left:20px;padding-right:20px;
+  }
+  [data-theme="solaris"] [data-hud="hidden"].app-frame .composer-region{padding-top:8px;padding-bottom:18px}
+  .solaris-rnd-mini{top:48px;left:18px;bottom:auto}
+  .solaris-whisper{left:20px;right:20px;top:auto;bottom:92px;max-width:none;transform:none;justify-content:center}
+}
+
+/* Appearance studio miniature preview: uses actual Cycles-rendered thumbnail via --theme-art */
+.tp-solaris{position:relative;background-color:var(--g);background-position:38% 52%}
+
+@keyframes solaris-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.48;transform:scale(.82)}}
+@keyframes solaris-arrive{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.solaris *,.solaris-mind *{animation:none!important;transition:none!important}.solaris-canvas,.solaris .scene-video video{display:none}}
+[data-motion="reduced"] .solaris *,[data-motion="reduced"] .solaris-mind *{animation:none!important;transition:none!important}
+[data-motion="reduced"] .solaris-canvas,.solaris[data-reduced] .solaris-canvas,[data-motion="reduced"] .solaris .scene-video video,.solaris[data-reduced] .scene-video video{display:none}

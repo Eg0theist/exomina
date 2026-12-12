@@ -1,7 +1,10 @@
 import React, { createContext, useContext, useState } from 'react';
-import { ArrowRight, Download, Folder, Globe2, Paperclip, PenLine } from 'lucide-react';
+import { ArrowRight, Download, Folder, Globe2, Paperclip, PenLine, Sparkles } from 'lucide-react';
 import { AmbitionIdeas } from './Ambition.jsx';
 import GettingStarted from './GettingStarted.jsx';
+import MorningStrip from './MorningStrip.jsx';
+import FirstRunFlow, { firstRunSteps } from './FirstRunFlow.jsx';
+import { SETUP_PROMPT } from './setup-prompt.js';
 import './interface-view.css';
 
 const VIEW_KEY = 'exomina.interfaceView';
@@ -48,17 +51,31 @@ export default function InterfaceView({ view, onChange, compact = false }) {
 
 const STARTS = [['files', Paperclip, 'A file'], ['website', Globe2, 'A website'], ['text', PenLine, 'A text'], ['folder', Folder, 'A folder']];
 
+function SetupEntry({ onIdea, prominent }) {
+  return <button type="button" className={`home-setup-entry ${prominent ? 'prominent' : ''}`} onClick={() => onIdea(SETUP_PROMPT)}>
+    <Sparkles size={16} strokeWidth={1.7}/><span><strong>Set Exomina up for you</strong><small>Describe your work and goals. You get a suggested setup and choose what to keep. Everything stays changeable.</small></span><ArrowRight size={13}/>
+  </button>;
+}
+
 /** Everyday work starts with the message box; optional examples never send a request. */
-export function StandardHome({ Logo, live = [], onStart, onOpen, onImport, onIdea, importing = false,connections,conversations,onConnections,onControls,onTutorials }) {
+export function StandardHome({ Logo, live = [], onStart, onOpen, onImport, onIdea, importing = false, connections, conversations, onConnections, onControls, onTutorials, workspace = '', onChooseFolder, onOpenLibrary, onSettings, onNavigate, onLibraryTab, onReviewApproval, morningStrip = null, firstRunDismissed = false, onDismissFirstRun }) {
   const returning = !!conversations?.length;
-  return <div className="standard-home">
+  const firstRun = firstRunSteps({ connections, workspace, conversations, dismissed: firstRunDismissed });
+  const hasMorningStrip = Boolean(!firstRun.shouldShow && morningStrip && (
+    morningStrip.verifiedChanged?.length || morningStrip.waitingOnYou?.length || morningStrip.resume?.length
+  ));
+  return <div className={hasMorningStrip ? 'standard-home has-morning-strip' : 'standard-home'}>
     <span className="welcome-mark"><Logo /></span>
     <h1>What do you want to get done?</h1>
     <p>{returning ? 'Bring a question, a project, or an unfinished idea.' : 'Tell Exomina what you need. Review its work as you go.'}</p>
-    <GettingStarted compact connections={connections} conversations={conversations} onConnections={onConnections} onStart={()=>onStart()} onControls={onControls}/>
-    {onTutorials&&<button type="button" className="text-button home-tutorial-entry" onClick={onTutorials}>Getting started<ArrowRight size={13}/></button>}
+    <FirstRunFlow connections={connections} workspace={workspace} conversations={conversations} dismissed={firstRunDismissed} onConnections={onConnections} onChooseFolder={onChooseFolder} onIdea={onIdea} onOpenLibrary={onOpenLibrary} onDismiss={onDismissFirstRun} />
+    {!firstRun.shouldShow && <MorningStrip strip={morningStrip} onOpenChat={onOpen} onNavigate={onNavigate} onSettings={onSettings} onLibraryTab={onLibraryTab} onReviewApproval={onReviewApproval} />}
+    {!firstRun.shouldShow && <GettingStarted compact connections={connections} conversations={conversations} onConnections={onConnections} onStart={()=>onStart()} onControls={onControls}/>}
+    {onTutorials && <button type="button" className="text-button home-tutorial-entry" onClick={onTutorials}>Getting started<ArrowRight size={13}/></button>}
     <div className="standard-from" role="group" aria-label="Starting points">{STARTS.map(([id, Icon, title]) => <button type="button" key={id} onClick={() => onStart(id)}><Icon size={19} strokeWidth={1.5}/><span>{title}</span><ArrowRight size={13}/></button>)}</div>
+    {onIdea && !returning && <SetupEntry onIdea={onIdea} prominent/>}
     {(onIdea || onTutorials || onImport) && <details className="standard-explore"><summary>Ideas &amp; examples</summary>
+      {onIdea && returning && <SetupEntry onIdea={onIdea}/>}
       <div className="standard-home-help">{onImport && <button type="button" className="text-button standard-import" disabled={importing} onClick={onImport}><Download size={14}/>{importing ? 'Importing…' : 'Import chats'}</button>}</div>
       {onIdea && <AmbitionIdeas onUse={onIdea}/>}
     </details>}

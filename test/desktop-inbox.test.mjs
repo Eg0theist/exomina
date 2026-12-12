@@ -20,6 +20,14 @@ function fixture(){
   return {hub,tasks,chats,chat,approvals,runs,sent,responses,answers,timers,approval,question,advance,command,identity,settings:()=>settings};
 }
 
+test('bare approve handles a single delivered desktop request and refuses ambiguity',async()=>{
+  const f=fixture();await f.hub.setDesktopInbox('owner');f.approval();await f.advance(60000);
+  await f.command('/approve');assert.equal(f.responses.length,1);assert.equal(f.responses[0].id,'a1');
+  f.approval({id:'next'});f.approval({id:'another'});await f.advance(60000);
+  await assert.rejects(f.command('/approve'),/Several approvals/);assert.equal(f.responses.length,1);
+  await f.command('/desktop deny next');
+});
+
 test('desktop forwarding defaults off and delays new unanswered requests for a full minute',async()=>{
   const f=fixture();f.approval();f.question();assert.equal(f.timers.size,0);assert.equal(f.sent.length,0);
   await f.hub.setDesktopInbox('owner');f.approval();f.question();await f.advance(59_999);assert.equal(f.sent.length,0);

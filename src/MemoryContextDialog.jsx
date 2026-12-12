@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ArrowDown, Layers3, LoaderCircle, X } from 'lucide-react';
 import SelectableText from './SelectableText.jsx';
+import Modal from './Modal.jsx';
 import './memory-context.css';
 
 function readPage(result) {
@@ -19,11 +20,6 @@ export default function MemoryContextDialog({ result, api, onClose }) {
   const preview = useRef(null);
   const first = pages[0].data, last = pages.at(-1).data;
   const text = first ? JSON.stringify({ ...last, notes: pages.flatMap(page => page.data.notes) }, null, 2) : pages[0].text;
-  useEffect(() => {
-    const previous = document.activeElement;
-    preview.current?.focus({ preventScroll: true });
-    return () => { if (previous?.isConnected) previous.focus({ preventScroll: true }); };
-  }, []);
   async function loadEarlier() {
     if (loading || !last?.nextPart) return;
     setLoading(true); setError('');
@@ -34,7 +30,7 @@ export default function MemoryContextDialog({ result, api, onClose }) {
     } catch (error) { setError(error.message || String(error)); }
     finally { setLoading(false); }
   }
-  return <div className="modal-backdrop"><section className="modal wide memory-context-dialog" role="dialog" aria-modal="true" aria-labelledby="context-dialog-title" aria-describedby="context-dialog-description">
+  return <Modal className="wide memory-context-dialog" aria-labelledby="context-dialog-title" aria-describedby="context-dialog-description" initialFocus={preview} onClose={onClose}>
     <button className="modal-close icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button>
     <div className="modal-icon"><Layers3 size={23} /></div><h2 id="context-dialog-title">Saved memory context</h2>
     <p id="context-dialog-description">Chats receive a compact first page of saved short notes, with tools to read earlier pages. Older notes may appear as summaries; the original notes stay available in the notes list and search.</p>
@@ -43,5 +39,5 @@ export default function MemoryContextDialog({ result, api, onClose }) {
     <SelectableText ref={preview} className="context-preview" aria-label="Saved memory context text">{text}</SelectableText>
     {error && <p className="inline-error" role="alert">{error}</p>}
     <div className="modal-actions">{last?.nextPart && <button className="secondary-button" disabled={loading} onClick={loadEarlier}>{loading ? <LoaderCircle size={15} className="spin" /> : <ArrowDown size={15} />}Load earlier context</button>}<button className="primary-button" onClick={onClose}>Done</button></div>
-  </section></div>;
+  </Modal>;
 }

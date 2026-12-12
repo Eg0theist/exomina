@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import configuration, { publicDistribution } from '../scripts/public-installer-config.mjs';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -25,8 +26,9 @@ test('public packaging requires valid bundled update trust and uses the canonica
 
 test('public hooks account for actual builder sequencing, validate before extraction, and release App before removal', async () => {
   const installer = await readFile(new URL('../scripts/public-installer.nsh', import.meta.url), 'utf8');
-  const template = await readFile(new URL('../node_modules/app-builder-lib/templates/nsis/installer.nsi', import.meta.url), 'utf8');
-  const section = await readFile(new URL('../node_modules/app-builder-lib/templates/nsis/installSection.nsh', import.meta.url), 'utf8');
+  const builder = path.dirname(createRequire(import.meta.url).resolve('app-builder-lib/package.json'));
+  const template = await readFile(path.join(builder, 'templates/nsis/installer.nsi'), 'utf8');
+  const section = await readFile(path.join(builder, 'templates/nsis/installSection.nsh'), 'utf8');
   assert.ok(template.indexOf('SetOutPath $INSTDIR') < template.indexOf('!insertmacro customInit'), 'builder creates the initial empty directory before the custom hook');
   assert.ok(template.indexOf('!insertmacro customInit') < template.indexOf('!include "installSection.nsh"'));
   assert.ok(section.indexOf('!insertmacro CHECK_APP_RUNNING') < section.indexOf('!insertmacro installApplicationFiles'));

@@ -9,6 +9,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
+import {QA_HEADLESS_LAUNCHER_GUARD} from './qa-rendered-output.mjs';
 
 await prepareWindowsQaOwner();
 const root=path.resolve(import.meta.dirname,'..'),runtimeRoot=path.resolve(process.env.EXOMINA_QA_RUNTIME_ROOT||root);
@@ -17,8 +18,9 @@ for(const directory of [workspace,accounts,home,path.join(home,'AppData/Roaming'
 const store=new Store(profile,{workspace});await store.init();Object.assign(store.state.settings,{workspace,autoTitle:false,autoUpdate:false,closeToTray:false,quickAccess:false,memoryEnabled:false,chatMemoryEnabled:false,chatMemoryBackfill:false,chatMemorySummaries:false,browserEnabled:false,desktopEnabled:false,externalMcpServers:[],toolUpdates:{checkAutomatically:false,automatic:false,automaticConnections:false},optInProviders:{claude:true}});await store.save();
 const pkg=JSON.parse(runtimeRoot.endsWith('.asar')?extractFile(runtimeRoot,'package.json'):await readFile(path.join(runtimeRoot,'package.json'),'utf8'));
 const launcher=path.join(output,'launcher.cjs');
-await writeFile(launcher,`const {app,BrowserWindow,session,dialog,shell}=require('electron');const {EventEmitter}=require('node:events');const {PassThrough}=require('node:stream');const path=require('node:path'),{pathToFileURL}=require('node:url'),runtimeRoot=process.env.EXOMINA_QA_RUNTIME_ROOT,moduleUrl=name=>pathToFileURL(path.join(runtimeRoot,name)).href;
-app.setAppPath(runtimeRoot);app.getVersion=()=>process.env.EXOMINA_QA_APP_VERSION;BrowserWindow.prototype.show=function(){};app.commandLine.appendSwitch('mute-audio');dialog.showErrorBox=(title,message)=>{console.error(title,message);app.exit(1)};
+await writeFile(launcher,`${QA_HEADLESS_LAUNCHER_GUARD}
+const {app,BrowserWindow,session,dialog,shell}=require('electron');const {EventEmitter}=require('node:events');const {PassThrough}=require('node:stream');const path=require('node:path'),{pathToFileURL}=require('node:url'),runtimeRoot=process.env.EXOMINA_QA_RUNTIME_ROOT,moduleUrl=name=>pathToFileURL(path.join(runtimeRoot,name)).href;
+app.setAppPath(runtimeRoot);app.getVersion=()=>process.env.EXOMINA_QA_APP_VERSION;BrowserWindow.prototype.show=function(){};app.commandLine.appendSwitch('mute-audio');
 globalThis.qaLogin={starts:0,opened:0,accepted:false,failStatus:false,signedOut:false};shell.openExternal=async()=>{globalThis.qaLogin.opened++;};
 (async()=>{await app.whenReady();session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:/^https?:/.test(details.url)}));
 const {ProviderManager}=await import(moduleUrl('desktop/providers.mjs'));
@@ -33,7 +35,11 @@ for(const key of Object.keys(env))if(/token|secret|password|api_?key|credential|
 const report={at:new Date().toISOString(),runtimeRoot,scope:'Synthetic subscription metadata and login process, actual production host and renderer, outbound HTTP blocked, no account stores or model requests.',checks:[],errors:[]};let app,page;
 try{
  app=await electron.launch({args:[launcher],cwd:root,env,timeout:60000});app.process().stderr.on('data',value=>{report.processError=((report.processError||'')+value).slice(-8000);});page=await app.firstWindow({timeout:60000});page.setDefaultTimeout(15000);page.on('pageerror',error=>report.errors.push(error.message));
- await page.getByRole('button',{name:'AI connections',exact:true}).click();const claude=page.locator('[data-provider="claude"].connection-card');await claude.getByText('Connected',{exact:true}).waitFor();
+ // The shortcut disappears as soon as the synthetic account becomes ready.
+ // The search destination is stable both before and after that status update.
+ await page.getByRole('combobox',{name:'Search chats and settings',exact:true}).fill('AI connections');
+ await page.getByRole('listbox',{name:'Go to'}).getByRole('option',{name:/AI connections/}).first().click();
+ const claude=page.locator('[data-provider="claude"].connection-card');await claude.getByText('Connected',{exact:true}).waitFor();
  await claude.getByRole('button',{name:'Manage Claude',exact:true}).click();const banner=page.locator('.provider-auth-banner');await banner.getByLabel('Authorization code',{exact:true}).waitFor();
  assert.equal(await banner.locator('a').getAttribute('href'),'https://claude.com/cai/oauth/authorize?state=synthetic');
  const invalid=await page.evaluate(async()=>{try{await window.studio.invoke('provider.authCode',{provider:'claude',loginId:'stale',code:'SYNTHETIC_CODE'});return '';}catch(error){return error.message;}});assert.match(invalid,/no longer waiting/);report.checks.push('Current Claude domain displayed; stale login codes refused');

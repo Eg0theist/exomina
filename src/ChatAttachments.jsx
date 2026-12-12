@@ -11,9 +11,9 @@ export function fileBase64(file) {
     reader.readAsDataURL(file);
   });
 }
-export function AttachmentDraft({ attachments, onRemove }) {
+export function AttachmentDraft({ attachments, onRemove, onLightboxChange }) {
   if (!attachments.length) return null;
-  return <div className="attachment-draft" aria-label="Files to send">{attachments.map(item => <div className="attachment-chip" key={item.uploadId}><File size={15} /><span title={item.name}>{item.name}</span><small>{Math.max(1, Math.round(item.bytes / 1024))} KB</small><button type="button" aria-label={`Remove ${item.name}`} onClick={() => onRemove(item.uploadId)}><X size={14} /></button></div>)}<MessageImages attachments={attachments.filter(item => item.kind === 'image')} /></div>;
+  return <div className="attachment-draft" aria-label="Files to send">{attachments.map(item => <div className="attachment-chip" key={item.uploadId}><File size={15} /><span title={item.name}>{item.name}</span><small>{Math.max(1, Math.round(item.bytes / 1024))} KB</small><button type="button" aria-label={`Remove ${item.name}`} onClick={() => onRemove(item.uploadId)}><X size={14} /></button></div>)}<MessageImages attachments={attachments.filter(item => item.kind === 'image')} onLightboxChange={onLightboxChange} /></div>;
 }
 export function MessageFiles({ attachments }) {
   const files = (attachments || []).filter(item => item.kind === 'file');

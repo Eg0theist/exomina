@@ -9,6 +9,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {extractFile,uncache} from '@electron/asar';
 import {plainPath} from '../desktop/update-source.mjs';
+import {assertUpdateReleased,holdFile,programImageHash,readUpdateHolds,validBuildId,validImageHash} from '../desktop/update-holds.mjs';
+import {writeUpdateState} from '../desktop/update-state.mjs';
+import {hashReceipt,localReceiptBytes,localReceiptPath} from '../desktop/local-update-receipt.mjs';
 
 const project=path.resolve(import.meta.dirname,'..');
 const same=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
@@ -26,7 +29,7 @@ export async function staleLock(file,alive=pid=>{try{process.kill(pid,0);return 
   let owner;try{owner=JSON.parse(await readFile(file,'utf8'));}catch{return false;}
   return Number.isSafeInteger(owner?.pid)&&owner.pid>0&&owner.pid!==process.pid&&!alive(owner.pid);
 }
-export async function withStagingLock(root,action){
+export async function withStagingLock(root,action,{reclaimCandidate=true}={}){
   const p=stagingPaths(root);await plainPath(p.release);await mkdir(p.release,{recursive:true});
   let lock;
   try{lock=await open(p.lock,'wx');}catch(e){
@@ -35,7 +38,7 @@ export async function withStagingLock(root,action){
     // both only when the recorded owner has exited and no transaction began.
     if(!(await staleLock(p.lock)))throw Error('Another build/stage owns '+p.lock+'. If interrupted, confirm its recorded PID has exited before removing this lock.');
     await unlink(p.lock);
-    if(!(await exists(p.journal))&&!(await exists(p.previous)))await rm(path.dirname(p.candidate),{recursive:true,force:true});
+    if(reclaimCandidate&&!(await exists(p.journal))&&!(await exists(p.previous)))await rm(path.dirname(p.candidate),{recursive:true,force:true});
     console.log('Reclaimed a stale staging lock from an exited build.');
     lock=await open(p.lock,'wx');
   }
@@ -73,6 +76,22 @@ export async function inspectPackage(directory,{expectedId}={}){
   const metadata=await json(path.join(directory,'resources','app.asar.unpacked','desktop','app-version.json'));
   if(packaged.version!==build.version||metadata.version!==build.version)throw Error('Package versions do not match.');
   return {build,inventory};
+}
+export function qualificationPath(candidate,id){
+  if(!validBuildId(id))throw Error('Invalid candidate build ID.');
+  return path.join(path.dirname(candidate),'qa-'+id+'.json');
+}
+export function qualificationHash(inspection){
+  return hashReceipt(localReceiptBytes(inspection.build.id,inspection.inventory.files));
+}
+async function requireQualification(p,candidate,next){
+  const report=qualificationPath(candidate,next.build.id);await plainPath(report);
+  const result=await json(report).catch(()=>{throw Error('This candidate needs a Windows qualification report before staging.');});
+  const bytes=localReceiptBytes(next.build.id,next.inventory.files);
+  if(result?.format!==1||result.buildId!==next.build.id||result.inventorySha256!==hashReceipt(bytes)||result.retainedProfile!==true||result.updateHandoff!==true)throw Error('The qualification report does not match these exact package files.');
+  const receipt=localReceiptPath(p.release,next.build.id);await plainPath(receipt);
+  try {await writeUpdateState(receipt,JSON.parse(bytes),{claim:true});}
+  catch(error){if(error.code!=='EEXIST'||await readFile(receipt,'utf8')!==bytes)throw error;}
 }
 export async function assertPackageIdle(directory){
   if(process.platform!=='win32')return;
@@ -119,7 +138,10 @@ export async function stageBuild({root=project,candidate,expectedId,verify=async
   const promote=async p=>{
     if(await exists(p.journal)||await exists(p.previous))throw Error('An unfinished staging transaction exists. Run npm run stage -- --recover before another build.');
     candidate=path.resolve(candidate||p.candidate);await candidateBoundary(p,candidate);
-    const next=await inspectPackage(candidate,{expectedId});await verify(candidate,next);
+    const next=await inspectPackage(candidate,{expectedId});
+    await assertUpdateReleased(p.release,candidate,next.build.id,next.inventory.files.find(f=>f.path==='Exomina.exe').sha256);
+    if(next.build.localQualification===1||(await readUpdateHolds(p.release)).length)await requireQualification(p,candidate,next);
+    await verify(candidate,next);
     const previous=await exists(p.stage)?await inspectPackage(p.stage):null;
     if(previous){await idle(p.stage);if(previous.build.id===next.build.id)throw Error('This build is already staged.');}
     await idle(candidate);
@@ -149,7 +171,40 @@ export async function stageBuild({root=project,candidate,expectedId,verify=async
     if((await json(p.lock)).pid!==process.pid)throw Error('The package pipeline does not own the staging lock.');
     return promote(p);
   }
-  return withStagingLock(root,promote);
+  return withStagingLock(root,promote,{reclaimCandidate:false});
+}
+
+// Removing a stage from discovery must work with older installed apps as well.
+// Preserve the complete directory for review. The hold is durable before the
+// rename, so interruption can be retried without losing either input.
+export async function withholdStage({root=project,expectedId,exeSha256,idle=assertPackageIdle}={}){
+  if(!validBuildId(expectedId)||!validImageHash(exeSha256))throw Error('Withdrawal requires the exact build ID and lowercase executable SHA-256.');
+  return withStagingLock(root,async p=>{
+    if(await exists(p.journal)||await exists(p.previous))throw Error('A staging transaction must finish before withdrawal.');
+    const retained=path.join(p.release,'withheld-'+expectedId);
+    const holds=await readUpdateHolds(p.release);
+    const known=holds.find(entry=>entry.id===expectedId);
+    if(known&&known.exeSha256!==exeSha256)throw Error('The withdrawal record has a different executable hash.');
+    const check=async dir=>{
+      const file=path.join(dir,'exomina.build.json');await plainPath(file);
+      if((await json(file)).id!==expectedId)throw Error('The staged build differs from the withdrawal request.');
+      // The protection product may already have removed the image. Preserve
+      // the remaining package and record the hash supplied for this incident.
+      let actual;
+      try{actual=await programImageHash(dir);}catch(error){if(error.code!=='ENOENT')throw error;}
+      if(actual&&actual!==exeSha256)throw Error('The staged executable differs from the withdrawal request.');
+    };
+    if(await exists(retained)){
+      await check(retained);
+      if(!known||await exists(p.stage))throw Error('A retained package already exists. The current stage was preserved.');
+      return {status:'withheld',id:expectedId,retained};
+    }
+    await check(p.stage);
+    await idle(p.stage);
+    if(!known)await writeUpdateState(path.join(p.release,holdFile),{format:1,builds:[...holds,{id:expectedId,exeSha256,at:new Date().toISOString()}]});
+    await rename(p.stage,retained);
+    return {status:'withheld',id:expectedId,retained};
+  },{reclaimCandidate:false});
 }
 export async function recoverStaging({root=project,idle=assertPackageIdle}={}){
   return withStagingLock(root,async p=>{
@@ -177,12 +232,18 @@ export async function recoverStaging({root=project,idle=assertPackageIdle}={}){
 async function main(){
   const args=process.argv.slice(2),options={};
   for(let i=0;i<args.length;i++){
-    if(['--candidate','--expected-id'].includes(args[i])&&args[i+1])options[args[i]==='--candidate'?'candidate':'expectedId']=args[++i];
+    if(['--candidate','--expected-id','--exe-sha256'].includes(args[i])&&args[i+1])options[{'--candidate':'candidate','--expected-id':'expectedId','--exe-sha256':'exeSha256'}[args[i]]]=args[++i];
+    else if(args[i]==='--withhold')options.withhold=true;
     else if(args[i]==='--check')options.check=true;
     else if(args[i]==='--recover')options.recover=true;
     else throw Error('Use stage-build.mjs [--candidate path] [--expected-id id] [--check | --recover].');
   }
-  if(options.check){const result=await inspectPackage(path.resolve(options.candidate||stagingPaths().stage),options);console.log(JSON.stringify({build:result.build,files:result.inventory.files.length,bytes:result.inventory.files.reduce((n,f)=>n+f.size,0),policy:'Remove the superseded stage after validation; preserve installed App and rollback.'}));}
+  if(options.withhold){
+    if(options.candidate||options.check||options.recover)throw Error('Withdrawal applies only to the current stage.');
+    console.log(JSON.stringify(await withholdStage(options)));
+  }
+  else if(options.exeSha256)throw Error('--exe-sha256 is used only with --withhold.');
+  else if(options.check){const result=await inspectPackage(path.resolve(options.candidate||stagingPaths().stage),options);console.log(JSON.stringify({build:result.build,files:result.inventory.files.length,bytes:result.inventory.files.reduce((n,f)=>n+f.size,0),policy:'Remove the superseded stage after validation; preserve installed App and rollback.'}));}
   else console.log(JSON.stringify(await (options.recover?recoverStaging():stageBuild(options))));
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(error=>{console.error(error.message);process.exitCode=1;});

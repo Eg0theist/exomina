@@ -14,3 +14,9 @@
 .live-followup-earlier>summary{cursor:pointer}
 .activity-step.followup-step{display:block;padding:10px 0}
 .followup-step .live-followup{margin-left:22px}
+
+.live-followup-status{margin-top:8px;color:var(--n-50);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.chat-guards{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.chat-guard{gap:8px;font-size:12px}
+.chat-guard button{border:0;background:transparent;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;padding:2px 4px}
+.chat-guard button:disabled{opacity:.5;cursor:default}

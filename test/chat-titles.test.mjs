@@ -46,3 +46,100 @@ test('spellcheck settings allow several languages and follow system languages by
   assert.deepEqual(defaultLanguages(['de-DE', 'en-GB', 'en-US', 'fr'], ['de-AT', 'en-US', 'fr-CA']), ['de-DE', 'en-US', 'fr']);
   assert.deepEqual(defaultLanguages(['en-US', 'es'], []), ['en-US']);
 });
+
+test('an automatic title stops after the current provider settles for a renamed chat', async () => {
+  const calls = [];
+  const first = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const service = new TitleService({
+    getConnections: () => [
+      {id: 'claude', connected: true}, {id: 'codex', connected: true},
+    ],
+    getProviders: () => ({
+      oneShot(provider) {
+        calls.push(provider);
+        if (calls.length === 1) {
+          started.resolve();
+          return first.promise;
+        }
+        return 'Backup labels';
+      },
+    }),
+  });
+  const chat = {
+    id: 'rename-fixture', provider: 'claude', titleSource: 'pending',
+    messages: [{role: 'user', content: 'Arrange sample labels'}],
+  };
+  const task = service.generate(chat, {canSend: () => canGenerateTitle(chat)});
+  await started.promise;
+  chat.titleSource = 'manual';
+  first.reject(Error('Synthetic provider failure'));
+  const result = await task;
+  assert.deepEqual(calls, ['claude']);
+  assert.equal(result, null);
+});
+
+test('an obsolete title skips the API fallback within one connection', async () => {
+  const calls = [];
+  const first = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const service = new TitleService({
+    getConnections: () => [{id: 'openai-api', connected: true}],
+    getApiAgent: () => ({
+      run(options) {
+        calls.push(options.model);
+        if (calls.length === 1) {
+          started.resolve();
+          return first.promise;
+        }
+        return {text: 'Backup labels'};
+      },
+    }),
+  });
+  const chat = {
+    id: 'api-fixture', provider: 'openai-api', titleSource: 'pending',
+    messages: [{role: 'user', content: 'Arrange sample labels'}],
+  };
+  let enabled = true;
+  const task = service.generate(chat, {canSend: () => enabled});
+  await started.promise;
+  enabled = false;
+  first.resolve({text: ' '});
+  const result = await task;
+  assert.deepEqual(calls, ['gpt-5-mini']);
+  assert.equal(result, null);
+});
+
+test('an explicit retitle can share an in-flight title after an automatic request expires',
+  async () => {
+    const calls = [];
+    const first = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const service = new TitleService({
+      getConnections: () => [
+        {id: 'claude', connected: true}, {id: 'codex', connected: true},
+      ],
+      getProviders: () => ({
+        oneShot(provider) {
+          calls.push(provider);
+          if (calls.length === 1) {
+            started.resolve();
+            return first.promise;
+          }
+          return 'New labels';
+        },
+      }),
+    });
+    const chat = {
+      id: 'explicit-fixture', provider: 'claude', titleSource: 'pending',
+      messages: [{role: 'user', content: 'Arrange sample labels'}],
+    };
+    const automatic = service.generate(chat, {canSend: () => canGenerateTitle(chat)});
+    await started.promise;
+    chat.titleSource = 'manual';
+    const explicit = service.generate(chat, {force: true, canSend: () => true});
+    first.reject(Error('Synthetic provider failure'));
+    const expected = {title: 'New labels', source: 'model'};
+    assert.deepEqual(await Promise.all([automatic, explicit]), [expected, expected]);
+    assert.deepEqual(calls, ['claude', 'codex']);
+  });

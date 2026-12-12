@@ -1,7 +1,7 @@
 // Shared with Settings and prompt composition. No provider, file or tool access.
 export const SOUL_SCOPES = ['all', 'technical', 'creative', 'conversation', 'documents', 'voice'];
 export const SOUL_DIMENSIONS = ['voice', 'judgment', 'initiative', 'curiosity', 'humor', 'register'];
-export const SOUL_LEARNING_LIMITS = { observations: 40, examples: 8, reviews: 30, history: 12, evidence: 8 };
+export const SOUL_LEARNING_LIMITS = { observations: 40, examples: 16, reviews: 30, history: 12, evidence: 8 };
 const clean = (value, max = 600) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const list = value => Array.isArray(value) ? value : [];
 export const soulScope = value => SOUL_SCOPES.includes(value) ? value : 'all';

@@ -4,7 +4,7 @@ import {mkdtemp, rm, readFile, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {chooseTier, parseWindowsProbe, probeHardware} from '../desktop/decision-hardware.mjs';
-import {DecisionLayer, GateClassifier, questionLabels, shapeAnswer, calibrationReport} from '../desktop/decision-layer.mjs';
+import {DecisionLayer, GateClassifier, questionLabels, shapeAnswer, calibrationReport, SLOW_SERVER_MS, SLOW_SERVER_STRIKES, SLOW_SERVER_COOLDOWN_MS, TIER3_TEXT_CONFIDENCE} from '../desktop/decision-layer.mjs';
 import {askLocalModel, findLocalServer, releaseLocalModel} from '../desktop/decision-local-llm.mjs';
 import {assessBusy, createBusyCheck} from '../desktop/decision-busy.mjs';
 import {createNextPromptGate, nextPromptGateInput, suggestionOutcome, NEXT_PROMPT_GATE} from '../desktop/next-prompt-gate.mjs';
@@ -91,7 +91,7 @@ test('calibration report measures accuracy and expected calibration error', () =
 });
 
 // Synthetic "worth remembering?" gate: durable preferences and decisions versus chit-chat.
-const keep = ['prefers dark mode in every app', 'decided to use Matrix for team chat', 'always wants German typography', 'lives in Example City and works at an agency', 'never wants em-dashes in replies', 'chose beta channel for updates', 'uses a 4090 for local models', 'prefers short status updates', 'decided Highcrest is the district name', 'wants the update installed only after approval'];
+const keep = ['prefers dark mode in every app', 'decided to use Matrix for team chat', 'always wants German typography', 'lives in Hamburg and works at an agency', 'never wants em-dashes in replies', 'chose beta channel for updates', 'uses a 4090 for local models', 'prefers short status updates', 'decided Highcrest is the district name', 'wants the update installed only after approval'];
 const skip = ['thanks, looks good', 'ok go ahead', 'what time is it', 'lol nice', 'hmm let me think', 'can you repeat that', 'cool', 'sounds fine to me', 'one sec', 'never mind that'];
 const people = ['Alex', 'The user', 'He', 'They'];
 const sample = (list, i) => list[i % list.length];
@@ -121,18 +121,36 @@ test('a gate abstains until trained, then answers fast and confidently', async (
   assert.equal(status.tiers.find(t => t.tier === 3).state, 'too-demanding');
 });
 
-test('unsure answers escalate to a running local chat model, and only calibrated ones count', async () => {
+test('unsure answers escalate to a running local chat model; text fallback works at standard thresholds while low-mass logprobs and strict gates abstain', async () => {
   const server = {name: 'Ollama', url: 'http://local', model: 'qwen'};
-  let reply = {probabilities: [0.1, 0.9], calibrated: true};
+  let reply = {probabilities: [0.1, 0.9], calibrated: true, source: 'logprobs'};
   const layer = new DecisionLayer({...quiet, probe: async () => machine({ramGb: 64, threads: 32, gpus: [{name: 'RTX', vramGb: 24, integrated: false}]}), findServer: async () => server, askServer: async () => reply});
   const result = await layer.ask({gate: 'team.needs-me', kind: 'noul', question: 'Does this message need Alex?', input: '@Alex can you approve the invoice today?'});
   assert.equal(result.tier, 3);
   assert.equal(result.answer, true);
   assert.equal(result.probability, 0.9);
+  assert.equal(result.calibrated, true);
 
-  reply = {probabilities: [0, 1], calibrated: false};
-  const guess = await layer.ask({gate: 'team.needs-me', kind: 'noul', input: 'lunch?'});
-  assert.equal(guess.abstained, true);
+  // Low-mass logprobs explicitly indicate uncertainty and must still abstain.
+  reply = {probabilities: [0.05, 0.95], calibrated: false, source: 'logprobs'};
+  const lowMass = await layer.ask({gate: 'team.needs-me', kind: 'noul', input: 'lunch?'});
+  assert.equal(lowMass.abstained, true);
+
+  // Plain-text fallback (server omitted logprobs) is kept with cautious confidence.
+  reply = {probabilities: [0, 1], calibrated: false, source: 'text'};
+  const fallback = await layer.ask({gate: 'team.needs-me', kind: 'noul', input: 'urgent?'});
+  assert.equal(fallback.abstained, false);
+  assert.equal(fallback.tier, 3);
+  assert.equal(fallback.answer, true);
+  assert.equal(fallback.calibrated, false);
+  assert.equal(fallback.confidence, TIER3_TEXT_CONFIDENCE);
+  assert.equal(fallback.probability, TIER3_TEXT_CONFIDENCE);
+
+  // Stricter threshold or explicit allowUncalibrated:false still abstains on plain text.
+  const strict = await layer.ask({gate: 'team.needs-me', kind: 'noul', input: 'urgent?', threshold: 0.9});
+  assert.equal(strict.abstained, true);
+  const disallowed = await layer.ask({gate: 'team.needs-me', kind: 'noul', input: 'urgent?', allowUncalibrated: false});
+  assert.equal(disallowed.abstained, true);
 });
 
 test('CPU-only chat models are skipped for interactive questions', async () => {
@@ -200,8 +218,16 @@ test('local model answers are read from option-letter probabilities', async () =
   const vague = await askLocalModel({url: 'http://x', model: 'm'}, {question: 'Pick', options: ['one', 'two']}, {fetchImpl: reply(0.2, 0.01, 0.79)});
   assert.equal(vague.calibrated, false);
 
+  assert.equal(result.source, 'logprobs');
+  assert.equal(vague.source, 'logprobs');
   const plain = await askLocalModel({url: 'http://x', model: 'm'}, {question: 'Pick', options: ['one', 'two']}, {fetchImpl: async () => jsonResponse({choices: [{message: {content: 'A'}}]})});
-  assert.deepEqual(plain, {probabilities: [1, 0], calibrated: false});
+  assert.deepEqual(plain, {probabilities: [1, 0], calibrated: false, source: 'text'});
+  const punctuated = await askLocalModel({url: 'http://x', model: 'm'}, {question: 'Pick', options: ['one', 'two']}, {fetchImpl: async () => jsonResponse({choices: [{message: {content: '(B)'}}]})});
+  assert.deepEqual(punctuated, {probabilities: [0, 1], calibrated: false, source: 'text'});
+  await assert.rejects(
+    askLocalModel({url: 'http://x', model: 'm'}, {question: 'Pick', options: ['one', 'two']}, {fetchImpl: async () => jsonResponse({choices: [{message: {content: 'Answer'}}]})}),
+    /did not answer with an option/
+  );
 });
 
 test('local server discovery skips silent servers and embedding-only models', async () => {
@@ -238,20 +264,58 @@ test('a local server started later is found after the re-check interval', async 
   assert.equal(layer.environment.tier.active, 3);
 });
 
-test('a local model that answers slowly is demoted to background work', async () => {
-  let ticks = 0;
-  const layer = new DecisionLayer({...quiet, 
-    now: () => (ticks += 2000),
+test('a single slow cold load does not lock out Tier 3; repeated slow calls demote temporarily and recover via fast reply, cooldown, or invalidate', async () => {
+  let ticks = 0, step = SLOW_SERVER_MS + 500, wall = 1_000_000;
+  const layer = new DecisionLayer({...quiet,
+    now: () => (ticks += step),
+    clock: () => wall,
     probe: async () => machine({ramGb: 64, threads: 32, gpus: [{name: 'RTX', vramGb: 24, integrated: false}]}),
     findServer: async () => ({name: 'Ollama', url: 'x', model: 'm'}),
-    askServer: async () => ({probabilities: [0, 1], calibrated: true})
+    askServer: async () => ({probabilities: [0, 1], calibrated: true, source: 'logprobs'})
   });
-  const first = await layer.ask({gate: 'g', kind: 'noul', input: 'x'});
-  assert.equal(first.tier, 3);
+  // A 2s warm/cold load under SLOW_SERVER_MS or a single slow cold load must not demote.
+  const cold = await layer.ask({gate: 'g', kind: 'noul', input: 'cold'});
+  assert.equal(cold.tier, 3);
+  assert.equal(layer.environment.tier.backgroundOnly, false);
+  // A fast warm reply resets the slow streak.
+  step = 150;
+  const warm = await layer.ask({gate: 'g', kind: 'noul', input: 'warm'});
+  assert.equal(warm.tier, 3);
+  assert.equal(layer.environment.slowStreak, 0);
+
+  // Sustained slow calls (SLOW_SERVER_STRIKES in a row) demote temporarily to background-only.
+  step = SLOW_SERVER_MS + 500;
+  for (let i = 0; i < SLOW_SERVER_STRIKES; i++) {
+    const res = await layer.ask({gate: 'g', kind: 'noul', input: 'slow-' + i});
+    assert.equal(res.tier, 3);
+    assert.equal(layer.environment.tier.backgroundOnly, i + 1 >= SLOW_SERVER_STRIKES);
+  }
+  const blocked = await layer.ask({gate: 'g', kind: 'noul', input: 'interactive'});
+  assert.equal(blocked.abstained, true);
+
+  // A fast background call immediately clears the demotion.
+  step = 100;
+  assert.equal((await layer.ask({gate: 'g', kind: 'noul', input: 'bg', background: true})).tier, 3);
+  assert.equal(layer.environment.tier.backgroundOnly, false);
+  assert.equal((await layer.ask({gate: 'g', kind: 'noul', input: 'interactive-again'})).tier, 3);
+
+  // Demote again and verify cooldown expiry clears it automatically.
+  step = SLOW_SERVER_MS + 500;
+  for (let i = 0; i < SLOW_SERVER_STRIKES; i++) await layer.ask({gate: 'g', kind: 'noul', input: 'slow2-' + i});
   assert.equal(layer.environment.tier.backgroundOnly, true);
-  const second = await layer.ask({gate: 'g', kind: 'noul', input: 'x'});
-  assert.equal(second.abstained, true);
-  assert.equal((await layer.ask({gate: 'g', kind: 'noul', input: 'x', background: true})).tier, 3);
+  wall += SLOW_SERVER_COOLDOWN_MS + 1;
+  step = 100;
+  assert.equal((await layer.status()).tier.backgroundOnly, false);
+  assert.equal((await layer.ask({gate: 'g', kind: 'noul', input: 'after-cooldown'})).tier, 3);
+
+  // Demote once more and verify invalidate() clears slowness immediately.
+  step = SLOW_SERVER_MS + 500;
+  for (let i = 0; i < SLOW_SERVER_STRIKES; i++) await layer.ask({gate: 'g', kind: 'noul', input: 'slow3-' + i});
+  assert.equal(layer.environment.tier.backgroundOnly, true);
+  layer.invalidate();
+  step = 100;
+  assert.equal((await layer.status()).tier.backgroundOnly, false);
+  assert.equal((await layer.ask({gate: 'g', kind: 'noul', input: 'after-invalidate'})).tier, 3);
 });
 
 test('the classifier stays small enough for weak hardware', () => {
