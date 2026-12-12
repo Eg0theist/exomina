@@ -7,7 +7,7 @@
   const de = root.lang === 'de';
   const mount = document.querySelector('.demo-mount');
   if (!mount) return;
-  const base = (root.dataset.base || './') + 'assets/';
+  const base = de ? '../' : './';
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Poster press · Exomina</title>
+<style>
+@font-face{font-family:Hanken;src:url(./fonts/hanken-grotesk-latin-wght.woff2) format("woff2");font-weight:100 900;font-display:swap}
+*{box-sizing:border-box}
+:root{--ink:#191a18;--line:#d5d5cf;--paper:#fbfbf8;--muted:#61625d;--gap:clamp(16px,2.7vh,32px)}
+body{margin:0;color:var(--ink);background:var(--paper);font:500 15px/1.3 Hanken,Arial,sans-serif}
+main{display:grid;grid-template-columns:clamp(352px,29vw,440px) 1fr}
+button,input{font:inherit;color:inherit;background:transparent;border:1px solid #c9cac4;border-radius:6px;min-width:0}
+button,a{cursor:pointer;touch-action:manipulation}
+button:hover{background:#e8e9e3;border-color:#898b84}
+button:active{transform:translateY(1px)}
+:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+aside{padding:clamp(20px,3.8vh,44px) clamp(24px,2.65vw,44px);display:flex;flex-direction:column;gap:var(--gap);min-height:100svh;border-right:1px solid #ccc}
+a,.row,button,.brand{display:flex;align-items:center;gap:9px}
+a{color:inherit;text-decoration:none;font-weight:750;font-size:15px}
+a:hover{text-decoration:underline}
+a svg{width:16px}
+.row{justify-content:space-between}
+.small,h2,.num{font:500 11px/1.3 'SFMono-Regular',Consolas,monospace;text-transform:uppercase;letter-spacing:.085em}
+.small,.num,label,.caption{color:var(--muted)}
+h1{font-size:clamp(35px,3vw,48px);font-weight:750;line-height:1;letter-spacing:-.06em;margin:0}
+.brand{gap:14px}
+.brand svg{height:41px;width:42px;stroke:none;fill:currentColor}
+section{position:relative;border-top:1px solid var(--line);padding-top:calc(var(--gap)*.8)}
+h2{display:flex;gap:12px;font-weight:bold;margin:0 0 16px}
+.num{color:#767870}
+label,.caption{font-size:13px;font-weight:600}label{display:block}
+input{display:block;width:100%;margin-top:5px;height:clamp(38px,5vh,48px);padding:0 12px;color:var(--ink);font-weight:550;font-size:16px;background:#fff}
+input:focus{border-color:var(--ink);outline:1px solid var(--ink)}
+.fields{display:grid;gap:13px}
+button{justify-content:center;font-weight:650}
+#forms{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:17px}
+#forms button{flex-direction:column;height:clamp(68px,9vh,94px);gap:5px;font-size:13px}
+#forms svg{width:46px;height:42%}
+#forms [aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:white;outline-color:var(--ink)}
+#colors{margin:9px 0 19px;gap:3px}
+#colors button{width:clamp(40px,3.4vw,48px);aspect-ratio:1;border:1px solid transparent;border-radius:50%;padding:4px}
+#colors button[aria-pressed=true]{border:2px solid var(--ink);padding:3px}
+#colors span{width:100%;height:100%;border-radius:50%;box-shadow:inset 0 0 0 1px #0001}
+#again,#save{width:100%;height:clamp(42px,5.6vh,54px);border-color:#292a28}
+footer{margin-top:auto}
+#save{background:var(--ink);color:white;outline-color:var(--ink);border:0}
+#save:hover{background:#393936}
+footer .small{text-align:center;margin-top:12px}
+.stage{position:sticky;top:0;height:100dvh;background:radial-gradient(#0001 .65px,transparent .85px) center / 15px 15px,#e6e6e1;display:grid;grid-template-rows:56px 1fr 56px;padding:0 28px}
+.stage button{border:0;width:38px;height:38px;padding:0}
+.stage button:hover{background:#0001}
+.stage .row{gap:6px}
+.stage .small{color:#494b46}
+.frame{min-height:0;display:grid;place-items:center;container-type:size}
+canvas{display:block;width:min(100cqw,66.665cqh);height:auto;box-shadow:0 2px 3px #201d181c,0 12px 24px -6px #28211630,0 34px 58px -22px #28211630}
+.mark{display:inline-block;width:13px;height:13px;outline:1px solid;border-radius:50%;outline-offset:-2px;background:linear-gradient(currentColor,currentColor) center / 100% 1px no-repeat,linear-gradient(currentColor,currentColor) center / 1px 100% no-repeat;margin-right:6px;vertical-align:-2px}
+#prev:disabled{opacity:.3;cursor:default}
+.stage.full{position:fixed;inset:0;z-index:5;grid-template-rows:14px 1fr 14px}
+.full .row{visibility:hidden}
+.full #zoom{position:absolute;right:10px;top:10px;background:var(--paper);visibility:visible;z-index:2}
+body:has(.full){overflow:hidden}
+@media(min-width:761px) and (max-height:785px){
+:root{--gap:14px}aside{padding-block:16px}.fields{gap:8px}h2{margin-bottom:10px}#forms{margin-bottom:10px}#colors{margin-block:5px 12px}.stage{grid-template-rows:46px 1fr 46px}
+}
+#proof{display:none}
+@media(max-width:760px){
+#proof{display:flex;position:absolute;top:10px;right:0;height:34px;border:0;text-decoration:underline;text-underline-offset:3px;font-size:13px}
+#forms button{padding-inline:1px}
+main{display:flex;flex-direction:column}
+aside{display:contents}
+header{order:-2;padding:14px 20px}
+.brand{order:-1;padding:0 20px 16px;gap:9px}
+h1{font-size:29px}.brand svg{width:29px;height:29px}
+.stage{order:-1;height:clamp(350px,57svh,620px);position:relative;padding-inline:14px;grid-template-rows:42px 1fr 42px}
+section,footer{margin:0 auto;width:min(100% - 40px,520px);padding-block:20px}
+section:first-of-type{border:0}
+footer{padding-top:0}
+#colors button{width:46px}
+}
+</style>
+</head>
+<body>
+<main>
+<aside>
+<header class="row"><a href="./index.html#studio-examples"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Exomina</a><span class="small" data-de="Studiobeispiel">Studio example</span></header>
+<div class="brand"><svg viewBox="0 0 42 42" aria-hidden="true"><path d="M0 39 15 3h6L6 39zm9 0L24 3h6L15 39zm9 0L33 3h6L24 39zm9 0 14-33v14l-8 19z"/></svg><h1 data-de="Plakatstudio">Poster press</h1></div>
+<section>
+<h2><span class="num">01</span><span data-de="Konzertdaten">Event details</span></h2>
+<div class="fields">
+<label><span data-de="Titel">Title</span><input id="title" value="Phase" maxlength="32"></label>
+<label><span data-de="Datum">Date</span><input id="date" value="18.09.27" maxlength="22"></label>
+<label><span data-de="Veranstaltungsort">Location</span><input id="venue" value="Kraftwerk Berlin" maxlength="40"></label>
+</div>
+</section>
+<section>
+<h2><span class="num">02</span><span data-de="Gestaltung">Artwork</span></h2>
+<button id="proof"><span data-de="Vorschau">Preview</span> ↑</button>
+<div id="forms">
+<button aria-pressed="true"><svg viewBox="-25 -18 50 36"></svg><span data-de="Knoten">Knot</span></button>
+<button aria-pressed="false"><svg viewBox="-25 -18 50 36"></svg><span data-de="Welle">Wave</span></button>
+<button aria-pressed="false"><svg viewBox="-25 -18 50 36"></svg><span data-de="Umlaufbahn">Orbit</span></button>
+</div>
+<div class="row caption"><span data-de="Druckfarben">Ink palette</span><span id="palette"></span></div>
+<div id="colors" class="row"></div>
+<button id="again"><svg viewBox="0 0 24 24"><path d="M3 6h2c6 0 8 12 14 12h2m-3-3 3 3-3 3M3 18h2q3 0 5-4m4-5q2-3 5-3h2m-3-3 3 3-3 3"/></svg><span data-de="Neue Variante">Regenerate</span></button>
+</section>
+<footer>
+<button id="save"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><span data-de="Plakat herunterladen">Download poster</span></button>
+<div class="small" id="status" role="status">PNG &nbsp; / &nbsp; 1800 × 2700 px</div>
+</footer>
+</aside>
+<div class="stage">
+<div class="row"><span class="small"><i class="mark"></i> <span data-de="Druckvorschau">Print preview</span></span>
+<button id="zoom" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button></div>
+<div class="frame"><canvas width="1800" height="2700" role="img"></canvas></div>
+<div class="row"><span class="small" aria-live="polite"><span data-de="Variante">Variation</span> <b id="edition">001</b></span>
+<div class="row"><button id="prev" disabled><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><button id="next"><svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div></div>
+</div>
+</main>
+<script>
+'use strict';
+const $=s=>document.querySelector(s), de=new URLSearchParams(location.search).get('lang')==='de';
+const t=(en,ger)=>de?ger:en;
+if(de){
+  document.documentElement.lang='de';
+  document.querySelectorAll('[data-de]').forEach(n=>n.textContent=n.dataset.de);
+  document.title='Plakatstudio · Exomina';
+  $('a').href='./de/index.html#studio-examples';
+}
+const palettes=[
+  ['Vermilion','Zinnober','#ff4524','#ffcb29','#203bd9','#171717','#f8efd9'],
+  ['Cobalt','Kobalt','#263dde','#ff945f','#f067ac','#10162f','#f9f0e2'],
+  ['Orchid','Orchidee','#ec90cd','#ceff44','#782bea','#241329','#fff2e4'],
+  ['Lagoon','Lagune','#00a690','#ffda47','#0d428c','#0c2222','#fbf3d9'],
+  ['Graphite','Grafit','#222323','#dddacf','#898882','#161616','#fcfaf2']
+];
+const canvas=$('canvas'), ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+const layer=document.createElement('canvas');
+layer.width=1800;layer.height=2700;
+const g=layer.getContext('2d',{willReadFrequently:true});
+const tau=Math.PI*2, {sin,cos}=Math;
+let form=0,ink=0,edition=1;
+function randomSource(seed){
+  return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+}
+function disk(x,y,r,color){
+  g.fillStyle=color;
+  g.beginPath();g.arc(x,y,r,0,tau);g.fill();
+}
+function star(x,y,r,color){
+  g.fillStyle=color;
+  g.beginPath();
+  for(let i=0;i<32;i++){
+    const a=i*tau/32, length=i%2?r*.24:r;
+    g.lineTo(x+length*cos(a),y+length*sin(a));
+  }
+  g.fill();
+}
+// Follow a projected curve at constant distance so ink bands retain their rhythm.
+function pathPoints(random){
+  const first=edition===1, tilt=first?-.36:random()*tau;
+  const phase=first?0:form===0?(random()-.5)*1.8:random()*tau;
+  const freq=first?1:0.78+random()*.47;
+  const points=[];
+  let distance=0,last;
+  for(let i=0;i<=3000;i++){
+    const a=i*tau/3000;
+    let x,y,r;
+    if(form===0){
+      const b=a+Math.acos(-.25);
+      x=222*(sin(b)+2*sin(2*b));
+      y=222*(cos(b)-2*cos(2*b));
+      r=195+48*sin(3*b+phase)+22*cos(2*b);
+    }else if(form===1){
+      x=-1120+2240*a/tau;
+      y=395*sin(2*a+phase)+88*cos(a);
+      r=190+74*cos(3*a+phase);
+    }else{
+      x=585*cos(a);
+      y=484*sin(a);
+      r=208+104*sin(3*a+phase)+29*cos(5*a);
+    }
+    const angle=form===1?tilt*.13:tilt;
+    const p={x:875+.925*(x*cos(angle)-y*sin(angle)),y:1435+.925*(x*sin(angle)+y*cos(angle)),r:r*.925};
+    if(last)distance+=Math.hypot(p.x-last.x,p.y-last.y);
+    last=p;p.a=a;
+    if(!points.length||distance-points.at(-1).d>=4.5||i===3000)points.push({...p,d:distance});
+  }
+  const count=Math.round(distance/(61*freq));
+  points.forEach(p=>p.black=(p.d/distance*count)%1<.57);
+  return points;
+}
+function artwork(){
+  const [,,base,sun,accent,dark,paper]=palettes[ink];
+  const random=randomSource(edition*89173);
+  g.fillStyle=paper;g.fillRect(0,0,1800,2700);
+  g.save();
+  g.beginPath();g.rect(76,620,1648,1648);g.clip();
+  g.fillStyle=base;g.fillRect(76,620,1648,1648);
+  const pts=pathPoints(random);
+  const sx=edition===1?1165:540+random()*790, sy=edition===1?1140:1100+random()*600;
+  disk(sx,sy,495,sun);
+  // A halftone screen bridges the two solid inks.
+  for(let y=-480;y<500;y+=15){
+    for(let x=-485;x<495;x+=15){
+      if(x*x+y*y<486**2)disk(sx+x,sy+y,Math.max(.25,(y+490)*.007),base);
+    }
+  }
+  for(const p of pts.filter((_,i)=>i%3===0))disk(p.x+47,p.y+68,p.r+9,accent);
+  for(const p of pts.filter((_,i)=>i%3===0))disk(p.x,p.y,p.r+5,dark);
+  function paint(p){
+    disk(p.x,p.y,p.r,p.black?dark:paper);
+  }
+  const bands=pts.filter((p,i)=>p.black!==pts[i+1]?.black);
+  bands.forEach(paint);
+  if(form===0){
+    // Tuck the join underneath the crossing strand.
+    const crossing=tau-2*Math.acos(-.25);
+    g.save();
+    g.beginPath();
+    for(const p of bands){
+      if(p.a<tau-.48)continue;
+      g.moveTo(p.x+p.r+2,p.y);
+      g.arc(p.x,p.y,p.r+2,0,tau);
+    }
+    g.clip();
+    bands.filter(p=>Math.abs(p.a-crossing)<.86).forEach(paint);
+    g.restore();
+  }else if(form===2){
+    const {x,y,r}=pts[0];
+    disk(x,y,r,dark);
+    disk(x,y,r*.84,sun);
+    for(let i=0;i<5;i++)disk(x,y,r*(.75-i*.085),i%2?sun:dark);
+    star(x,y,r*.32,paper);
+  }
+  star(267,823,119,paper);
+  star(1534,2078,135,ink===4?paper:dark);
+  g.restore();
+  g.fillStyle=dark;
+  for(let i=0;i<6;i++)g.fillRect(76+i*16,69,10,49);
+  g.fillRect(76,2311,1648,7);
+  g.fillRect(76,2556,1648,5);
+  for(let x=1490;x<1720;){
+    const w=2+Math.floor(random()*4)*2;
+    g.fillRect(x,2600,w,48);x+=w+3+Math.floor(random()*3)*2;
+  }
+  for(let i=0;i<3;i++)disk(98+i*51,2624,22,[base,sun,accent][i]);
+  // Fixed paper tooth and scattered pinholes, baked once per composition.
+  const pixels=g.getImageData(0,0,1800,2700), data=pixels.data;
+  const noise=randomSource(4848);
+  for(let i=0;i<data.length;i+=4){
+    let delta=(noise()+noise()-1)*29;
+    if(noise()<.008)delta+=noise()*105;
+    data[i]+=delta;data[i+1]+=delta;data[i+2]+=delta;
+  }
+  g.putImageData(pixels,0,0);
+  for(let i=0;i<15500;i++){
+    g.fillStyle=i%3?'#fff5dc44':'#210d0622';
+    g.fillRect(random()*1800,random()*2700,random()*5,random()*3);
+  }
+  typeset();
+}
+// Fit by actual glyph bounds, including accents and descenders.
+function line(value,x,y,width,height,weight,tracking=0,align='left',stretch=false){
+  if(!value)return;
+  ctx.save();
+  ctx.font=weight+' 200px Hanken, Arial, sans-serif';
+  ctx.letterSpacing=tracking+'px';
+  const m=ctx.measureText(value);
+  const w=m.actualBoundingBoxLeft+m.actualBoundingBoxRight,h=m.actualBoundingBoxAscent+m.actualBoundingBoxDescent;
+  if(w>0&&h>0){
+    const sy=height/h,sx=stretch?width/w:Math.min(width/w,sy);
+    const dx=align==='right'?width-w*sx:align==='center'?(width-w*sx)/2:0;
+    ctx.translate(x+dx,y);
+    ctx.scale(sx,sy);
+    ctx.fillText(value,m.actualBoundingBoxLeft,m.actualBoundingBoxAscent);
+  }
+  ctx.restore();
+}
+function typeset(){
+  const [name,date,venue]=['#title','#date','#venue'].map(s=>$(s).value.trim().toUpperCase());
+  ctx.drawImage(layer,0,0);
+  ctx.fillStyle=palettes[ink][5];
+  line(t('LIVE IN CONCERT','LIVE AUF DER BÜHNE'),202,74,850,40,800,4);
+  line('Nº '+String(edition).padStart(3,'0'),1200,74,524,40,800,4,'right');
+  if(name.length>12){
+    const mid=Math.ceil(name.length/2);
+    const breaks=Array.from(name.matchAll(/\s+/g),match=>match.index)
+      .filter(i=>Math.abs(mid-i)<=name.length*.22);
+    const split=breaks.sort((a,b)=>Math.abs(mid-a)-Math.abs(mid-b))[0]??mid;
+    line(name.slice(0,split).trim(),76,165,1648,195,900,-7,'left',true);
+    line(name.slice(split).trim(),76,382,1648,195,900,-7,'left',true);
+  }else{
+    line(name,76,165,1648,412,900,-9,'left',name.length>2);
+  }
+  line(date,76,2370,630,128,850,-9);
+  line(venue,748,2370,976,128,850,-9,'right');
+  line(t('ELECTRONIC MUSIC SERIES','KONZERTREIHE ELEKTRONISCHE MUSIK'),285,2606,1120,36,750,13,'center');
+  canvas.setAttribute('aria-label',[t('Concert poster','Konzertplakat'),name,date,venue,$('#forms button[aria-pressed=true]').textContent,palettes[ink][+de],$('#edition').textContent].join(', '));
+}
+function choose(group,index){
+  [...group.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+}
+palettes.forEach((p,i)=>{
+  const b=document.createElement('button');
+  b.title=p[+de];b.setAttribute('aria-label',b.title);
+  b.innerHTML='<span></span>';
+  b.firstChild.style.background='linear-gradient(120deg,'+p[2]+' 43%,'+p[3]+' 43% 68%,'+p[4]+' 68%)';
+  b.onclick=()=>{ink=i;choose($('#colors'),i);$('#palette').textContent=b.title;artwork()};
+  $('#colors').append(b);
+});
+choose($('#colors'),0);
+$('#palette').textContent=palettes[0][+de];
+[...$('#forms').children].forEach((button,index)=>{
+  let icon='';
+  for(let i=0;i<6;i++){
+    if(index===0)icon+='<ellipse rx="15" ry="7" transform="rotate('+60*i+') translate(0 2)"/>';
+    if(index===1)icon+='<path d="M-21 '+(i*3-8)+'q10 -16 21 0t21 0"/>';
+    if(index===2)icon+='<ellipse rx="20" ry="'+(i*2+3)+'" transform="rotate(-25)"/>';
+  }
+  button.firstChild.innerHTML=icon;
+  button.onclick=()=>{form=index;choose($('#forms'),index);artwork()};
+});
+document.querySelectorAll('input').forEach(input=>input.oninput=typeset);
+function vary(by){
+  edition=Math.max(1,edition+by);
+  $('#prev').disabled=edition===1;
+  $('#edition').textContent=String(edition).padStart(3,'0');
+  artwork();
+}
+$('#prev').title=t('Previous variation','Vorherige Variante');
+$('#next').title=t('Next variation','Nächste Variante');
+$('#prev').onclick=()=>vary(-1);
+$('#again').onclick=$('#next').onclick=()=>vary(1);
+const zoom=$('#zoom');
+$('#proof').onclick=()=>{
+  $('.stage').scrollIntoView({block:'start'});
+  zoom.focus({preventScroll:true});
+};
+zoom.title=t('Enlarge preview','Vorschau vergrößern');
+zoom.onclick=()=>{
+  const full=$('.stage').classList.toggle('full');
+  zoom.setAttribute('aria-pressed',String(full));
+  zoom.title=full?t('Close preview','Vorschau schließen'):t('Enlarge preview','Vorschau vergrößern');
+  $('aside').inert=full;
+  zoom.innerHTML=full?'<svg viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></svg>':'<svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>';
+};
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&$('.full'))zoom.click();
+});
+$('#save').onclick=()=>{
+  const status=$('#status');
+  status.textContent=t('Preparing PNG…','PNG wird erstellt…');
+  canvas.toBlob(blob=>{
+    if(!blob){status.textContent=t('Export failed','Export fehlgeschlagen');return}
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(blob);
+    link.download='poster-'+$('#edition').textContent+'.png';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    status.textContent='PNG  /  1800 × 2700 px';
+  },'image/png');
+};
+Promise.all([750,800,850,900].map(w=>document.fonts.load(w+' 200px Hanken'))).catch(()=>{}).then(()=>{
+  artwork();
+  document.body.dataset.ready='true';
+});
+</script>
+</body>
+</html>

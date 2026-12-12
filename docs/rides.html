@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>After Hours / Night rides</title>
+<link rel="icon" href="exomina.svg">
+<style>
+@font-face{font-family:Hanken;src:url(fonts/hanken-grotesk-latin-wght.woff2) format('woff2');font-weight:100 900;font-display:swap}
+@font-face{font-family:News;src:url(fonts/newsreader-latin-wght-italic.woff2) format('woff2');font-weight:200 800;font-style:italic;font-display:swap}
+*{box-sizing:border-box}
+:root{color-scheme:dark;--salt:#acbbc5;--mint:#99f8d7;--line:#b6efed36}
+body{margin:0;color:#f5f4e9;background:radial-gradient(ellipse at 29% 42%,#0b292e 0%,transparent 55%),#081214;font:17px/1.48 Hanken,sans-serif}
+main,header,footer{width:min(92%,1450px);margin:auto}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header,footer{padding:21px 0}
+header{border-bottom:1px solid var(--line)}
+footer{color:var(--salt);font-size:14px;border-top:1px solid var(--line)}
+a{color:inherit;text-decoration:none}
+button{color:inherit;cursor:pointer;background:none;border:none;padding:0;font:inherit}
+:focus-visible{outline:2px solid #ffd763;outline-offset:5px}
+header a{font-weight:650}a:hover,button:hover{color:var(--mint)}
+.code{font:500 12px/1.4 ui-monospace,Consolas,monospace;text-transform:uppercase;letter-spacing:.13em}
+.badge{color:var(--mint);display:flex;align-items:center;gap:9px}
+.badge:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--mint)}
+main{display:grid;grid-template-columns:58fr 42fr;align-items:center;gap:4%;padding:clamp(20px,3vw,54px) 0}
+figure{margin:0;position:relative;min-width:0}
+canvas{display:block;width:100%;aspect-ratio:1/1}
+figcaption{font-size:14px;text-align:center;color:var(--salt)}
+section{padding-right:clamp(2px,3vw,36px);min-width:0}
+h1{font-size:clamp(60px,6.6vw,114px);font-weight:500;line-height:1;letter-spacing:-.06em;margin:.2em 0}
+em{font-family:News,Georgia;font-weight:400;color:#d4fcbd;letter-spacing:-.055em}
+p{margin:0;color:var(--salt);text-wrap:pretty}
+#time{font-size:clamp(24px,2.1vw,36px);font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+#hourRow{margin-top:32px;border-top:1px solid var(--line);padding-top:20px}
+#toggle,#export{display:inline-flex;align-items:center;gap:7px;border:1px solid #aacaca75;font-size:15px;padding:8px 16px;border-radius:30px}
+#bars{height:95px;display:grid;grid-template-columns:repeat(12,1fr);margin:14px 0 0;gap:5px}
+#bars button{display:flex;align-items:flex-end;justify-content:center;position:relative}
+#bars span{width:100%;background:#286065;border-radius:3px 3px 0 0}
+#bars button:hover span{background:#69b8ac}
+#bars button[aria-pressed=true] span{background:var(--mint);box-shadow:0 0 19px #76ebb124}
+#scale{font:13px monospace;color:var(--salt);margin-top:8px}
+#facts{margin-top:24px;padding-top:20px;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1.15fr;gap:12px}
+#facts div:nth-child(2){border-left:1px solid var(--line);padding-left:16px}
+#facts strong{display:block;font-size:clamp(34px,3vw,49px);letter-spacing:-.05em;line-height:1.04}
+#facts span{font-size:14px;color:var(--salt)}
+#insight{min-height:4.7em;margin:19px 0 0;color:#e8f4ec}
+#export{color:#082024;background:var(--mint);font-weight:600}
+#export:hover{background:white}
+#district{background:#102729;border:1px solid var(--line);border-radius:8px;font:inherit;max-width:100%;padding:8px 11px;color:#edfff8}
+@media(max-width:850px){main{grid-template-columns:100%;gap:16px;max-width:620px}section{display:contents}#title{order:-1}h1{font-size:clamp(52px,13vw,80px)}figure{margin:auto;width:min(100%,520px)}#hourRow{margin-top:0;padding-top:12px}#bars{height:56px}#facts{margin-top:18px}#insight{min-height:0;margin:18px 0}footer{flex-wrap:wrap}.code{font-size:10px}body{font-size:16px}}
+</style></head>
+<body><header><a id="back" href="index.html#studio-examples">← exomina</a><span class="code badge" id="sample"></span></header>
+<main><figure><canvas width="1470" height="1470" id="chart" role="img"></canvas><figcaption id="caption"></figcaption></figure>
+<section><div id="title"><div class="code badge" id="kicker"></div><h1>After <em>Hours</em></h1><p id="lead"></p></div>
+<div>
+<div class="row" id="hourRow"><b id="time"></b><button id="toggle"></button></div><div id="bars" role="group"></div><div class="row" id="scale"><span>18</span><span>21</span><span>00</span><span>03</span><span>06</span></div>
+<div id="facts"><div><strong id="rides"></strong><span id="rides-label"></span></div><div><strong id="balance"></strong><span id="balance-label"></span></div></div>
+<p id="insight" aria-live="polite"></p>
+<div class="row"><select id="district"></select><button id="export">CSV ↓</button></div></div></section></main>
+<footer><span id="foot"></span><a id="locale"></a></footer>
+<script>
+'use strict'
+const $=id=>document.getElementById(id),de=new URLSearchParams(location.search).get('lang')==='de',t=(a,b)=>de?b:a
+document.documentElement.lang=t('en','de')
+if(de){document.title='After Hours / Nachts mit dem Rad';$('back').href='de/index.html#studio-examples'}
+$('sample').textContent=t('Sample data','Beispieldaten')
+$('kicker').textContent=t('Bike share  /  18:00 + 12 hours','Leihräder  /  18:00 + 12 Stunden')
+$('lead').textContent=t('Where would you deliver more bikes? Pick an hour to see where people ride and which stations lose bikes fastest.','Wohin würdest du Räder nachliefern? Wähle eine Stunde und sieh, wohin die Menschen fahren und wo die meisten Räder fehlen.')
+$('foot').textContent=t('Fictional trips. Both ends are counted in the departure hour. Download all 12 hours.','Fiktive Fahrten. Beide Enden zählen zur Startstunde. Die CSV enthält alle 12 Stunden.')
+$('locale').href=t('?lang=de','?lang=en')
+$('locale').textContent=t('Deutsch ↗','English ↗')
+$('district').setAttribute('aria-label',t('Filter by departure station','Nach Startstation filtern'))
+$('bars').setAttribute('aria-label',t('Departure hour','Startstunde'))
+$('export').setAttribute('aria-label',t('Save the entire trip table as CSV','Alle Fahrten als CSV speichern'))
+$('caption').textContent=t('Each line is one ride. Its colour shows where it began.','Jede Linie ist eine Fahrt. Ihre Farbe zeigt den Startpunkt.')
+const names=t(['Central','Orchard','Riverbank','Theatre','Museum','Gardens','Old Town','West End'],['Bahnhof','Obsthof','Ufer','Theater','Museum','Park','Altstadt','Westend'])
+const colors=['#ffc35a','#fb8954','#fc7871','#ed87d1','#bf99ff','#70c1ff','#5de4ea','#9cffbc']
+const hours=[1,.9,.81,.76,.86,.92,.89,.76,.55,.31,.2,.26]
+const stamp=i=>String((18+i)%24).padStart(2,'0')+':00'
+const range=i=>stamp(i)+' – '+stamp(i+1)
+let seed=112,random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+// One fixed table feeds the curves, counts and CSV.
+const table=hours.map((scale,i)=>names.map((n,a)=>names.map((m,b)=>{
+ const evening=[1.9,.45,.81,.25,1.3,1,.65,1.42],night=[.55,1,.38,1.95,.13,.23,1.8,.82]
+ const change=Math.min(1,Math.max(0,(i-1)/5))
+ const start=evening[a]*(1-change)+night[a]*change
+ const end=night[b]*(1-change)+evening[b]*change
+ return a===b?0:Math.round((1+start*end*(4+random()*14))*scale)
+})))
+let hour=5,pick=-1,autoplay=null
+const sum=arr=>arr.reduce((a,b)=>a+b,0)
+const departures=m=>m.map(sum), arrivals=m=>names.map((_,b)=>sum(m.map(row=>row[b])))
+const count=m=>pick<0?sum(departures(m)):sum(m[pick])
+for(const [i,name] of [t('All stations','Alle Stationen'),...names].entries()){
+ const option=document.createElement('option');option.value=i-1;option.textContent=name;$('district').append(option)
+}
+const ctx=$('chart').getContext('2d')
+const tau=Math.PI*2,angle=i=>i*tau/8-Math.PI/2
+const pt=(a,r)=>[r*Math.cos(a),r*Math.sin(a)]
+function ring(a,b,r,w,c){
+ ctx.lineWidth=w;ctx.strokeStyle=c;ctx.beginPath();ctx.arc(0,0,r,a,b);ctx.stroke()
+}
+function draw(){
+ const m=table[hour],out=departures(m),inc=arrivals(m)
+ const net=inc.map((v,i)=>v-out[i])
+ const critical=pick<0?net.indexOf(Math.min(...net)):pick
+ const trips=count(m)
+ $('time').textContent=range(hour)
+ $('rides').textContent=trips
+ $('rides-label').textContent=pick<0?t('Rides','Fahrten'):t('Departures','Abfahrten')
+ $('balance').textContent=(net[critical]>0?'+':'')+net[critical]
+ $('balance-label').textContent=names[critical]+t(' · net bikes',' · Radbilanz')
+ const route=pick<0?m.flat():m[pick],top=Math.max(...route),idx=route.indexOf(top)
+ const a=pick<0?Math.floor(idx/8):pick,b=idx%8
+ const first=names[critical]+t(' has '+out[critical]+' departures and '+inc[critical]+' arrivals. ',' verzeichnet '+out[critical]+' Abfahrten und '+inc[critical]+' Ankünfte. ')
+ $('insight').textContent=first+t('Busiest route','Stärkste Verbindung')+' · '+names[a]+' → '+names[b]+' ('+top+').'
+ $('chart').setAttribute('aria-label',range(hour)+', '+trips+' '+$('rides-label').textContent+'. '+$('insight').textContent)
+ const max=Math.max(...table.map(count))
+ ;[...$('bars').children].forEach((el,i)=>{
+  const desc=range(i)+' · '+count(table[i])+' '+$('rides-label').textContent
+  el.title=desc;el.setAttribute('aria-label',desc);el.setAttribute('aria-pressed',String(i===hour))
+  el.firstChild.style.height=100*count(table[i])/max+'%'
+ })
+ seed=218+hour
+ ctx.setTransform(1.38,0,0,1.38,735,735)
+ ctx.clearRect(-540,-540,1080,1080)
+ const bg=ctx.createRadialGradient(0,0,0,0,0,487)
+ bg.addColorStop(0,'#1c344b');bg.addColorStop(.79,'#041214');bg.addColorStop(1,'#0a1a1b00')
+ ctx.fillStyle=bg;ctx.fillRect(-500,-500,1000,1000)
+ for(let r=1;r<12;r++)ring(0,tau,r*35.5,.7,'#c6ede428')
+ for(let i=0;i<240;i++)ring(i*tau/240,i*tau/240+.002,407,i%5?5:12,'#c6ede488')
+ ctx.globalCompositeOperation='lighter'
+ for(let i=0;i<8;i++){
+  if(pick!==-1&&pick!==i)continue
+  for(let j=0;j<8;j++){
+   const n=m[i][j]
+   for(let k=0;k<n;k++){
+    const u=angle(i)+((j+8-i)%8-4)*.085+(random()-.5)*.11
+    const v=angle(j)-((i+8-j)%8-4)*.085+(random()-.5)*.14
+    const p0=pt(u,368),p3=pt(v,368),p1=pt(u+.76,135+random()*135),p2=pt(v-.66,120+random()*130)
+    ctx.beginPath();ctx.moveTo(...p0);ctx.bezierCurveTo(...p1,...p2,...p3)
+    ctx.strokeStyle=colors[i];ctx.lineWidth=pick===-1?1.05:1.55
+    ctx.globalAlpha=pick===-1?.31:.62
+    ctx.stroke()
+    const f=random(),g=1-f
+    const point=[0,1].map(q=>p0[q]*g**3+3*p1[q]*g*g*f+3*p2[q]*g*f*f+p3[q]*f**3)
+    ctx.fillStyle=colors[i];ctx.globalAlpha=.87;ctx.beginPath();ctx.arc(...point,.6+random()*1.7,0,tau);ctx.fill()
+   }
+  }
+ }
+ ctx.globalCompositeOperation='source-over';ctx.textAlign='center'
+ for(let i=0;i<8;i++){
+  const theta=angle(i),[x,y]=pt(theta,i%4===2?470:449)
+  ctx.globalAlpha=pick===-1||pick===i?1:.64
+  ring(theta-.35,theta+.35,372,5,colors[i])
+  ring(theta-.35,theta+.35,385,10,colors[i]+'18')
+  ring(theta-.35,theta-.35+.70*out[i]/Math.max(...out),385,10,colors[i])
+  ctx.font='650 24px Hanken, sans-serif';ctx.fillStyle=colors[i]
+  ctx.fillText(names[i],x,y+6,i%4===2?103:127)
+  ctx.font='500 18px monospace';ctx.fillStyle='#d3e2e2'
+  ctx.fillText((net[i]>0?'+':'')+net[i],x,y+30)
+ }
+ ctx.globalAlpha=1
+}
+function animate(on){
+ clearInterval(autoplay)
+ autoplay=on?setInterval(()=>{hour=(hour+1)%12;draw()},2100):null
+ $('toggle').textContent=on?t('Pause Ⅱ','Pause Ⅱ'):t('Play night ▷','Nacht abspielen ▷')
+ $('toggle').setAttribute('aria-pressed',String(on))
+}
+for(let i=0;i<12;i++){
+ const btn=document.createElement('button');btn.append(document.createElement('span'));btn.onclick=()=>{animate(false);hour=i;draw()};$('bars').append(btn)
+}
+$('toggle').onclick=()=>animate(!autoplay)
+$('district').onchange=e=>{pick=Number(e.target.value);draw()}
+$('export').onclick=()=>{
+ const rows=[t('hour,from,to,rides','Stunde,Start,Ziel,Fahrten')]
+ table.forEach((m,h)=>m.forEach((r,a)=>r.forEach((n,b)=>{if(a!==b)rows.push([stamp(h),names[a],names[b],n].join(','))})))
+ const link=document.createElement('a');link.download='after-hours.csv';link.href=URL.createObjectURL(new Blob([rows.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}))
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)animate(false)})
+animate(false);draw();document.fonts.ready.then(draw)
+</script></body></html>
