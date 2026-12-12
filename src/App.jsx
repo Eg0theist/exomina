@@ -833,11 +833,14 @@ export default function App({ session = {} }) {
   const onChatScroll = useChatScroll({ scrollRef, stickRef, viewKey: `${selectedId || 'new'}:${page}`, openEpoch, enabled: page === 'chat' && !loading, pendingHit: pendingChatHit, searchQuery: chatFindQuery, report: trace => api?.invoke('diagnostics.chatScroll', { conversationId: selectedRef.current, ...trace }).catch(() => {}) });
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 5500); return () => clearTimeout(timer); }, [notice]);
   useEffect(() => {
-    const keydown = event => { if ((event.ctrlKey || event.metaKey) && event.key === 'n') { event.preventDefault(); newChat(); } if ((event.ctrlKey || event.metaKey) && event.key === ',') { event.preventDefault(); navigate('settings'); } if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'b') { event.preventDefault(); toggleSidebar(); } if (event.key === 'Escape') setSidebarOpen(false); };
+    const keydown = event => {
+      // Disabling a pending dialog's submitter can drop focus to the body.
+      if (document.querySelector('dialog:modal')) return;
+      if ((event.ctrlKey || event.metaKey) && event.key === 'n') { event.preventDefault(); newChat(); } if ((event.ctrlKey || event.metaKey) && event.key === ',') { event.preventDefault(); navigate('settings'); } if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'b') { event.preventDefault(); toggleSidebar(); } if (event.key === 'Escape') setSidebarOpen(false); };
     window.addEventListener('keydown', keydown); return () => window.removeEventListener('keydown', keydown);
   }, []);
   useEffect(() => {
-    const findShortcut = event => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && page === 'chat' && conversation) { event.preventDefault(); setChatFindOpen(true); } };
+    const findShortcut = event => { if (document.querySelector('dialog:modal')) return; if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && page === 'chat' && conversation) { event.preventDefault(); setChatFindOpen(true); } };
     window.addEventListener('keydown', findShortcut); return () => window.removeEventListener('keydown', findShortcut);
   }, [page, conversation?.id]);
   const floatingApproval = page !== 'chat' && approvals.length > 0;

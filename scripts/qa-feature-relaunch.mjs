@@ -137,6 +137,7 @@ const{installFeatureQaTransport}=await import(launchData.qaFeatureTransportUrl);
   const frame=page.frameLocator('iframe.feature-frame').first();
   await frame.locator('#status').filter({hasText:'Ready'}).waitFor();
   assert.equal(await frame.locator('#value').textContent(),JSON.stringify(previous));
+  await frame.getByRole('textbox',{name:'Board text',exact:true}).click({trial:true});
   await current.app.evaluate(async({BrowserWindow})=>{const window=BrowserWindow.getAllWindows().find(window=>window.webContents.getURL().endsWith('/renderer/index.html'));await window.webContents.capturePage();});
   await frame.getByRole('textbox',{name:'Board text',exact:true}).click();
   await page.keyboard.press('ControlOrMeta+A');await page.keyboard.type(value);

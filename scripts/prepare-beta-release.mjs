@@ -98,7 +98,7 @@ await writeFile(exportedExporter,exporterText.replace(fixtureRules,'const fixtur
 const pkg=JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
 pkg.description=publicRelease?'Local-first AI workspace for writing, research and software development across models':publicSource?'Exomina cross-platform beta':'Exomina private Windows beta';pkg.author='Exomina';pkg.homepage=repository;
 delete pkg.dependencies['@anthropic-ai/claude-code-win32-x64'];
-pkg.scripts={...(publicContents?pkg.scripts:{}),prebuild:'node scripts/prepare-version.mjs',build:'vite build',start:'electron .',test:'node --test --test-concurrency=4 test/*.test.mjs','version:sync':'node scripts/prepare-version.mjs',
+pkg.scripts={...(publicContents?pkg.scripts:{}),prebuild:'node scripts/prepare-version.mjs',build:'vite build',start:'electron .',test:'node --test --test-concurrency=1 "test/feature-*-app.test.mjs" && node --test --test-concurrency=3 "test/!(feature-*-app).test.mjs"','version:sync':'node scripts/prepare-version.mjs',
  'prepare:runtimes':'node scripts/prepare-beta-vendor.mjs && node scripts/prepare-grok-runtime.mjs && node scripts/prepare-analysis-node.mjs',
  package:publicRelease?'node scripts/package-local.mjs':'node scripts/release-windows.mjs --beta',
  'package:public':'node scripts/release-windows.mjs','package:official':'node scripts/package-official.mjs','release:update':'node scripts/create-public-update.mjs','security:check':'node scripts/security-maintenance.mjs --check','security:prepare':'node scripts/security-maintenance.mjs --prepare',

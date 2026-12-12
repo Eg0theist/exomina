@@ -94,6 +94,8 @@ window=new BrowserWindow({show:false,width:1440,height:1000,webPreferences:{prel
     (report.directorySurfaces??=[]).push({stage:name,marker});
    }
    if(paintBeforeInput){
+    // Scroll and settle the actual click target before painting a hidden frame.
+    await frame().getByRole('textbox',{name:'Board text',exact:true}).click({trial:true});
     const bytes=await app.evaluate(async({BrowserWindow},freeze)=>{const image=await BrowserWindow.getAllWindows()[0].webContents.capturePage();if(freeze)globalThis.qaInputFrozenCapture=image;return image.toPNG().toString('base64');},freezeSavePaint);
     (report.paintReceipts??=[]).push({stage:name,bytes:Buffer.from(bytes,'base64').length,sha256:createHash('sha256').update(Buffer.from(bytes,'base64')).digest('hex')});
    }

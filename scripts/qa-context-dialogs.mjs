@@ -144,6 +144,9 @@ app.whenReady().then(async()=>{
       await app.evaluate(()=>qa.setMode('hold'));
       await dialog.getByRole('button',{name:'Export',exact:true}).click();
       await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(node=>node.getAttribute('aria-label')==='Close export'&&node.disabled));
+      // Disabling the submitter can leave focus on the document body.
+      // Exercise the window shortcut in that state, outside the dialog's key handler.
+      await page.evaluate(()=>document.activeElement?.blur());
       await page.keyboard.press('Escape');await page.keyboard.press('Control+n');
       check('pending-export-stays-open',await dialog.isVisible()&&await dialog.getByRole('button',{name:'Close export',exact:true}).isDisabled());
       await app.evaluate(()=>qa.release(true));
