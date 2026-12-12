@@ -103,6 +103,7 @@ export async function attachLiveFeatureLogic(qa,{runtimeRoot}){
       const running=sandbox.running.has(key);
       if(probe.finished===probe.sequence&&!running)await sandbox.saves.get('host:'+id);
       return {sequence:probe.sequence,finished:probe.finished,gateSettled:probe.settled,
+        entered:probe.entered,framePresent:!!probe.frame&&logic.frames.get(id)===probe.frame,
         running,inflight:sandbox.inflight.get('feature:'+id)||0};
     },
     async snapshot(){

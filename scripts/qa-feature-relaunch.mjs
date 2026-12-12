@@ -18,6 +18,41 @@ async function until(work,accept=Boolean,label='observation',ms=7000){
  const end=Date.now()+ms;while(true){const value=await work();if(accept(value))return value;if(Date.now()>=end)throw Error('Feature relaunch timed out: '+label);await wait(20);}
 }
 async function deadline(work,ms,label){let timer;try{return await Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label+' timed out')),ms);})]);}finally{clearTimeout(timer);}}
+// Hidden Electron windows may paint a frame before it receives mouse input.
+// Verify routing to the original element before a single press, never replay a save.
+export async function saveBoardThroughInput(page,frame,value){
+ async function clickOnce(target){
+  const receipt=await target.evaluateHandle(element=>{
+   const state={element,moved:false,clicked:false};
+   const observe=event=>{
+    if(event.isTrusted&&event.target===element){
+     if(event.type==='pointermove')state.moved=true;
+     if(event.type==='click')state.clicked=true;
+    }
+   };
+   const types=['pointermove','click'];
+   for(const type of types)element.addEventListener(type,observe,true);
+   state.clear=()=>{for(const type of types)element.removeEventListener(type,observe,true);};
+   return state;
+  });
+  try{
+   await until(async()=>{
+    await target.hover();
+    return target.evaluate((el,state)=>el===state.element&&state.moved&&el.matches(':hover'),receipt);
+   },Boolean,'trusted movement in board control',3000);
+   await page.mouse.down();await page.mouse.up();
+   await until(()=>receipt.evaluate(state=>state.clicked),Boolean,'trusted board click',2000);
+  }finally{
+   await receipt.evaluate(state=>state.clear()).finally(()=>receipt.dispose());
+  }
+ }
+ const input=frame.getByRole('textbox',{name:'Board text',exact:true});
+ await clickOnce(input);
+ await page.keyboard.press('ControlOrMeta+A');await page.keyboard.type(value);
+ assert.equal(await input.inputValue(),value,'Typed text must reach the board before saving');
+ await clickOnce(frame.getByRole('button',{name:'Save board',exact:true}));
+}
+
 // The marker lives in the document being inspected, including the feature child.
 // A current parent-only marker cannot establish that its child has painted.
 export async function captureFeatureRelaunchView({app,page,target,wantImage=false,freeze=false}){
@@ -139,9 +174,7 @@ const{installFeatureQaTransport}=await import(launchData.qaFeatureTransportUrl);
   assert.equal(await frame.locator('#value').textContent(),JSON.stringify(previous));
   await frame.getByRole('textbox',{name:'Board text',exact:true}).click({trial:true});
   await current.app.evaluate(async({BrowserWindow})=>{const window=BrowserWindow.getAllWindows().find(window=>window.webContents.getURL().endsWith('/renderer/index.html'));await window.webContents.capturePage();});
-  await frame.getByRole('textbox',{name:'Board text',exact:true}).click();
-  await page.keyboard.press('ControlOrMeta+A');await page.keyboard.type(value);
-  await frame.getByRole('button',{name:'Save board',exact:true}).click();
+  await saveBoardThroughInput(page,frame,value);
   await frame.locator('#status').filter({hasText:'Saved '+value}).waitFor();
   assert.equal(await frame.locator('#value').textContent(),JSON.stringify(value));
   const events=await frame.locator('body').evaluate(()=>window.relaunchInput.slice());
@@ -176,7 +209,12 @@ const{installFeatureQaTransport}=await import(launchData.qaFeatureTransportUrl);
   const automation=board().locator('.feature-automation').filter({hasText:'Poll'});
   await automation.getByRole('button',{name:'Turn on',exact:true}).click();await ready();
   await current.app.evaluate(()=>qa.live.arm());await automation.getByRole('button',{name:'Run now',exact:true}).click();
-  const running=await until(()=>current.app.evaluate(()=>qa.live.snapshot()),value=>value.entered&&value.framePresent,'actual live engine gate');
+  // Poll the in-memory gate only. Reopening host.json during the run claim
+  // can block the atomic replace on Windows. Inspect durable state once gated.
+  await until(()=>current.app.evaluate(()=>qa.live.progress()),value=>value.entered&&value.framePresent,'actual live engine gate');
+  const running=await current.app.evaluate(()=>qa.live.snapshot());
+  assert.ok(running.entered&&running.framePresent);
+  assert.equal(running.stored['live-starts'],1);
   await automation.getByRole('button',{name:'Stop',exact:true}).click();
   await automation.getByRole('button',{name:'Stop',exact:true}).waitFor({state:'hidden'});await ready();
   await until(()=>current.app.evaluate(()=>qa.live.snapshot()),value=>!value.framePresent,'retired script');
