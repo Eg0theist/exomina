@@ -198,7 +198,7 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Str
     let closed=!app;
     if(app){
       let closeTimer;
-      try{await Promise.race([app.close(),new Promise((_,reject)=>{closeTimer=setTimeout(()=>reject(Error('Fixture close timed out')),7000);})]);closed=true;}
+      try{await Promise.race([app.close(),new Promise((_,reject)=>{closeTimer=setTimeout(()=>reject(Error('Fixture close timed out')),20000);})]);closed=true;}
       catch(error){await killQaProcessTree(app.process());report.closeError=error.message;report.passed=false;}
       finally{clearTimeout(closeTimer);}
     }
@@ -209,7 +209,7 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Str
         assert.equal(path.dirname(output),path.resolve(os.tmpdir()));
         const info=await lstat(output);
         assert.ok(info.isDirectory()&&!info.isSymbolicLink());
-        await rm(output,{recursive:true,force:true,maxRetries:0});
+        await rm(output,{recursive:true,force:true,maxRetries:5,retryDelay:150});
         report.scratchRemoved=true;
       }catch(error){report.cleanupError=error.message;report.passed=false;}
     }

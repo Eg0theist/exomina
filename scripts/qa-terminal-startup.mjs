@@ -95,14 +95,22 @@ try{
    const markerPrefix='MARKER_'+nonce+'_',cwdPrefix='CWD_'+nonce+'_';
    // The expected marker/cwd are not present in echoed input: the shell must
    // read the file and encode its actual Get-Location to produce them.
-   const command='[Console]::WriteLine(("'+markerPrefix+'" + [IO.File]::ReadAllText((Join-Path (Get-Location) "marker.txt")))); [Console]::WriteLine(("'+cwdPrefix+'" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((Get-Location).ProviderPath)))); exit 0\r';
-   // ConPTY can accept input before PowerShell has initialized its line editor.
-   await until(async()=>{
-    const output=await terminals.read({conversationId:session.conversationId,id:session.id});
-    return output.text.includes(']9;9;') && output.text.includes('PS ');
-   },route+' '+start+' prompt');
-   await terminals.input({conversationId:session.conversationId,id:session.id,text:command});
-   await until(()=>!session.pty,'shell exit');
+   // Wait for each real prompt. Keep input below one console row, even with
+   // the prompt and working directory, and distinguish command and exit failures.
+   const target={conversationId:session.conversationId,id:session.id};
+   const stage=route+' '+start+' ';
+   const promptCount=()=>session.buffer.split(']9;9;').length-1;
+   await until(()=>promptCount()>0 && session.buffer.includes('PS '),stage+'prompt');
+   async function submit(command,expected,label){
+    const count=promptCount();
+    await terminals.input({...target,text:command+'\r'});
+    await until(()=>session.buffer.includes(expected),stage+label);
+    await until(()=>promptCount()>count,stage+label+' prompt');
+   }
+   await submit("'"+markerPrefix+"' + (Get-Content -LiteralPath marker.txt -Raw)",markerPrefix+'reviewed','marker');
+   await submit("'"+cwdPrefix+"' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($PWD.ProviderPath))",cwdPrefix+Buffer.from(expectedCwd,'utf8').toString('base64'),'cwd');
+   await terminals.input({...target,text:'exit 0\r'});
+   await until(()=>!session.pty,stage+'shell exit');
    const read=await terminals.read({conversationId:session.conversationId,id:session.id});
    assert.ok(read.text.includes(markerPrefix+'reviewed'),'The shell must read the reviewed marker.');
    assert.ok(read.text.includes(cwdPrefix+Buffer.from(expectedCwd,'utf8').toString('base64')),'The shell must report the canonical actual cwd.');
