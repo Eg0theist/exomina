@@ -14,7 +14,7 @@ The Windows build may run through x64 emulation on ARM Windows, but native Windo
 
 ## Bundled components
 
-The app bundles pinned ChatGPT and Grok runtimes, a Python ZIP reader and a Cua driver distribution matching its native OS/processor. Claude is opt-in and uses the user’s own official client. Gemini and Muse also use separately installed official clients; their availability depends on the host installation and account. Public program archives are hash-verified and retain licenses and platform guides. Source preparation does not read another app's sign-in files. The Unix terminal uses approved POSIX commands; Windows keeps PowerShell.
+The app bundles pinned ChatGPT and Grok runtimes, a Python ZIP reader and a Cua driver distribution matching its native OS and processor. [Claude setup](BETA.md#using-claude) can install the verified official Claude Code runtime for Exomina. Gemini uses Google's Antigravity CLI, and Muse uses Meta's official client. Their availability depends on the host installation and account. Public program archives are hash-verified and retain licenses and platform guides. Source preparation does not read another app's sign-in files. Direct terminal commands use PowerShell on Windows and a POSIX shell on macOS and Linux. See [Terminal](TERMINAL.md) for interactive sessions and permissions.
 
 ## Storage and protection
 
@@ -28,7 +28,7 @@ The packaged QA starts a fresh synthetic profile, checks ordinary first-run read
 
 Built-in system speech currently requires Windows. ChatGPT Realtime voice is experimental. macOS computer control requires Accessibility/Screen Recording permissions; Linux control depends on display/session permissions.
 
-Claude through a Claude plan needs Claude Code on the user's computer. Exomina installs Anthropic's official copy when the user turns it on; see [Using Claude](BETA.md#using-claude).
+Native REA inspection reports require a Windows x64 host. The **Ghidra project** tab is a separate workflow for a persistent project based on one Windows x86 or x64 EXE. See [Provider tools](PROVIDER-TOOLS.md#app-analysis-with-rea) for setup and target limits.
 
 ## Signing and updates
 

@@ -2,7 +2,7 @@
   "name": "exomina",
   "version": "0.8.0",
   "private": true,
-  "description": "Local-first AI workspace for writing, research and software development across models",
+  "description": "Open-source desktop workspace where AI models collaborate on projects, share context and help you build your own tools",
   "author": "Exomina",
   "type": "module",
   "main": "desktop/main.mjs",

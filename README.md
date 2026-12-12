@@ -1,8 +1,10 @@
 # Exomina 0.8
 
-**Change models. Keep the conversation.**
+**Put your AI models to work together. Build the tools you wish you had.**
 
-Exomina is a free, open-source desktop workspace for working with AI over the life of a project. Write, research and build software with AI. Keep the history on your computer, bring another model into the same chat and give it access to the parts of your project you choose.
+Exomina is a free, open-source desktop workspace where several AI models can work on the same project. Ask them to investigate a question independently, divide up the work, or pick up where another model left off. With your permission, they can research in a browser you can see, edit your files and run tests in a terminal you share.
+
+Your conversations live on your computer. When the project outgrows the tools you started with, describe what’s missing. You can build a standalone app or add a new tool to Exomina itself.
 
 **[Download the public beta](https://github.com/Eg0theist/exomina/releases)** · [Website](https://exomina.egotheist.org/) · [Quick start](START-HERE.txt) · [Installation](BETA.md) · [Platform support](SUPPORT.md)
 
@@ -10,48 +12,58 @@ Exomina is a free, open-source desktop workspace for working with AI over the li
 
 *Planning a harbour sound walk in the Nightshift theme. The conversation is on the left. The volunteer’s field notes are on the right.*
 
-## Come back to a decision, even weeks later
+## What would you build?
 
-“Why did we move the recording session to dawn?” Find the original question in **Topics**, reopen the exchange and check the ferry timetable in the browser beside it. Share the field notes with the AI and ask it to turn the new plan into a checklist. If you switch models halfway through, you can carry on in that chat.
+> “I’m twelve chapters into a mystery. Who knows about the second key, and when did they find out? Show me the scene that proves it.”
 
-That continuity matters just as much when you’re revising a novel or tracking down the change that broke a build. Exomina keeps the original messages behind its summaries. You can check who said what, when a decision changed and which evidence it rested on.
+Give a chat access to your manuscript folder. Ask one model to trace the key through the chapters and another to look for the earliest scene that contradicts the timeline. Check the passages they cite. You might find that a character opens the door two chapters before anyone tells her the key exists.
 
-## Take the work beyond the conversation
+Now ask for something you can keep.
 
-- **Get a second opinion.** Ask Council to compare approaches across connected models. Look for the point they disagree on and the test that could settle it.
-- **Work on the actual project.** Let the AI read a folder, propose an edit and run a test in a terminal you can watch. Ask a follow-up or change direction while the work continues.
-- **Make a tool you can keep.** Ask for a recording log with a row for each stop, a place for take numbers and a checkbox for missing audio. Preview it beside the chat, review its permissions and decide whether to enable it. You can share compatible Features with other people.
-- **Repeat a useful process.** Save a procedure as a skill or schedule a recurring task. A folder watch can start a review when new files arrive. Exomina and the computer need to be available for scheduled work.
+> “Make me a panel beside the chat. I want a row for each secret, a column for each character and a way to record the chapter where they learn it. Let me filter by chapter so I can see what everyone knows at that point.”
 
-Connect ChatGPT, Claude, Gemini through Antigravity, Grok, Muse or a supported local model server. You supply the account or server. Provider plans and limits apply. Cloud services process the content you share with them. [See which tools each connection supports](PROVIDER-TOOLS.md).
+Preview the panel, check its permissions and decide whether to enable it. Change the design as you write. If another writer wants a copy, you can share a compatible **Feature** as a single file.
 
-You can also build a standalone application. Start with one part you can try, such as a searchable catalogue of recordings. Give Exomina a project folder, describe how you want the catalogue to work and ask it to build and test a first version. As you use it, bring real examples back to the same conversation and refine it there.
+The same approach works for a public project. Turn a folder of field recordings into a map people can listen to, or build a poster editor that a venue can use for every show. Keep the source in your project folder and test the result with your own material.
 
-## What changed in 0.8
+## What’s new since 0.7.1
 
-**Arrange the workspace around the task.** Put Notes or a browser beside the conversation, open a terminal below it, or give the whole window back to your draft. Standard view keeps routine progress brief and brings questions forward. Open the work history for the details.
+### Give the models different jobs
 
-**Revise in place.** Recover an unsent draft after a restart. Open an image at full size and mark the region you want changed, or select a passage in a reply to explain exactly what needs another pass.
+- **Council** gives up to three other models the same question. They answer independently. Your lead model compares their arguments, identifies disagreements and explains what evidence could change the conclusion.
+- **Delegation** lets a lead model give other models concrete tasks, such as checking sources, editing a file or running tests. They work under the chat’s permissions. You can steer the work while it runs.
 
-**Find your way through long projects.** Search Topics using the words in a request, even before a section has a title. Use **Context → Continue elsewhere** to review text before copying it into another app. Bring a response back as an editable draft. External chat histories do not sync automatically.
+### Extend Exomina from inside a chat
 
-**Review and repeat work.** Council highlights disagreements that could change its recommendation. Automations brings schedules, watches and work plans together. Editing a schedule clears obsolete delays. Library backups retain model choices. Workspace edits preserve UTF-8 formatting and check for conflicting changes.
+Ask for a **Feature** with its own page, side panel, automation or tool the AI can call. Review access before enabling it. Share supported packages, request revisions or restore the previous version while keeping the Feature’s data. You can also create a live theme that responds to activity in your workspace.
+
+### Give a project an ongoing brief
+
+In **Library → R&D mode**, set an objective such as “Find out why importing a large recording library takes so long. Measure each change against the same sample.” With a supported subscription, Exomina can research approaches, try changes on a separate project copy and leave a comparison for you. Review the files and choose what to bring back. The copy keeps proposed changes separate, but commands still have the access you grant them.
+
+**Automations** brings schedules, folder watches and work plans together. Save a repeatable procedure as a versioned **skill**, or run an approved command in a configured Docker container or on an SSH host. The scheduled report workflow lets you review the exact report before sending it to a paired Discord or Telegram destination.
+
+### Find the evidence when plans change
+
+Search **Topics** by the words of an earlier request. Open the original conversation behind a summary. For shared memories, you can link facts to a date range and see which notes depend on a source you’ve corrected.
+
+Select a passage or mark part of an image to request a precise revision. Recover unsent text in supported chats after a restart. Arrange your browser, Notes and terminal around the conversation or switch to **Chat only**. **Continue elsewhere** lets you review and copy recent text to another app and bring a reply back as an editable draft. External histories do not sync automatically.
 
 ## Start with a new conversation
 
-1. Install Exomina and open **Connections**.
+1. Install Exomina and open **AI connections**.
 2. Connect the provider you want to use and complete its setup or official sign-in.
 3. Review tools and access, then send your first message.
 
 **You do not need to import conversations, context or memories.** Start with an empty library; importing earlier material is optional. Fresh profiles open in Standard view, with **Learn Exomina** on the home screen. Its walkthroughs begin with your first conversation. Advanced view adds controls for models, tools and workflows without changing your permissions.
 
-The current beta provides installers for Windows 10/11 x64 including Home, Intel and Apple Silicon Macs, and Debian/Ubuntu x64 or ARM64. Each new installer requires separate qualification. You do not need Node.js or developer tools to use the app. ChatGPT and Grok clients are included. Claude is an opt-in connection through your own official Claude Code client; Antigravity and Muse need their clients installed separately. Provider access, plans, limits and API charges apply to your own account. Local models need a separate server and model download.
+The beta targets Windows 10/11 x64 including Home, Intel and Apple Silicon Macs, and Debian/Ubuntu x64 or ARM64. Each new installer requires separate qualification. You do not need Node.js or developer tools to use the app. ChatGPT and Grok clients are included. Choose **Set up** on the Claude card to download the official Claude Code runtime if needed. Gemini uses Antigravity CLI and Muse uses Muse Code. Install those clients separately. Provider access, plans, limits and API charges apply to your own account. Local models need a separate server and model download.
 
 ## What you can do
 
 ### Continue across providers without starting over
 
-Switch the model or provider inside a conversation and keep working with its saved history, attachments and project context. Use subscription connections, separately billed API connections, or a supported local model server. Check available models and reported usage in the app, and choose the level of reasoning appropriate to the task.
+Switch the model or provider inside a conversation and keep working with its saved history, attachments and project context. Connect ChatGPT, Claude, Gemini, Grok or Muse with an eligible account. You can also use a separately billed API connection or a supported local model server. Check available models and reported usage in the app, and choose the level of reasoning appropriate to the task.
 
 Long conversations have a memory tree with compact summaries and links back to the original messages. The AI can search earlier work, open the source and check dates instead of relying on a short recap. Shared saved notes carry useful facts and decisions between chats when sharing is enabled. Review, correct or delete those notes, and keep particular chats private.
 
@@ -59,7 +71,7 @@ Long conversations have a memory tree with compact summaries and links back to t
 
 Give a chat a workspace and let the AI inspect files, propose changes, edit code and run commands under the access level you choose. Use the integrated terminal for interactive work, including sessions you and the AI can both see. Keep related chats and instructions together in projects, attach supporting files, and return to the result later.
 
-For example: ask it to investigate a bug, make the change, run the relevant checks and explain what was actually verified. Commands run with your operating-system account's access, so choose the workspace and permissions accordingly.
+For example, ask it to investigate a bug, make the change, run the relevant checks and explain what was actually verified. Commands run with your operating-system account's access, so choose the workspace and permissions accordingly.
 
 ### Research and act in a visible browser
 
@@ -69,13 +81,9 @@ This supports tasks such as comparing information from several pages, investigat
 
 ### Reverse engineer applications and plan adaptations
 
-App analysis can inspect JavaScript/Electron applications, .NET metadata and supported native Windows executables. Native Windows x86/x64 EXE inspection and persistent Ghidra projects require a separate Ghidra installation and full Java JDK. Static analysis does not launch the selected executable; supported formats and analysis limits are described in [Provider tools](PROVIDER-TOOLS.md#app-analysis-with-rea).
+App analysis can inspect JavaScript/Electron applications, .NET metadata and supported native Windows executables. Native inspection reports for Windows x86/x64 EXEs require a Windows x64 host. Both these reports and persistent Ghidra projects require Ghidra and a full Java JDK. Static analysis does not launch the selected executable; supported formats and analysis limits are described in [Provider tools](PROVIDER-TOOLS.md#app-analysis-with-rea).
 
 Use those findings to understand a file format, trace behaviour, diagnose a limitation or plan an adaptation. App analysis provides evidence; implementation uses the available project files, extension points or other development tools. Native analysis is experimental, and inspecting a binary does not make every application modifiable.
-
-### Understand and clean up storage
-
-The Storage view shows large folders and files, file types, ages and cleanup candidates. Review an AI's proposed cleanup or select items yourself. Deletion uses a confirmation step and defaults to the Recycle Bin where supported.
 
 ### Let a task continue while you steer
 
@@ -89,9 +97,9 @@ On Windows, dictate a message or have replies read aloud. Eligible ChatGPT conne
 
 These features depend on the provider, plan, client and operating system. See the [provider capability guide](PROVIDER-TOOLS.md) for the distinctions, including image input, generation and voice support.
 
-### Pick up work from your phone or Discord
+### Pick up work from your phone, Discord or Telegram
 
-Phone access lets you continue a conversation, steer work and respond to supported questions or approvals through a paired browser. Discord has its own paired-account access level and a `/help` command. Your computer, Exomina and the relevant relay or messaging connection must remain online.
+Phone access lets you continue a conversation, steer work and respond to supported questions or approvals through a paired browser. With your own paired bot, you can also chat through Discord or Telegram. Your computer, Exomina and the relevant relay or messaging connection must remain online.
 
 ### Keep the workspace yours
 

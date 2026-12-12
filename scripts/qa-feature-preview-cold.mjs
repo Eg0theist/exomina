@@ -9,7 +9,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {PreviewColdLifecycle} from './qa-feature-preview-cold-lifecycle.mjs';
 import {assertFeatureQaTransport} from './qa-feature-transport.mjs';
-import {captureFeatureRelaunchView} from './qa-feature-relaunch.mjs';
+import {captureFeatureRelaunchView,saveBoardThroughInput} from './qa-feature-relaunch.mjs';
 import {COLD_PREVIEW_ID,COLD_PREVIEW_OWNER,COLD_INSTALLED_VALUE} from './qa-feature-preview-cold-backend.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -82,8 +82,7 @@ const{installFeatureQaTransport}=await import(launchData.qaFeatureTransportUrl);
   await current.app.evaluate(async({BrowserWindow})=>{const window=BrowserWindow.getAllWindows().find(window=>window.webContents.getURL().endsWith('/renderer/index.html'));if(window.isVisible())throw Error('QA window must be hidden');await window.webContents.capturePage();});
   const initial=await frame().locator('body').evaluate(()=>({documentId:coldInput.documentId,start:coldInput.events.length}));
   const token=new URL(await page.locator(selector).first().getAttribute('src')).hostname.slice(1);
-  await frame().getByRole('textbox',{name:'Board text',exact:true}).click();await page.keyboard.press('ControlOrMeta+A');await page.keyboard.type(value);
-  await frame().getByRole('button',{name:'Save board',exact:true}).click();
+  await saveBoardThroughInput(page,frame(),value);
   await frame().locator('#status').filter({hasText:'Saved '+value}).waitFor();
   assert.equal(await frame().locator('#value').textContent(),JSON.stringify(value));
   const observation=await frame().locator('body').evaluate((_body,start)=>({documentId:coldInput.documentId,events:coldInput.events.slice(start),value:document.querySelector('#text').value}),initial.start);

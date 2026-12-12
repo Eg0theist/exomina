@@ -71,17 +71,17 @@
     const C = de ? {
       task: 'Aufgabe', taskText: 'Füge den CSV-Export hinzu, teste ihn und räume den alten Ordner auf.', run: 'Aufgabe starten', again: 'Noch einmal', stop: 'Stoppen', allow: 'Erlauben', deny: 'Nein, lieber nicht', wants: 'Die KI möchte',
       blocked: 'Blockiert', skipped: 'Von dir abgelehnt', asked: 'Von dir erlaubt', auto: 'Ohne Nachfrage', stopped: 'Von dir gestoppt', sum: 'Was passiert ist', legend: 'Zugriff für diesen Chat',
-      levels: [['read-only', 'Nur lesen', 'Lesen und recherchieren. Alles andere wird blockiert.'], ['ask', 'Vorher fragen', 'Lesen läuft. Jede Änderung, jeder Befehl fragt zuerst.'], ['auto-edit', 'Änderungen annehmen', 'Dateiänderungen laufen. Befehle fragen weiterhin.'], ['full', 'Voller Zugriff', 'Alles läuft mit deinen Kontorechten, ohne Routinefragen.']],
+      levels: [['read-only', 'Nur lesen', 'Lesen und recherchieren. Alles andere wird blockiert.'], ['ask', 'Vorher fragen', 'Lesen läuft. Hier fragen Änderungen und Befehle nach.'], ['auto-edit', 'Änderungen annehmen', 'Hier laufen Änderungen direkt. Befehle fragen nach.'], ['full', 'Voller Zugriff', 'Diese Schritte laufen mit deinen Kontorechten.']],
       steps: [['read', 'src/export.js lesen', 'cat src/export.js', 'gelesen, 86 Zeilen'], ['edit', 'src/export.js ändern', 'edit src/export.js', '+18 −4'], ['cmd', 'Die Tests ausführen', 'npm test', '42 bestanden, 0 fehlgeschlagen'], ['cmd', 'Den alten Ordner löschen', 'rm -r old-exports/', 'old-exports/ gelöscht']],
       note: { 'read-only': 'Nichts wurde geändert. Gut für Fragen und Recherche.', ask: 'Du hast jeden Schritt gesehen, bevor er passiert ist.', 'auto-edit': 'Schneller beim Bearbeiten, und der Löschbefehl hat trotzdem gefragt.', full: 'Am schnellsten, und der Ordner war weg, ohne dass jemand gefragt hat. Wähle diese Stufe mit Bedacht.' },
     } : {
       task: 'Task', taskText: 'Add the CSV export, test it and clear out the old folder.', run: 'Run the task', again: 'Run it again', stop: 'Stop', allow: 'Allow', deny: 'No, leave that', wants: 'The AI wants to',
       blocked: 'Blocked', skipped: 'Declined by you', asked: 'Allowed by you', auto: 'No prompt', stopped: 'Stopped by you', sum: 'What happened', legend: 'Access for this chat',
-      levels: [['read-only', 'Read only', 'Reads and researches. Everything else is blocked.'], ['ask', 'Ask before acting', 'Reads run freely. Every edit and command asks first.'], ['auto-edit', 'Auto-accept edits', 'File edits just happen. Commands still ask.'], ['full', 'Full access', 'Everything runs with your account’s permissions, without routine prompts.']],
+      levels: [['read-only', 'Read only', 'Reads and researches. Everything else is blocked.'], ['ask', 'Ask before acting', 'Reads run freely. Here, edits and commands ask first.'], ['auto-edit', 'Auto-accept edits', 'In this demo, edits run and commands ask.'], ['full', 'Full access', 'These steps run with your account’s permissions.']],
       steps: [['read', 'read src/export.js', 'cat src/export.js', 'read, 86 lines'], ['edit', 'change src/export.js', 'edit src/export.js', '+18 −4'], ['cmd', 'run the tests', 'npm test', '42 passed, 0 failed'], ['cmd', 'delete the old folder', 'rm -r old-exports/', 'old-exports/ deleted']],
       note: { 'read-only': 'Nothing changed. Good for questions and research.', ask: 'You saw every step before it happened.', 'auto-edit': 'Faster while editing, and the delete command still asked.', full: 'The fastest, and the folder was gone without anyone asking. Choose this one with care.' },
     };
-    /* Same rules as the app's four access levels. */
+    /* Example of the shared tools with their default rules. */
     const policy = (level, kind) => {
       if (kind === 'read') return 'auto';
       if (level === 'read-only') return 'block';

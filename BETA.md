@@ -18,7 +18,7 @@ sudo apt install ./Exomina-Beta-0.8.0-linux-amd64.deb
 
 Use the `linux-arm64.deb` file on ARM64. A normal local user profile and a graphical desktop are required. Check the platform and processor listed in `QUALIFICATION.json` and compare your download with `SHA256SUMS.txt` on the same release page.
 
-Open **Connections**, follow the chosen card and start a chat. ChatGPT and Grok clients are included; Claude uses your own official client through its opt-in switch. Gemini and Muse need their official clients installed separately. Node.js and npm are not needed to use Exomina. Provider plans, limits and API charges apply to your own account. Cloud connections require internet. Local models and the Ollama server are installed separately.
+Open **AI connections**, follow the chosen card and start a chat. ChatGPT and Grok clients are included. Claude has optional setup in Exomina. Gemini uses Google's Antigravity CLI, and Muse uses Meta's official client. See [Provider tools](PROVIDER-TOOLS.md) for connection details. Node.js and npm are not needed to use Exomina. Provider plans, limits and API charges apply to your own account. Cloud connections require internet. Local models and the Ollama server are installed separately.
 
 Windows builds are unsigned. Mac builds use ad-hoc signing without Apple notarization. Your operating system may ask for launch confirmation; trusted-publisher status has not been established. For help, see [SUPPORT.md](SUPPORT.md).
 
@@ -50,36 +50,15 @@ The default project folder is **Documents/Exomina/Workspace**. Choose another lo
 
 There are two ways to connect Claude. Pick the one that matches how you pay.
 
-- **Anthropic API (pay per use):** in **Connections**, add a Claude Console API key. Charges go to your Console account, not your Claude plan.
-- **Your Claude plan (Pro/Max):** in **Connections**, find **Claude** under Subscriptions and choose **Turn on Claude**. Exomina then:
-  1. looks for Claude Code on your computer, and runs Anthropic's official installer if it is missing;
-  2. opens Anthropic's own sign-in page in your browser;
-  3. uses your plan's models and limits once you are signed in.
+- For pay-per-use API access, open **AI connections → Anthropic API** and add a Claude Console API key. Charges go to your Console account.
+- For account sign-in, open **AI connections → Claude** and choose **Set up** or **Sign in**. If Claude Code is missing, Exomina downloads and verifies Anthropic's official runtime and manages the installation. Open Anthropic's sign-in page from the app. If Anthropic gives you an authorization code, return to Exomina and enter it there.
 
-  Use the switch on the Claude card to turn it off again.
-
-Exomina uses Anthropic's official Claude Code and sign-in page. The connection starts off until you enable it and uses your account's access and limits. Exomina keeps its Claude sign-in separate from any Claude Code you already use in a terminal.
-
-Because Claude Code offers more than one sign-in method, Exomina accepts any of them, including a Console sign-in. The card tells you when usage is billed as API usage.
-
-## Voice previews
-
-Previews let you hear a ChatGPT or Claude voice before you pick it. They are optional. To turn them on, open **Settings → Voice** and choose **Add voice previews**. Exomina then:
-
-1. finds the Codex (ChatGPT) and Claude desktop apps installed on your computer;
-2. copies their voice recordings into Exomina's private data folder, after checking each file;
-3. makes the gentler **Clear** version of each ChatGPT recording on your computer, so you can choose Clear or Original.
-
-If the apps are somewhere unusual, Exomina offers **choose its folder**. **Update from my apps** refreshes the copies and **Remove** deletes them.
-
-Voice previews use sound files from your installed apps and stay on your computer. Voice features also work without previews.
-
-Linux has no desktop versions of these apps to copy from. If Exomina cannot find an app on your computer, use **choose its folder**.
+The Claude connection is optional. Exomina keeps its Claude sign-in separate from Claude Code you use in a terminal. Your account determines access and limits. The connection reports when a Console sign-in is billed separately by Anthropic. Use **Sign out** on the Claude card to disconnect.
 
 ## Current limits
 
 - **Grok Imagine:** ask Grok to create an image, edit an attached image, or make a video. It uses your Grok account; Grok checks your plan and media limits. Successful images and MP4 videos appear in chat with a Save button (up to 20 MiB per file).
-- **Voice:** built-in dictation and system spoken replies need Windows. ChatGPT Realtime is experimental. Voice previews are optional and copied from your own apps (see [Voice previews](#voice-previews)).
+- **Voice:** built-in dictation and system spoken replies need Windows. ChatGPT Realtime is experimental.
 - **Computer use:** macOS and Linux need the matching OS permissions and a supported desktop session.
 - **Windows paths:** Setup refuses overly long program or temporary paths before copying files. A shorter local path may be needed; release validation records the tested limits.
 - **Mac and Linux downloads:** use the DMG or DEB for your processor. ZIP and AppImage are optional source-build targets.

@@ -272,6 +272,12 @@ html:not(.js) .demo-mount{display:none}html:not(.js) .try-lead{display:none}
  .y-use{flex-basis:100px}.y-use i{max-width:24px}
  .demo-fallback{grid-template-columns:1fr}.get::after{background:linear-gradient(0deg,var(--bg) 0,rgba(10,10,14,.96) 62%,rgba(10,10,14,.5) 88%,var(--bg) 100%)}
 }
+@media (max-width:360px){
+ .demo-mount .demo{grid-template-columns:minmax(0,1fr)}
+ .demo-mount .d-tile{gap:12px;padding:8px 12px}
+ .demo-mount .d-art{width:64px}
+ .demo-mount .d-bar{gap:6px;padding-inline:12px}
+}
 @media (prefers-reduced-motion:reduce){
  html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}
 }

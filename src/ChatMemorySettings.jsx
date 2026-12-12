@@ -10,7 +10,7 @@ const BACKFILL_REASONS = {
   'usage-limit': 'Waiting: the provider reports that ordinary usage is not allowed.',
   unavailable: 'Waiting: the chosen model is not available.',
   storage: 'Paused: the request counter is unavailable.',
-  'safety-storage': 'Paused: Exomina’s safety counters are unavailable. Check Settings → Models & usage → Usage.'
+  'safety-storage': 'Paused: Exomina’s safety counters are unavailable. Check Settings → AI & usage → Usage.'
 };
 const effortId = effort => typeof effort === 'string' ? effort : effort?.id || '';
 export default function ChatMemorySettings({ settings, status, models = {}, connections = [], onChange, disabled }) {

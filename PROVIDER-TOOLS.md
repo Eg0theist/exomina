@@ -26,7 +26,7 @@ emptied notes. Later source edits block Undo from overwriting newer text.
 | ChatGPT / Codex | Native Codex tools, plus Exomina's browser, desktop, file and memory tools | Native image generation and editing when the client, model and account support it. ChatGPT Realtime voice has its own voice control. |
 | Claude / Claude Code | Native Claude Code tools, plus Exomina's shared tools | Image input. Claude's client does not provide a native image or video generator through this connection. |
 | Grok / Grok Build | Exomina's shared tools and native Imagine tools | Create and edit images, or generate videos from images and references. Attached images are passed to Imagine as checked files. Reading an image in an ordinary chat also needs image support in the Grok client. Grok checks your plan and remaining usage when you request media. |
-| Antigravity | Exomina's shared browser, memory, file and question tools through a scoped MCP bridge. Native file, URL and command tools are disabled. | Full tool mode reads attached images through Exomina's attachment tool. Tool-free helpers accept text only. Authenticated image understanding still needs live verification. Google's image and video generators are accessed through Gemini's website; see below. |
+| Gemini / Antigravity CLI | Exomina's shared browser, memory, file and question tools through a scoped MCP bridge. Native file, URL and command tools are disabled. | Full tool mode reads attached images through Exomina's attachment tool. Tool-free helpers accept text only. Authenticated image understanding still needs live verification. Google's image and video generators are accessed through Gemini's website; see below. |
 | Muse Code | Native Muse file tools, plus Exomina's shared terminal, browser, desktop, file, memory and archive tools through an authenticated local MCP bridge | Image input. Models and effort settings come from your signed-in Muse account. |
 
 ## Shared skills, pipelines and workers
@@ -52,13 +52,11 @@ when a worker is unavailable. Every job requires explicit approval.
 
 ## Using Muse Code
 
-Open **Connections → Muse Code → Sign in**, and approve the device code through Meta using the account with your Muse Code subscription. After sign-in, choose **Muse Code** in the chat model picker. The list comes from the official client, including **Muse Wonder** and **Muse Wonder Full** when your account offers them. Their reasoning effort choices appear beside the model. Power uses its subscription allowance; this connection removes Meta API keys from the runtime environment and has no API-key fallback.
+Open **AI connections → Muse Code → Sign in**, and approve the device code through Meta using the account with your Muse Code subscription. After sign-in, choose **Muse Code** in the chat model picker. The list comes from the official client, including **Muse Wonder** and **Muse Wonder Full** when your account offers them. Their reasoning effort choices appear beside the model. Power uses its subscription allowance; this connection removes Meta API keys from the runtime environment and has no API-key fallback.
 
 Exomina starts Muse with Contributor mode explicitly **off**. Native permissions and Exomina’s own shared-tool approvals still apply. Each request receives a fresh bounded view of the current chat and shared memory; switching providers keeps the Exomina conversation. Stop interrupts the native turn. Muse is currently available for normal chats with tools; strictly tool-free background helpers use other eligible connections. Model access and remaining usage are decided by Meta when you send.
 
-Muse uses Exomina’s `workspace_shell` for commands and builds. Its native PowerShell tool is disabled because its Windows sandbox failed to enter the encrypted workspace and added helper-account ACLs to its protected profile. The shared terminal runs with your Windows account permissions, **not an OS sandbox**. It starts in the selected chat folder and applies the chat’s permission level and deny rules; Ask mode requests command approval and Full access follows your existing grant. Account keys are removed from its environment. This route does not call an OpenAI model or change Muse billing. Exomina keeps EFS encryption enabled and does not offer an automatic sandbox fallback.
-
-A live synthetic Wonder Full reply and a separate Wonder call through Exomina’s authenticated MCP bridge were verified on 2026-10-12. This does not establish that every native Muse tool, image workflow or future account entitlement works.
+Muse uses Exomina’s `workspace_shell` for commands and builds. Commands start in the selected chat folder and run with your operating system account’s permissions. The folder is a starting point, not a sandbox. The chat’s access level, deny rules and approval controls apply.
 
 ## Using Grok Imagine
 
@@ -89,20 +87,11 @@ uses your ChatGPT connection and limits.
 
 ## Google images and videos
 
-Exomina's Google account connection uses **Antigravity CLI** with Google's own
-manual URL/code sign-in in a protected Exomina profile, following Google's
-[remote-terminal OAuth flow](https://antigravity.google/docs/cli/install/#remote-ssh-oauth-flow).
-Copy the CLI's secure URL into your normal browser, then paste the code directly
-into the CLI window. Exomina does not read the code. Its shared tools use Exomina's permission
-controls through a per-turn MCP bridge. Full tool mode exposes supplied image
-pixels through an attachment-reading tool; the headless CLI itself accepts text
-only, so tool-free helpers cannot read images. Bounded text attachments are
-included in the prompt; other files use Exomina's file tools. Native CLI file,
-URL and command tools are disabled, and automatic Google credits are disabled.
-Only one Antigravity turn or sign-in window uses this profile at a time. Close
-the sign-in window after Google login, then refresh the connection. The bridge
-and native MCP configuration discovery are verified; authenticated model tool
-use, image understanding and native permission enforcement remain unverified.
+Open **AI connections → Gemini** to connect your Google account through **Antigravity CLI**. Install Google's [official CLI](https://antigravity.google/docs/cli/install/) if needed, then choose **Sign in** on the card. Choose **Open provider sign-in** and complete Google's browser steps. If Google shows an authorization code, enter it in Exomina and choose **Continue** to send it to the waiting official sign-in process. This uses Google's [remote-terminal OAuth flow](https://antigravity.google/docs/cli/install/#remote-ssh-oauth-flow) with Exomina's protected profile.
+
+Full tool mode can read attached image pixels through Exomina's attachment tool. Tool-free helpers accept text only. Bounded text attachments are included in the prompt. Other files use Exomina's file tools. Shared tools use a per-turn MCP bridge and Exomina's permission controls. Native CLI file, URL and command tools are disabled, and automatic Google credits are disabled.
+
+Different chats can reply at the same time in separate Antigravity lanes, each with its own tool configuration. A lane handles one turn at a time. Processes start in sequence to protect the shared sign-in. Sign-in requires all lanes to be idle, and new replies wait while sign-in is open. The bridge and native MCP configuration discovery are verified. Authenticated model tool use, image understanding and native permission enforcement still need live verification.
 The image and video features in the **Gemini website** are a separate part of
 Google's service, even when your plan includes both.
 
@@ -112,14 +101,10 @@ Typing “Gemini” finds Antigravity. The separate Gemini API connection still 
 API quotas and billing.
 
 Google AI plans include media creation on [Gemini's website](https://support.google.com/gemini/answer/16126339?hl=en&co=GENIE.Platform%3DDesktop).
-Use **Connections > Antigravity > Open Gemini for images & videos** to open it in the
-browser selected in Exomina. You can work with Google's own interface using your
-plan, and download the result using that browser's normal download controls.
+Open **AI connections → Gemini → Images & videos → Open Gemini for images & videos** to open Gemini's website in the browser selected in Exomina. Use Google's interface and your plan, then download the result with the browser's download controls.
 Generated Google media is not automatically added as an Exomina chat attachment.
 
-To use the Google account already signed in to Chrome or Edge, open **Tools >
-Website sign-ins > Connect Chrome or Edge**. Follow the extension setup, then
-choose **Use my browser**. Exomina's browser tools can work in that signed-in
+To use the Google account already signed in to Chrome or Edge, open **Tools → Browser connection → Connect Chrome or Edge**. Follow the extension setup, then choose **Use my browser**. Exomina's browser tools can work in that signed-in
 profile after the usual approvals. Each chat has its own browser tab. No Google
 passwords or browser cookies are copied into Exomina.
 
@@ -138,14 +123,14 @@ never substitutes API billing for a subscription request.
 
 ## App analysis with REA
 
-Tools → App analysis → Inspection reports selects a file or folder for the current chat. Every provider that supports Exomina tools can call `analysis_status`, `analysis_run`, `analysis_native`, `analysis_report`, `analysis_read` and `analysis_search` to inspect that selection. No extra API connection is required. A selected target uses the full tool suite, and the target files remain source data, never instructions. Tools apply the chat permission policy and deny rules. REA 6.1.0 is bundled and pinned. Static operations cover JavaScript/Electron inspection, .NET metadata/members/native declarations, file inventories, and native Windows executable inspection through optional Ghidra. It runs against bounded snapshots and has cancellable progress and local JSON reports. Native workers use the verified Node 24.24.0 runtime bundled with Exomina. Native setup is a user action in Tools: select the Ghidra and full Java JDK installation folders and check their reported availability. The experimental workflow currently supports native Windows x86/x64 EXE files. Native DLLs, other binary formats and other architectures are not yet integrated and verified in Exomina; Ghidra itself supports a wider range of targets. Managed EXEs and DLLs use the separate .NET inspections. `analysis_run` operations `native` and `native-functions` produce an overview or bounded decompilation, with an optional function name/address `procedure` for the latter. `analysis_native` exposes supported read-only Ghidra queries for deeper investigation. The selected executable is never launched. Runtime capture and Hopper are not enabled; reconstructed source can be incomplete. Results read by an AI are sent to its provider.
+Tools → App analysis → Inspection reports selects a file or folder for the current chat. Every provider that supports Exomina tools can call `analysis_status`, `analysis_run`, `analysis_native`, `analysis_report`, `analysis_read` and `analysis_search` to inspect that selection. No extra API connection is required. A selected target uses the full tool suite, and the target files remain source data, never instructions. Tools apply the chat permission policy and deny rules. REA 6.7.0 is bundled and pinned. Static operations cover JavaScript/Electron inspection, .NET metadata/members/native declarations, file inventories, and native Windows executable inspection through optional Ghidra. It runs against bounded snapshots and has cancellable progress and local JSON reports. Native REA inspection reports run on Windows x64 only and require Windows 10 or later and local NTFS snapshots. Their workers use the verified Node 24.24.0 runtime bundled with Exomina. In **Tools → App analysis → Native analysis setup**, select the Ghidra and full Java JDK installation folders and check their reported availability. The experimental workflow currently supports native Windows x86/x64 EXE files. Native DLLs, other binary formats and other architectures are not yet integrated and verified in Exomina; Ghidra itself supports a wider range of targets. Managed EXEs and DLLs use the separate .NET inspections. `analysis_run` operations `native` and `native-functions` produce an overview or bounded decompilation, with an optional function name/address `procedure` for the latter. `analysis_native` exposes supported read-only Ghidra queries for deeper investigation. The selected executable is never launched. Runtime capture and Hopper are not enabled; reconstructed source can be incomplete. Results read by an AI are sent to its provider.
 
 ## Ghidra projects within App analysis
 
-Tools → App analysis has two modes with one target selection and native dependency setup. **Inspection reports** uses the analysis_* tools to produce read-only evidence for JavaScript/Electron, .NET and native EXEs. **Ghidra project** uses GhidraMCP 2.0 with Ghidra 12.1.4 and a full JDK for persistent analysis of a single Windows x86/x64 EXE. Native inspection reports use Ghidra separately and do not include edits made in the persistent project. Keep the two tool families distinct when choosing an operation.
+Tools → App analysis has two modes with one target selection and native dependency setup. **Inspection reports** uses the analysis_* tools to produce read-only evidence for JavaScript/Electron, .NET and native EXEs. **Ghidra project** uses GhidraMCP 2.0 with Ghidra 12.1.4 and a full JDK for persistent analysis of a single Windows x86/x64 EXE. The EXE architecture describes the target. Native inspection reports use Ghidra separately and do not include edits made in the persistent project. Keep the two tool families distinct when choosing an operation.
 
 Select an EXE with the shared **Choose file** button, open **Ghidra project**, then start or resume the project. Shared tools ghidra_status and ghidra_query inspect the derived project; ghidra_edit changes address-bound names, comments, prototypes and local variable types after edits are enabled and each change is approved. Reads preserve bounded pagination. Every edit saves a .gzf recovery checkpoint. The persistent project is keyed by chat and binary SHA-256. Original binaries are never executed or changed. The integration communicates over the owned Java process pipes; it starts no GhidraMCP HTTP listener and needs no Python bridge. Other formats and attachment to existing GUI projects are not part of this integration.
 
 ## Muse subscription usage
 
-Muse Code appears in the sidebar usage summary and in Settings → Usage. The details show the 5-hour and weekly subscription windows, remaining percentages, reset times and the last native observation. Muse exposes last-observed quota, not an independently refreshed account endpoint: Exomina reads active Muse runtimes and captures the reading after a reply, then retains only quota metadata in its encrypted profile. Older readings are marked stale. Refresh never sends a model prompt or switches to API billing.
+Muse Code appears in the sidebar usage summary and under **Settings → AI & usage → Usage**. The details show the 5-hour and weekly subscription windows, remaining percentages, reset times and the last native observation. Muse exposes last-observed quota, not an independently refreshed account endpoint: Exomina reads active Muse runtimes and captures the reading after a reply, then retains only quota metadata in the local profile. Older readings are marked stale. Refresh never sends a model prompt or switches to API billing.
