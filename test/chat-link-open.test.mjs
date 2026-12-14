@@ -101,3 +101,28 @@ test('all explicit actions retain private-path restrictions', async t => {
   for (const action of ['show', 'open', 'copy']) await assert.rejects(chatFileAction('./private.txt', options, action), /Private app data/);
   assert.deepEqual(options.calls, []);
 });
+
+test('percent-encoded markdown file links resolve spaces and Unicode while preserving literal %20 filenames and private checks', async t => {
+  const options = await fixture(t);
+  const spaced = path.join(options.workspace, 'Play Demo File (1).cmd');
+  const unicode = path.join(options.workspace, 'Résumé report.txt');
+  const literal = path.join(options.workspace, 'Literal%20Name.txt');
+  await writeFile(spaced, 'echo demo');
+  await writeFile(unicode, 'report');
+  await writeFile(literal, 'literal');
+
+  const encodedSpaced = spaced.replaceAll('\\', '/').replaceAll(' ', '%20');
+  assert.deepEqual(await openChatLink(encodedSpaced, options), { path: spaced, action: 'revealed-file' });
+  assert.deepEqual(await chatFileAction('./Play%20Demo%20File%20%281%29.cmd', options, 'copy'), { path: spaced, action: 'copied-path' });
+  assert.deepEqual(await openChatLink('./R%C3%A9sum%C3%A9%20report.txt#L4-L8', options), { path: unicode, action: 'revealed-file' });
+  assert.deepEqual(await openChatLink('./Literal%20Name.txt', options), { path: literal, action: 'revealed-file' });
+
+  // Encoded traversal into a private path must still be blocked by excludePrivate.
+  const privateGuard = {
+    ...options,
+    excludePrivate: async target => {
+      if (target.toLowerCase().includes('secret area')) throw new Error('Private app data is outside file links.');
+    },
+  };
+  await assert.rejects(openChatLink('./sub/..%2Fsecret%20area/file.txt', privateGuard), /Private app data/);
+});

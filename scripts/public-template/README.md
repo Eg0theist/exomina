@@ -6,7 +6,7 @@ Exomina is a free, open-source desktop app where **ChatGPT, Claude, Gemini, Grok
 
 Hit a usage cap, want an independent second opinion, or need a custom tool the app never shipped? Switch models beside **Send** and keep moving without starting over.
 
-**[Download the beta](https://github.com/Eg0theist/exomina/releases)** · [Quick start](START-HERE.txt) · [Build from source](BUILDING.md)
+**[Download 0.8.0](https://github.com/Eg0theist/exomina/releases/tag/v0.8.0)** · [Quick start](START-HERE.txt) · [Build from source](BUILDING.md)
 
 [![Exomina showing ChatGPT and Claude working in the same chat with live usage meters, Memory on, Council, and Ask before acting](docs/assets/site/night-city-chat.png)](docs/assets/site/night-city-chat.png)
 
@@ -29,7 +29,7 @@ Most AI tools lock your project inside one vendor's chat box, lose track of what
 
 Connect **ChatGPT**, **Claude**, **Gemini**, **Grok**, **Muse Code**, hosted APIs (**OpenAI, Anthropic, Gemini, xAI**), or **Your own AI** (**Ollama, LM Studio, OpenRouter** or any OpenAI-compatible server). One connection is enough to start; add more whenever you want.
 
-- **Switch models without starting over:** Pick another AI beside **Send** anytime, or enable **Automatic usage fallback** so a long task hands off cleanly with a saved briefing when a subscription nears its limit.
+- **Switch models without starting over:** Pick another AI beside **Send** anytime, or enable **Automatic usage fallback** so even multi-hour tasks hand off mid-turn with refreshed briefings, recent tool history, the live Task Board, open follow-ups and fresh shared memory.
 - **Ask Council for independent judgment:** Turn on **Council** and up to three other connected AIs investigate your prompt without seeing each other's answers. On supported connections they can inspect your files, chat memory and browser with read-only tools. Your lead AI maps where they agree, where they split and what check settles the disagreement.
 - **Delegate parallel work:** Keep your strongest model on planning and review while faster or higher-allowance helpers search files, edit code and run tests in parallel under the same chat permissions.
 
@@ -101,7 +101,7 @@ Keep drafts and ideas in **Notes** (private until you allow AI access per note),
 
 ## Get started
 
-1. **[Install the beta](BETA.md)** on Windows, macOS or Debian/Ubuntu. This page describes the 0.8 source; older releases have fewer features.
+1. **[Download Exomina 0.8.0](https://github.com/Eg0theist/exomina/releases/tag/v0.8.0)** ([installation guide](BETA.md)) on Windows, macOS or Debian/Ubuntu.
 2. Choose **Connect AI** and sign in to one supported subscription, add an API key, or point **Your own AI** at a local model server ([setup, tools and costs vary by connection](PROVIDER-TOOLS.md)).
 3. Pick a project folder you haven't opened in months, start in **Read only**, and ask:
 
