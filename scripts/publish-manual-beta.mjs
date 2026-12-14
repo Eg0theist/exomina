@@ -73,13 +73,16 @@ In 0.7 you could switch from one model to another. **In 0.8 they can work togeth
 
 **Build your own Features in chat.** Ask for a panel that tracks which characters know each secret, a page for comparing sources or a tool your AI can call. Try the preview, review permissions and enable it without restarting. Share compatible Features as a single file or roll back a revision while keeping your data.
 
-**Give R&D mode a standing brief.** Ask it to investigate a slow import, try alternatives and measure the difference. It works on a separate copy of the project and presents changes for you to review and adopt. R&D needs a supported subscription and an awake computer with Exomina running. Commands still follow your tool permissions.
+**Give R&D mode a standing brief.** Ask it to investigate a slow import, try alternatives and measure the difference. It works on a separate copy of the project and presents changes for you to review and adopt. R&D works with tool-capable local models, hosted APIs and subscription connections (hosted API use needs approval and may cost money) while Exomina is open and the computer is awake. Commands still follow your tool permissions.
 
 ## More control over long projects
 
+- Track long-running work with the **Live Task Board** and sticky status strip: see the current phase, checklist, pinned highlights, visual previews, inline follow-ups and reasoning without scrolling through long histories.
+- Mid-turn model handoffs on long runs preserve recent tool history, refresh briefings during extended turns and near usage limits, carry the live Task Board, in-turn questions and unfinished follow-ups, and refresh shared memory with notes saved earlier in the same turn.
+- Built-in browser downloads follow the chat’s browser permissions, running automatically in Full access and supporting per-chat or saved site approvals in Ask and Auto-edit modes.
 - Find the original request in **Topics**, check which memories depend on a corrected note and carry selected conversation text to another app with **Continue elsewhere**.
 - Open images at full size, mark a region or passage for revision and recover unsent text in supported chats after a restart.
-- Arrange the browser, Notes and terminal around your chat. Standard view keeps routine steps brief and leaves questions visible.
+- Arrange the browser, Notes and terminal around your chat. Standard view keeps routine steps brief, leaves questions visible and shows the chat’s reasoning level beside Send on desktop layouts.
 - Manage schedules, folder watches and work plans in **Automations**. Review scheduled reports before sending them to Discord or Telegram.
 - Save versioned skills and run approved commands on configured Docker or SSH workers. Inspect selected rows in CSV and SQLite files or read individual entries in ZIP archives.
 - File edits preserve UTF-8 formatting and check for conflicting changes. Editing a schedule clears obsolete delays. Library backups retain model choices.

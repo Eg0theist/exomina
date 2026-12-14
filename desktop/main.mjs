@@ -50,7 +50,7 @@ import {LiveFollowups,FOLLOWUP_TOOL,followupInstructions,followupTranscript,rest
 import {TASK_BRIEF_TOOL,taskBriefInstructions,updateTaskBrief,readPreviewImage} from './task-brief.mjs';
 import {followupDefinitions} from './followup-tools.mjs';
 import {guardVerdict,normalizeGuards,addGuard,removeGuard,GUARD_KINDS,observeMainTool,ownedByMain,recordFollowupWrite,liveStatus,unacknowledged} from './task-steering.mjs';
-import {UsageHandoffs,HANDOFF_TOOL,briefingContext,switchBriefing} from './usage-handoffs.mjs';
+import {UsageHandoffs,HANDOFF_TOOL,briefingContext,switchBriefing,midTurnMemoryQuery,formatTurnNotesContext} from './usage-handoffs.mjs';
 import {chooseBackgroundModel} from './model-tiers.mjs';
 import {UserQuestions,QUESTION_TOOLS,questionInstructions,pendingQuestionContext} from './user-questions.mjs';
 import {ConnectorForms} from './connector-forms.mjs';
@@ -297,7 +297,7 @@ const DISCOVERY_SCOPE=Symbol('personal discovery research');
 // A site watch reads named sites through the same restricted lane as discovery research.
 const WATCH_SCOPE=Symbol('site watch');
 const RESEARCH_SCOPE=Symbol('public research workspace');
-let research,rnd,rndAwake;
+let research,rnd,rndAwake,backgroundAvailable,executeBackground;
 let taskRefinement,outcomeMarks;
 let sharedSkills,skillFolders,workers,toolPipeline,clientScopes,clientRuntime,outcomeArchive,draftRecovery;
 const clientScoped=id=>!!clientScopes?.context(id);
@@ -343,6 +343,7 @@ if(!securityStatus.ready){
 const launchTemporaryRoots=[process.env.TEMP,process.env.TMP,process.env.TMPDIR,process.env.LOCALAPPDATA&&path.join(process.env.LOCALAPPDATA,'Temp')].filter(Boolean);
 if(securityStatus.ready||securityStatus.supported){const temporary=path.join(securityStatus.ready?dataDir:probeDir,'runtime-tmp');await mkdir(temporary,{recursive:true,mode:0o700});process.env.TEMP=process.env.TMP=process.env.TMPDIR=temporary;app.setPath('temp',temporary);app.setPath('crashDumps',path.join(temporary,'crash-dumps'));app.setAppLogsPath(path.join(temporary,'logs'));}
 const chatVisualAssets=new Map(),approvals=new Map(),active=new Map();
+const canReadChatAsset=(id,assetId)=>Boolean(chatVisualAssets.get(id)?.has(assetId))||Boolean(active.get(id)?.message?.attachments?.some(a=>a.id===assetId))||Boolean(store?.state?.conversations?.some(c=>(c.id===id||store.state.settings.memoryEnabled)&&c.messages.some(m=>m.attachments?.some(a=>a.id===assetId))));
 const chatDeletions=new ChatDeletionCoordinator(()=>[...active.keys(),...(realtimeVoice?.active&&!realtimeVoice.active.preview&&realtimeVoice.active.conversationId?[realtimeVoice.active.conversationId]:[])]);
 let diskGuard=null,usage=null,usagePoller=null,usageReset=null,hub=null,connections=[],providerModels={},refreshRevision=0,restartRequested=null,applyYield=false,updateNotice=null,providerNotice=null;
 const modelChoiceCheck=new ModelChoiceCheck({load:()=>providers.subscriptionModels(),generation:()=>providers?.runtimeGeneration??0,apply:models=>{providerModels={...providerModels,...models};emit({type:'connections',connections,providerModels});}});
@@ -1395,26 +1396,62 @@ async function sendNow(payload){
        if(switched){context+=switched.text;activity.permission(`Model changed since the last reply. Passing its working state to ${getProvider(provider)?.name||provider}${switched.to.model?" · "+switched.to.model:""}.`);}
       if(!c.channel&&!discoveryRun&&store.state.settings.promptSuggestions!==false)context+=nextPromptInstructions;
       if(c.channel)context+='The user is writing from '+channelName(c.channel.type)+' on their phone. Keep replies compact and readable as plain text; avoid wide tables. '+(hub?.canExecute(c.channel)?'Local files, terminal, shared browser and enabled desktop tools run on this PC under this chat’s permission policy. Approval requests and questions are delivered to their Discord DM; wait for the actual response. Never approve your own action or treat question answers as permission. Use the existing host tools. Send meaningful progress notes. If blocked by a permission level, explain /permissions ask; /status and /stop remain available on the phone. Account and security confirmations may require the computer.':'Files, browser and desktop tools are not available here.')+'\n';
-      let shared = {}, sharedOptions;
-      if (sharedMemory) {
-        const recent = text.length < 200
-          ? previous.filter(item => item.role === 'user').slice(-2)
-            .map(item => String(item.content || '').slice(0, 1000))
-          : [];
-        const query = [c.title || '', ...recent, text].join('\n');
-        sharedOptions = await turnMemory.turnContext({
+      const baseContext = context;
+      const recentMemoryTurns = text.length < 200
+        ? previous.filter(item => item.role === 'user').slice(-2)
+          .map(item => String(item.content || '').slice(0, 1000))
+        : [];
+      const baseMemoryQuery = [c.title || '', ...recentMemoryTurns, text].join('\n');
+      const cachedArchiveText = sharedMemory && !scopedClient && !replyReview
+        ? archive.wakeContext(12000, {query: baseMemoryQuery})
+          + '\nUse archive_search and archive_read to retrieve imported conversation '
+          + 'history only when it is relevant to the current task. Full imported '
+          + 'conversations are not included in this context.\n'
+        : '';
+      let shared = {}, sharedOptions, sharedText = '', turnMemoryStartSeq = null;
+      const loadSharedContext = async ({midTurn = false, currentRequestText = text} = {}) => {
+        if (replyReview) {
+          shared = {};
+          sharedOptions = undefined;
+          sharedText = '';
+          context = REPLY_REVIEW_INSTRUCTIONS;
+          return;
+        }
+        const liveSharedMemory = sharedMemory && store.state.settings.memoryEnabled === true;
+        if (!liveSharedMemory) {
+          shared = {};
+          sharedOptions = undefined;
+          sharedText = '';
+          context = baseContext;
+          return;
+        }
+        const query = midTurn
+          ? midTurnMemoryQuery({baseQuery: baseMemoryQuery, message, requestText: currentRequestText})
+          : baseMemoryQuery;
+        const nextOptions = await turnMemory.turnContext({
           mode: memoryContextMode(store.state.settings), query, conversationId: c.id,
         });
-        shared = sharedOptions.parts;
-        if (!scopedClient) {
-          shared.archive = archive.wakeContext(12000, {query})
-            + '\nUse archive_search and archive_read to retrieve imported conversation '
-            + 'history only when it is relevant to the current task. Full imported '
-            + 'conversations are not included in this context.\n';
+        if (!midTurn && turnMemoryStartSeq === null) {
+          turnMemoryStartSeq = Number.isSafeInteger(nextOptions.snapshot)
+            ? nextOptions.snapshot
+            : (typeof turnMemory.meta === 'function' ? turnMemory.meta()?.snapshot ?? 0 : 0);
         }
-      }
-      const sharedText=Object.values(shared).join('');context+=sharedText;
-      if(replyReview)context=REPLY_REVIEW_INSTRUCTIONS;
+        const nextShared = {...nextOptions.parts};
+        if (midTurn && Number.isSafeInteger(turnMemoryStartSeq) && typeof turnMemory.chatNotesSince === 'function') {
+          const turnSaved = await turnMemory.chatNotesSince(c.id, {
+            sinceSeq: turnMemoryStartSeq,
+            excludeSeqs: nextOptions.includedSeqs || [],
+          });
+          const formatted = formatTurnNotesContext(turnSaved);
+          if (formatted) nextShared.turnNotes = formatted;
+        }
+        if (cachedArchiveText) nextShared.archive = cachedArchiveText;
+        sharedOptions = nextOptions;
+        shared = nextShared;
+        sharedText = Object.values(shared).join('');
+        context = baseContext + sharedText;
+      };
+      await loadSharedContext({midTurn: false});
       const fingerprint=createHash('sha256').update(JSON.stringify(eagerToolsFor(c.id))).digest('hex');
       const leanFingerprint=createHash('sha256').update(JSON.stringify(leanDefinitions(true))).digest('hex');
       const dropSessions=id=>{if(c.sessions){delete c.sessions[id];delete c.sessions[sessionKey(id,'chat')];}};
@@ -1562,6 +1599,7 @@ async function sendNow(payload){
         onSwitch: () => store.save(),
         run: async (target, attempt, from) => {
           if (from) {
+            try { await loadSharedContext({midTurn: true, currentRequestText: requestText}); } catch {}
             continuation = handoffContext(message);
           }
           const runnerFor=sel=>isNativeProvider(sel.provider)?providers:apiAgent;
@@ -1673,6 +1711,7 @@ async function sendNow(payload){
         run.stepPrefix=`followup-${++requestSerial}:`;continuation='';
         requestText=request.prompt;input={context:'',images:request.images};requestFiles=request.files;
         lane=message.lane||'tools';
+        try { await loadSharedContext({midTurn: true, currentRequestText: requestText}); } catch {}
         // Continuations use the current model with standard speed, retaining its permissions and session.
         c.selection={provider:c.selection.provider,model:c.selection.model,effort:c.selection.effort||''};
         const next=await executeRequest();await userQuestions.waitForWindow(c.id);return next;
@@ -1690,6 +1729,7 @@ async function sendNow(payload){
           'Checking the standing packaging and installation instruction before finishing.'
         );
         run.stepPrefix=`delivery-${++requestSerial}:`;continuation='';requestText=delivery.prompt;input={context:'',images:[]};requestFiles=[];lane=message.lane||'tools';
+        try { await loadSharedContext({midTurn: true, currentRequestText: requestText}); } catch {}
         c.selection={provider:c.selection.provider,model:c.selection.model,effort:c.selection.effort||''};
         result=await executeRequest();await userQuestions.waitForWindow(c.id);
         result=await liveFollowups.beforeComplete(c.id,result,resumeCompletion);
@@ -2593,7 +2633,6 @@ try{
   usage=new UsageTracker({emit,initial:store.state.usage||{},onUpdate:(entries,{immediate=false}={})=>{store.state.usage={...entries};if(immediate){clearTimeout(usageSaveTimer);usageSaveTimer=null;store.save().catch(()=>{});}else usageSaveTimer??=setTimeout(()=>{usageSaveTimer=null;store.save().catch(()=>{});},300000);usageSaveTimer?.unref?.();usageHandoffs?.observe().catch(()=>{});}});
   diskGuard=new DiskGuard({dataDir,accountsDir,getWorkspace:()=>store.state.settings.workspace,temporaryInUse:()=>restartGuard.status().blockers.some(item=>item.kind==='terminals'||item.kind==='commands'),managedMaintenance:()=>runManagedMaintenance({workspace:defaultWorkspace,protectedPaths:[dataDir,accountsDir,...(rnd?.programs()||[]).flatMap(program=>[program.sourceFolder,program.workspace]).filter(Boolean)]}),outsideTemporary:launchTemporaryRoots,qaScratch:home&&path.join(home,'Workspace','.exomina-qa-temp'),buildMaintenance:updater.build?async({now})=>pruneBuildOutput({release:path.dirname(updater.build),status:await updater.status(),now}):null,emit,log:message=>console.warn('[disk]',message)});diskGuard.start();
   startupStage='image storage';assets=new AssetStore(dataDir);await assets.init();
-  const canReadChatAsset=(id,assetId)=>Boolean(chatVisualAssets.get(id)?.has(assetId))||Boolean(active.get(id)?.message?.attachments?.some(a=>a.id===assetId))||store.state.conversations.some(c=>(c.id===id||store.state.settings.memoryEnabled)&&c.messages.some(m=>m.attachments?.some(a=>a.id===assetId)));
   const saveVisualAsset=async(id,image)=>{const chatId=assist?.parent(id)||id;if(!chatId||isPrivateChat(chatId)||!image?.data)return null;const asset=await assets.put(image.data,{mimeType:image.mimeType});let set=chatVisualAssets.get(chatId);if(!set){set=new Set();chatVisualAssets.set(chatId,set);}if(set.size>=64){const first=set.values().next().value;if(first)set.delete(first);}set.add(asset.id);return asset;};
   imageSupport=new ImageSupport({assets,getProviders:()=>providers,getRun:id=>active.get(id)?.cancelled?null:active.get(id),getWorkspace:()=>store.state.settings.workspace,getWorkspaceTools:()=>workspaceTools,getCurrentAttachments:id=>active.get(id)?.message?.attachments||[],getChatImages:id=>(store.conversation(id)?.messages||[]).flatMap(m=>(m.attachments||[]).filter(a=>a?.kind==='image')),isConnected:()=>connections.some(c=>c.id==='codex'&&c.connected),checkUsage:async()=>{await usagePoller?.refreshProvider('codex');const u=usage?.snapshot()?.codex;return ['ready','refreshing'].includes(u?.fetchStatus)&&u.windows?.length&&!usageStale(u)&&!usageBlocksSelection(u,{provider:'codex',model:'auto'});},canReadAsset:canReadChatAsset,approve,emit,publish:async(id,attachment)=>{
     const run=active.get(id);
@@ -2896,7 +2935,7 @@ try{
   // Idle catch-up has no append to wake it after a new day, a usage drop or startup.
   const wakeBackfill=()=>{if(backfillEnabled(store.state.settings))chatCompactor?.notify('*');};
   setTimeout(wakeBackfill,60_000).unref?.();setInterval(wakeBackfill,10*60_000).unref?.();
-  const backgroundAvailable=t=>!(t.conversationId&&!t.event&&active.has(t.conversationId))&&active.size<MAX_PARALLEL&&connections.some(c=>c.id===t.provider&&c.connected)&&!usageBlocksSelection(usage.snapshot()[t.provider],t);
+  backgroundAvailable=t=>!(t.conversationId&&!t.event&&active.has(t.conversationId))&&active.size<MAX_PARALLEL&&connections.some(c=>c.id===t.provider&&c.connected)&&!usageBlocksSelection(usage.snapshot()[t.provider],t);
   // A quiet watch run leaves nothing behind. Only the background chat that run itself just created qualifies.
   const discardQuietWatch=async id=>{
     const chat=store.state.conversations.find(item=>item.id===id);
@@ -2972,7 +3011,7 @@ try{
     catch(error){cancel(started.conversationId);throw error;}
     finally{if(timer)clearTimeout(timer);}
   };
-  const executeBackground = async task => {
+  executeBackground = async task => {
     await prepareBackground(task);
     return startBackground(task);
   };

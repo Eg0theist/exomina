@@ -951,8 +951,10 @@ export class MemoryStore {
       snapshot: meta.snapshot, revision: meta.revision,
       evidence: labels.length ? digest(labels) : null,
     };
+    const includedSeqs = [...new Set([...stableRows.map(row => row.seq), ...relevant.map(row => row.seq)])];
     return {
-      stable, stableVersion, stableSeqs: stableRows.map(row => row.seq),
+      stable, stableVersion, stableSeqs: stableRows.map(row => row.seq), includedSeqs,
+      snapshot: meta.snapshot,
       relevant: matched, relevantSeqs, relevantDelta,
       stats: {
         standing: standing.length, recent: recent.length, relevant: relevant.length,
@@ -960,6 +962,36 @@ export class MemoryStore {
       },
     };
     });
+  }
+  /** Recent notes recorded by one chat after sinceSeq, for mid-turn model handoffs. */
+  async chatNotesSince(conversationId, {sinceSeq = 0, excludeSeqs = [], limit = 16, maxBytes = 6000} = {}) {
+    await this.ready();
+    const id = chatId(conversationId);
+    if (!id) return {notes: [], omitted: 0};
+    const after = Number.isSafeInteger(sinceSeq) && sinceSeq >= 0 ? sinceSeq : 0;
+    const excluded = new Set(Array.isArray(excludeSeqs) ? excludeSeqs : []);
+    const cap = Math.max(1, Math.min(40, Number(limit) || 16));
+    const budget = Math.max(512, Math.min(20000, Number(maxBytes) || 6000));
+    const rows = this.db.prepare(
+      'SELECT n.seq,n.id,n.created_at,n.text FROM notes n JOIN note_chats nc ON nc.note_id=n.id WHERE nc.chat_id=? AND n.deleted=0 AND n.seq>? ORDER BY n.seq DESC LIMIT 200'
+    ).all(id, after);
+    const totalSince = rows.length === 200
+      ? (this.db.prepare('SELECT COUNT(*) AS n FROM notes n JOIN note_chats nc ON nc.note_id=n.id WHERE nc.chat_id=? AND n.deleted=0 AND n.seq>?').get(id, after)?.n || rows.length)
+      : rows.length;
+    const eligible = rows.filter(row => !excluded.has(row.seq));
+    const selected = [];
+    let bytes = 2;
+    for (const row of eligible) {
+      if (selected.length >= cap) break;
+      const date = localDay(row.created_at);
+      const entry = {seq: row.seq, id: row.id, ...(date ? {date} : {}), text: String(row.text || '').slice(0, 1200)};
+      const size = Buffer.byteLength(JSON.stringify(entry)) + 1;
+      if (selected.length > 0 && bytes + size > budget) break;
+      selected.push(entry);
+      bytes += size;
+    }
+    const extraBeyondScan = Math.max(0, totalSince - rows.length);
+    return {notes: selected.reverse(), omitted: Math.max(0, eligible.length - selected.length + extraBeyondScan)};
   }
   /** Prepare shared notes and per-session updates for one reply. */
   async turnContext({mode, query, conversationId}) {
@@ -979,6 +1011,8 @@ export class MemoryStore {
       const {snapshot, revision} = this.meta();
       versions.memory = {snapshot, revision};
     }
+    const snapshot = brief ? brief.snapshot : versions.memory.snapshot;
+    const includedSeqs = brief ? brief.includedSeqs : [];
     const delta = (name, earlier) => {
       if (name === 'memoryRelevant') {
         return brief?.relevantDelta(earlier) ?? null;
@@ -1002,7 +1036,7 @@ export class MemoryStore {
         + '(everything shown earlier still applies):\n'
         + JSON.stringify(additions) + '\n';
     };
-    return {parts, versions, delta};
+    return {parts, versions, delta, snapshot, includedSeqs};
   }
   async run(args){await this.ready();try{
     const [command,first,second,third,cursor]=args;

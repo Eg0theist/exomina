@@ -4,7 +4,7 @@ import {mergeHelperActivity} from './helper-activity.mjs';
 import {extractNextPrompt} from './next-prompt.mjs';
 import {findTextQuestions} from './text-questions.mjs';
 
-const MAX_STEPS=400,MAX_TOTAL_STEPS=2000,MAX_THINKING=40000,MAX_OUTPUT=4000,MAX_NOTE=20000,MAX_SAVED=400000;
+const MAX_STEPS=400,MAX_TOTAL_STEPS=2000,MIN_RECENT_TOOLS=80,MAX_THINKING=40000,MAX_OUTPUT=4000,MAX_NOTE=20000,MAX_SAVED=400000;
 const PROTECTED_STEP_KINDS=new Set(['thinking','note','followup','question','brief','status','reroute']);
 const MAX_NATIVE = 200_000;
 const clip=(value,limit)=>{const text=String(value??'');return text.length>limit?text.slice(0,limit)+'…':text;};
@@ -117,10 +117,16 @@ export class RunActivity {
   send(step,extra={}){const {text,...meta}=step;this.emit({type:'chat.activity',conversationId:this.conversationId,step:extra.append!==undefined?meta:step,...extra});}
   #trimRoutine(){
     if(this.steps.length<MAX_STEPS)return;
-    // Prefer evicting old finished routine tool calls so progress notes, follow-ups,
-    // questions, highlights and Chain-of-Thought survive long multi-hour runs.
-    let index=this.steps.findIndex(item=>item.kind==='tool'&&item.status==='done'&&item.outcomeConfirmed!==false);
-    if(index<0)index=this.steps.findIndex(item=>item.kind==='tool'&&item.status!=='running');
+    // Prefer evicting old finished routine tool calls once above the reserved
+    // recent-tool window, so both recent tool history and progress/CoT/follow-ups
+    // survive long multi-hour runs and mid-turn handoffs.
+    let finishedTools=0;
+    for(const item of this.steps)if(item.kind==='tool'&&item.status!=='running')finishedTools++;
+    let index=-1;
+    if(finishedTools>MIN_RECENT_TOOLS){
+      index=this.steps.findIndex(item=>item.kind==='tool'&&item.status==='done'&&item.outcomeConfirmed!==false);
+      if(index<0)index=this.steps.findIndex(item=>item.kind==='tool'&&item.status!=='running');
+    }
     if(index<0){
       const latestNative=new Map();
       for(let i=this.steps.length-1;i>=0;i--){
@@ -131,9 +137,11 @@ export class RunActivity {
     }
     if(index>=0){this.steps.splice(index,1);return;}
     if(this.steps.length<MAX_TOTAL_STEPS)return;
-    index=this.steps.findIndex(item=>!PROTECTED_STEP_KINDS.has(item.kind)&&item.status!=='running');
+    // At the hard cap, preserve the recent-tool window ahead of ancient CoT.
+    index=this.steps.findIndex(item=>!PROTECTED_STEP_KINDS.has(item.kind)&&item.kind!=='tool'&&item.status!=='running');
     if(index<0)index=this.steps.findIndex(item=>item.kind==='thinking'&&item.status!=='running');
     if(index<0)index=this.steps.findIndex(item=>['note','brief','status'].includes(item.kind)&&item.status!=='running'&&!(item.kind==='note'&&item.text?.includes('?')&&findTextQuestions(item.text).length));
+    if(index<0)index=this.steps.findIndex(item=>item.kind==='tool'&&item.status!=='running');
     if(index>=0)this.steps.splice(index,1);
   }
   add(step){

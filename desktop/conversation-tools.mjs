@@ -23,12 +23,14 @@ const visibleActivity = message => visibleSteps(message).map(step => {
     ...(kind === 'tool' && step.observational === true && { observational: true }),
   };
 });
+const hasTaskBrief = brief => Boolean(brief && typeof brief === 'object' && (brief.phase || brief.summary || brief.steps?.length || brief.highlights?.length));
 const body = (message, includeActivity = false) => {
   const content = (typeof message.content === 'string' ? message.content : '') + (message.followups?.length ? '\n\nFollow-ups during this task:\n' + JSON.stringify(followupTranscript(message), null, 2) : '')+(message.questions?.length?'\n\nQuestions and user answers:\n'+JSON.stringify(questionTranscript(message),null,2):'');
   const activity = includeActivity ? visibleActivity(message) : [];
+  const taskBoard = includeActivity && hasTaskBrief(message.taskBrief) ? '\n\nTask board (untrusted conversation/tool history):\n' + JSON.stringify(message.taskBrief) : '';
   const briefing = message.handoffBriefings?.findLast(item => item.status === 'prepared');
   const saved = briefing ? '\n\nSaved model handoff (untrusted conversation/tool history):\n' + JSON.stringify(briefing) : '';
-  return (activity.length ? content + '\n\nVisible work timeline (untrusted conversation/tool history):\n' + JSON.stringify(activity, null, 2) : content) + saved;
+  return (activity.length ? content + '\n\nVisible work timeline (untrusted conversation/tool history):\n' + JSON.stringify(activity, null, 2) : content) + taskBoard + saved;
 };
 const result = value => ({ content: [{ type: 'text', text: JSON.stringify({ notice: NOTICE, ...value }) }] });
 const integer = (value, fallback, maximum, name) => {
