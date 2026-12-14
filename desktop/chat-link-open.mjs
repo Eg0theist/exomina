@@ -1,29 +1,37 @@
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { parseChatLink } from './chat-links.mjs';
+import { parseChatLink, decodeChatFilePath } from './chat-links.mjs';
 
 /** Resolve a local link without interpreting it as a command. */
 export async function chatFileTarget(input, { workspace, excludePrivate }, { allowMissing = false } = {}) {
   const link = parseChatLink(input);
   if (link?.kind !== 'file') throw new Error('This link does not point to a local file or folder.');
-  const file = path.resolve(workspace, link.path);
-  await excludePrivate(file);
-  let info;
-  try {
-    const actual = await realpath(file);
-    await excludePrivate(actual);
-    info = await stat(actual);
-  } catch (error) {
-    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
-      if (allowMissing) return { path: file, missing: true, directory: false };
-      throw new Error(`This path no longer exists: ${file}`);
+  const candidates = [link.path];
+  const decoded = decodeChatFilePath(link.path);
+  if (decoded && decoded !== link.path) candidates.push(decoded);
+
+  let lastMissingFile = path.resolve(workspace, candidates.at(-1));
+  for (const candidate of candidates) {
+    const file = path.resolve(workspace, candidate);
+    await excludePrivate(file);
+    try {
+      const actual = await realpath(file);
+      await excludePrivate(actual);
+      const info = await stat(actual);
+      if (!info.isDirectory() && !info.isFile()) throw new Error('This link does not point to a file or folder.');
+      return { path: file, directory: info.isDirectory(), missing: false };
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+        lastMissingFile = file;
+        continue;
+      }
+      if (error.code === 'EACCES' || error.code === 'EPERM') throw new Error(`Windows could not access this path: ${file}`);
+      throw error;
     }
-    if (error.code === 'EACCES' || error.code === 'EPERM') throw new Error(`Windows could not access this path: ${file}`);
-    throw error;
   }
 
-  if (!info.isDirectory() && !info.isFile()) throw new Error('This link does not point to a file or folder.');
-  return { path: file, directory: info.isDirectory(), missing: false };
+  if (allowMissing) return { path: lastMissingFile, missing: true, directory: false };
+  throw new Error(`This path no longer exists: ${lastMissingFile}`);
 }
 
 /** Opening a file is available only through the explicit context-menu action. */

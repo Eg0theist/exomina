@@ -1,7 +1,7 @@
 import { open, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
-import { parseChatLink } from './chat-links.mjs';
+import { parseChatLink, decodeChatFilePath } from './chat-links.mjs';
 import { chatFileTarget } from './chat-link-open.mjs';
 
 const STEP_STATUSES = new Set(['pending', 'active', 'done', 'blocked']);
@@ -347,8 +347,10 @@ function chatReferencesPath(chat, resolvedTarget, workspace) {
     const cleaned = String(raw || '').trim().replace(/[),.;:!?]+$/, '');
     const link = parseChatLink(cleaned);
     const p = link?.kind === 'file' ? link.path : cleaned;
+    const decoded = decodeChatFilePath(p);
     try {
       if (norm(p) === wanted) return true;
+      if (decoded && norm(decoded) === wanted) return true;
     } catch {}
   }
   return false;
