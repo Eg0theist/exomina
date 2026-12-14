@@ -1,6 +1,7 @@
 Exomina 0.8.0
 
 Recent fixes and improvements
+- Mid-turn handoff continuity on long runs: keeps a reserved window of recent tool history, refreshes handoff briefings during extended turns and near usage limits, carries the live Task Board, in-turn user questions and unfinished follow-ups across switches, and refreshes shared memory with notes saved earlier in the same turn.
 - Live Task Board and sticky status strip: track multi-step work, pinned highlights, visual previews, checklists, open follow-ups and reasoning without scrolling through long histories.
 - Follow-ups stay anchored inline where they were sent so subsequent work flows underneath them, and switching between active chats keeps reasoning and progress updates intact.
 - Built-in browser downloads now follow the chat’s browser permissions, running automatically in Full access and supporting per-chat or saved site approvals in Ask and Auto-edit modes.

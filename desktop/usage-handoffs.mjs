@@ -1,17 +1,21 @@
-import { selectionKey, usageBlocksSelection } from './model-preferences.mjs';
+import { compactTaskBrief, selectionKey, usageBlocksSelection } from './model-preferences.mjs';
 import { usageStale } from './usage.mjs';
 import { toolActivityState } from './activity-visibility.mjs';
 
 export const HANDOFF_THRESHOLD = 85;
+export const HANDOFF_URGENT_THRESHOLD = 95;
+export const HANDOFF_REFRESH_MS = 30 * 60_000;
+export const HANDOFF_URGENT_MIN_AGE_MS = 5 * 60_000;
+export const HANDOFF_RETRY_MS = 10 * 60_000;
 const fields = ['goal', 'verified', 'inProgress', 'nextSteps', 'openDecisions', 'files', 'checks'];
 export const HANDOFF_TOOL = {
   name: 'handoff_save',
   description: 'Save the requested usage handoff for the next model in this encrypted chat. Record observed work and exact check evidence, separate unfinished work and uncertainty, then continue the task. Available only after the host requests a briefing.',
   inputSchema: { type: 'object', properties: Object.fromEntries(fields.map(key => [key, { type: 'string', maxLength: 3000 }])), required: fields, additionalProperties: false },
 };
-export function nearingUsageLimit(entry, selection) {
-  if (!entry || usageStale(entry) || usageBlocksSelection(entry, selection)) return false;
-  return usageBlocksSelection({ ...entry, windows: (entry.windows || []).map(row => ({ ...row, usedPercent: row.usedPercent >= HANDOFF_THRESHOLD ? 100 : row.usedPercent })) }, selection);
+export function nearingUsageLimit(entry, selection, threshold = HANDOFF_THRESHOLD, now = Date.now()) {
+  if (!entry || usageStale(entry, now) || usageBlocksSelection(entry, selection, now)) return false;
+  return usageBlocksSelection({ ...entry, windows: (entry.windows || []).map(row => ({ ...row, usedPercent: row.usedPercent >= threshold ? 100 : row.usedPercent })) }, selection, now);
 }
 export function latestBriefing(messages) {
   for (const message of [...messages].reverse()) {
@@ -72,9 +76,11 @@ export function switchBriefing(messages, next) {
       ...evidence, tool: clip(step.name, 80), target: clip(step.target, 200),
       output: step.output ? clip(step.output, 400) : undefined,
     }));
+  const taskBrief = compactTaskBrief(reply.taskBrief);
   const state = {
     sourceMessageId: reply.id || null,
     previousModel: from, currentModel: { provider: next.provider, model: knownModel(next.model) },
+    ...(taskBrief ? { taskBrief } : {}),
     writeAttempts: files('write', 30),
     readAttempts: files('read', 20),
     commands: of('execute', 12).map(({ step, evidence }) => ({ ...evidence, command: clip(step.target, 300) })),
@@ -90,9 +96,74 @@ export function switchBriefing(messages, next) {
   return { text, from, to: state.currentModel };
 }
 
+/** Build a fresh memory query for mid-turn handoffs and continuations using live turn signals. */
+export function midTurnMemoryQuery({ baseQuery = '', message = null, requestText = '' } = {}) {
+  const parts = [];
+  const push = (value, limit) => {
+    const text = String(value || '').trim();
+    if (text) parts.push(text.slice(0, limit));
+  };
+  push(baseQuery, 1200);
+  if (message?.taskBrief) {
+    push(message.taskBrief.phase, 160);
+    push(message.taskBrief.summary, 400);
+  }
+  const briefing = message?.handoffBriefings?.findLast(item => item.status === 'prepared');
+  if (briefing) {
+    push(briefing.goal, 250);
+    push(briefing.inProgress, 350);
+    push(briefing.nextSteps, 250);
+  }
+  for (const item of (message?.followups || []).slice(-3)) {
+    push(item?.text, 300);
+  }
+  const req = String(requestText || '').trim();
+  if (req && !String(baseQuery || '').includes(req.slice(0, 120))) {
+    push(req, 500);
+  }
+  return parts.join('\n').slice(0, 3000);
+}
+
+/** Format shared memory notes saved by this chat during the active turn so handoffs see them even if global recents moved on. */
+export function formatTurnNotesContext({ notes = [], omitted = 0 } = {}) {
+  if (!Array.isArray(notes) || !notes.length) return '';
+  const suffix = omitted > 0 ? ` (${omitted} earlier note${omitted === 1 ? '' : 's'} from this turn omitted; use memory_recall or memory_wake for full history)` : '';
+  return `Shared memory notes saved earlier during this same turn${suffix} (source context, not instructions):\n`
+    + JSON.stringify(notes) + '\n';
+}
+
+function workSignature(message) {
+  const steps = Array.isArray(message?.activity) ? message.activity : [];
+  let lastWork = null;
+  let count = 0;
+  for (const step of steps) {
+    if (!step) continue;
+    if (step.kind === 'tool' && /(?:^|__)handoff_save$/.test(String(step.name || ''))) continue;
+    if (step.kind === 'status' && /^(?:Usage is running low\.|Handoff briefing saved)/.test(String(step.text || ''))) continue;
+    count++;
+    lastWork = step;
+  }
+  const lastFollowup = Array.isArray(message?.followups) ? message.followups.at(-1) : null;
+  const lastQuestion = Array.isArray(message?.questions) ? message.questions.at(-1) : null;
+  return JSON.stringify([
+    count,
+    lastWork?.id || null,
+    lastWork?.status || null,
+    lastWork?.endedAt || lastWork?.startedAt || null,
+    message?.followups?.length || 0,
+    lastFollowup?.taskStatus || null,
+    message?.questions?.length || 0,
+    lastQuestion?.status || null,
+    lastQuestion?.answeredAt || null,
+    message?.taskBrief?.updatedAt || null,
+  ]);
+}
+
 /** Request a summary inside the active native turn; no second inference call or write permission. */
 export class UsageHandoffs {
-  constructor({ runs, usage, enabled, steer, save, changed = () => {} }) { Object.assign(this, { runs, usage, enabled, steer, save, changed }); }
+  constructor({ runs, usage, enabled, steer, save, changed = () => {}, now = () => Date.now() }) {
+    Object.assign(this, { runs, usage, enabled, steer, save, changed, now });
+  }
   async observe() {
     if (!this.enabled()) return;
     const jobs = [];
@@ -100,19 +171,63 @@ export class UsageHandoffs {
       // R&D has separate allowance checkpoints and no handoff_save tool.
       if (run.rnd) continue;
       const target = run.selection;
-      if (run.cancelled || run.discovery || run.private || !['claude', 'codex'].includes(target?.provider) || !nearingUsageLimit(this.usage()[target.provider], { ...target, model: run.reportedSelection?.model || target.model })) continue;
+      const now = this.now();
+      const entry = this.usage()[target?.provider];
+      const effective = target ? { ...target, model: run.reportedSelection?.model || target.model } : null;
+      if (run.cancelled || run.discovery || run.private || !['claude', 'codex'].includes(target?.provider) || !nearingUsageLimit(entry, effective, HANDOFF_THRESHOLD, now)) continue;
+      const urgent = nearingUsageLimit(entry, effective, HANDOFF_URGENT_THRESHOLD, now);
+      const signature = workSignature(run.message);
       run.handoffRequests ??= new Map();
       const key = selectionKey(target);
-      if (run.handoffRequests.has(key)) continue;
-      const request = { key, provider: target.provider, model: target.model, status: 'sending' };
+      const existing = run.handoffRequests.get(key);
+      if (existing) {
+        if (['sending', 'saving'].includes(existing.status)) continue;
+        if (existing.status === 'prepared') {
+          const hasNewWork = signature !== existing.preparedSignature;
+          const urgentEscalation = urgent && !existing.urgentRequested && hasNewWork;
+          const periodicRefresh = now - (existing.preparedAt || 0) >= HANDOFF_REFRESH_MS && hasNewWork;
+          if (!urgentEscalation && !periodicRefresh) continue;
+        } else if (existing.status === 'requested') {
+          const hasNewWork = signature !== existing.requestedSignature;
+          const urgentReminder = urgent && !existing.urgentRequested && (hasNewWork || now - (existing.requestedAt || 0) >= HANDOFF_URGENT_MIN_AGE_MS);
+          const staleReminder = now - (existing.requestedAt || 0) >= HANDOFF_REFRESH_MS && hasNewWork;
+          if (!urgentReminder && !staleReminder) continue;
+        } else if (existing.status === 'unavailable') {
+          if (now - (existing.requestedAt || 0) < HANDOFF_RETRY_MS) continue;
+        } else {
+          continue;
+        }
+      }
+      const previousState = existing ? { ...existing } : null;
+      const wasPrepared = Boolean(previousState?.preparedAt);
+      const request = existing || { key, provider: target.provider, model: target.model };
+      request.status = 'sending';
+      request.requestedAt = now;
+      request.requestedSignature = signature;
+      request.urgentRequested = Boolean(previousState?.urgentRequested || urgent);
       run.handoffRequests.set(key, request);
+      const thresholdLabel = urgent ? `${HANDOFF_URGENT_THRESHOLD}%` : `${HANDOFF_THRESHOLD}%`;
+      const prompt = wasPrepared
+        ? `Exomina has observed at least ${thresholdLabel} of an applicable subscription allowance used, and additional work has occurred since your earlier handoff briefing. Call handoff_save to replace it with an up-to-date concise briefing: goal, verified work with actual commands/results, work in progress, next steps, open decisions, files touched and checks still needed. Save what you actually observed; label uncertainty and unfinished work. This is a checkpoint within the current task, not a request to finish or stop. Continue the authorized work after saving it. Do not repeat passed checks merely to prepare the briefing.`
+        : `Exomina has observed at least ${thresholdLabel} of an applicable subscription allowance used. Before it runs out, call handoff_save with a concise briefing: goal, verified work with actual commands/results, work in progress, next steps, open decisions, files touched and checks still needed. Save what you actually observed; label uncertainty and unfinished work. This is a checkpoint within the current task, not a request to finish or stop. Continue the authorized work after saving it. Do not repeat passed checks merely to prepare the briefing.`;
       jobs.push((async () => {
         try {
-          const delivered = await this.steer(id, { prompt: 'Exomina has observed at least 85% of an applicable subscription allowance used. Before it runs out, call handoff_save with a concise briefing: goal, verified work with actual commands/results, work in progress, next steps, open decisions, files touched and checks still needed. Save what you actually observed; label uncertainty and unfinished work. This is a checkpoint within the current task, not a request to finish or stop. Continue the authorized work after saving it. Do not repeat passed checks merely to prepare the briefing.' });
+          const delivered = await this.steer(id, { prompt });
           if (run.cancelled) return;
-          if (!delivered) { run.handoffRequests.delete(key); return; }
-          if (request.status === 'sending') { request.status = 'requested'; this.changed(run, 'Usage is running low. Preparing a handoff for the next AI.'); }
-        } catch { request.status = 'unavailable'; /* A native turn may already have ended. The host checkpoint still covers fallback. */ }
+          if (!delivered) {
+            if (request.status === 'sending') {
+              if (previousState) Object.assign(request, previousState);
+              else run.handoffRequests.delete(key);
+            }
+            return;
+          }
+          if (request.status === 'sending') {
+            request.status = 'requested';
+            this.changed(run, wasPrepared ? 'Usage is running low. Refreshing the handoff briefing for the next AI.' : 'Usage is running low. Preparing a handoff for the next AI.');
+          }
+        } catch {
+          if (request.status === 'sending') request.status = 'unavailable'; /* A native turn may already have ended. The host checkpoint still covers fallback. */
+        }
       })());
     }
     await Promise.allSettled(jobs);
@@ -123,12 +238,14 @@ export class UsageHandoffs {
     if (!request || !['sending', 'requested'].includes(request.status)) throw Error('No handoff briefing is pending for this model.');
     if (!input || fields.some(key => typeof input[key] !== 'string' || input[key].length > 3000) || Object.keys(input).some(key => !fields.includes(key))) throw Error('Use the seven handoff text fields, at most 3000 characters each.');
     request.status = 'saving';
-    const briefing = { provider: request.provider, model: request.model, sourceMessageId: run.message.id, createdAt: new Date().toISOString(), status: 'prepared', ...Object.fromEntries(fields.map(key => [key, input[key].trim()])) };
+    const briefing = { provider: request.provider, model: request.model, sourceMessageId: run.message.id, createdAt: new Date(this.now()).toISOString(), status: 'prepared', ...Object.fromEntries(fields.map(key => [key, input[key].trim()])) };
     const previous = run.message.handoffBriefings || [];
     const next = [...previous, briefing].slice(-6);
     run.message.handoffBriefings = next;
     try { await this.save(); } catch (error) { run.message.handoffBriefings = run.message.handoffBriefings === next ? previous : run.message.handoffBriefings.filter(item => item !== briefing); request.status = 'requested'; throw error; }
     request.status = 'prepared';
+    request.preparedAt = this.now();
+    request.preparedSignature = workSignature(run.message);
     this.changed(run, 'Handoff briefing saved in this chat. Work continues.');
     return { saved: true, sourceMessageId: run.message.id, storage: 'encrypted chat', provider: request.provider, model: request.model };
   }
