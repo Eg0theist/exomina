@@ -6,7 +6,7 @@ Exomina is a free, open-source desktop app where **ChatGPT, Claude, Gemini, Grok
 
 Hit a usage cap, want an independent second opinion, or need a custom tool the app never shipped? Switch models beside **Send** and keep moving without starting over.
 
-**[Download the beta](https://github.com/Eg0theist/exomina/releases)** · [Try the browser demo](https://exomina.egotheist.org/#try) (scripted) · [Quick start](START-HERE.txt) · [Build from source](BUILDING.md)
+**[Download the beta](https://github.com/Eg0theist/exomina/releases)** · [Quick start](START-HERE.txt) · [Build from source](BUILDING.md)
 
 [![Exomina showing ChatGPT and Claude working in the same chat with live usage meters, Memory on, Council, and Ask before acting](docs/assets/site/night-city-chat.png)](docs/assets/site/night-city-chat.png)
 
