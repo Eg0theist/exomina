@@ -589,3 +589,101 @@ test('a delegated worker on host tools hands generated images back only when cap
   assert.equal((await run({}, 'plain')).length, 0);
   assert.equal((await run({ captureGeneratedMedia: true, councilSeat: true }, 'seat')).length, 0);
 });
+
+test('ACP allows read_file only for this lane’s allowlisted Exomina MCP schema files and blocks every Private escape', async t => {
+  const perms = {};
+  let f;
+  const runCase = async ({ hostToolsOnly = false } = {}) => {
+    const out = {};
+    f = await acpFixture(t, {
+      platform: 'win32',
+      approveDetailed: async () => ({ approved: true, scope: 'once' }),
+      handler: async (msg, { send, askClient }) => {
+        if (msg.method === 'initialize') send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+        else if (msg.method === 'session/new') send({ id: msg.id, result: { sessionId: 'acp-schema-1', configOptions: DEFAULT_CONFIG_OPTIONS } });
+        else if (msg.method === 'session/set_config_option') send({ id: msg.id, result: { configOptions: DEFAULT_CONFIG_OPTIONS } });
+        else if (msg.method === 'session/prompt') {
+          const home = f.calls.spawn[0].env.HOME;
+          const schemaDir = path.join(home, '.gemini', 'antigravity-cli', 'mcp', 'exomina');
+          const otherMcpDir = path.join(home, '.gemini', 'antigravity-cli', 'mcp', 'other');
+          const nestedDir = path.join(schemaDir, 'sub');
+          const otherLaneDir = path.join(f.accountsDir, 'antigravity-lanes', '000000000000000000000001', '.gemini', 'antigravity-cli', 'mcp', 'exomina');
+          for (const dir of [schemaDir, otherMcpDir, nestedDir, otherLaneDir]) await mkdir(dir, { recursive: true });
+
+          const shellSchema = path.join(schemaDir, 'workspace_shell.json');
+          const instructions = path.join(schemaDir, 'instructions.md');
+          const unlistedSchema = path.join(schemaDir, 'unlisted_tool.json');
+          const otherServerSchema = path.join(otherMcpDir, 'workspace_shell.json');
+          const nestedSchema = path.join(nestedDir, 'workspace_shell.json');
+          const otherLaneSchema = path.join(otherLaneDir, 'workspace_shell.json');
+          const secretFile = path.join(f.accountsDir, 'secret-token.json');
+          await writeFile(shellSchema, '{"name":"workspace_shell"}', 'utf8');
+          await writeFile(instructions, '# Exomina MCP', 'utf8');
+          await writeFile(unlistedSchema, '{"name":"unlisted_tool"}', 'utf8');
+          await writeFile(otherServerSchema, '{}', 'utf8');
+          await writeFile(nestedSchema, '{}', 'utf8');
+          await writeFile(otherLaneSchema, '{}', 'utf8');
+          await writeFile(secretFile, '{"token":"secret"}', 'utf8');
+
+          const hardlinkedSchema = path.join(schemaDir, 'app_inspect.json');
+          await link(secretFile, hardlinkedSchema);
+          const symlinkedSchema = path.join(schemaDir, 'outcome_verify.json');
+          try { await symlink(secretFile, symlinkedSchema); } catch { /* symlink privilege may be absent */ }
+
+          const slashSchema = process.platform === 'win32' ? '/' + shellSchema.replace(/\\/g, '/') : shellSchema;
+          const options = [{ kind: 'allow_once', optionId: 'allow' }, { kind: 'reject_once', optionId: 'reject' }];
+          const ask = (id, toolCall) => askClient('session/request_permission', { sessionId: 'acp-schema-1', toolCall: { toolCallId: id, ...toolCall }, options });
+
+          out.allowedSchema = await ask('s1', { name: 'read_file', kind: 'read', rawInput: { Path: shellSchema, StartLine: 1, EndLine: 100 }, locations: [{ path: slashSchema }] });
+          out.allowedInstructions = await ask('s2', { name: 'read_file', kind: 'read', rawInput: { Path: instructions }, locations: [{ path: instructions }] });
+          out.missingAllowed = await ask('s3', { name: 'read_file', kind: 'read', rawInput: { Path: path.join(schemaDir, 'memory_note.json') } });
+          out.unlisted = await ask('s4', { name: 'read_file', kind: 'read', rawInput: { Path: unlistedSchema } });
+          out.otherServer = await ask('s5', { name: 'read_file', kind: 'read', rawInput: { Path: otherServerSchema } });
+          out.settingsFile = await ask('s6', { name: 'read_file', kind: 'read', rawInput: { Path: path.join(home, '.gemini', 'antigravity-cli', 'settings.json') } });
+          out.traversal = await ask('s7', { name: 'read_file', kind: 'read', rawInput: { Path: path.join(schemaDir, '..', '..', 'settings.json') } });
+          out.nested = await ask('s8', { name: 'read_file', kind: 'read', rawInput: { Path: nestedSchema } });
+          out.otherLane = await ask('s9', { name: 'read_file', kind: 'read', rawInput: { Path: otherLaneSchema } });
+          out.editSchema = await ask('s10', { name: 'edit_file', kind: 'edit', rawInput: { Path: shellSchema, Target: 'a', Replacement: 'b' } });
+          out.hardlink = await ask('s11', { name: 'read_file', kind: 'read', rawInput: { Path: hardlinkedSchema } });
+          out.mismatchLoc = await ask('s12', { name: 'read_file', kind: 'read', rawInput: { Path: shellSchema }, locations: [{ path: secretFile }] });
+          out.extraKey = await ask('s13', { name: 'read_file', kind: 'read', rawInput: { Path: shellSchema, OtherPath: secretFile } });
+          if (await readFile(symlinkedSchema, 'utf8').then(() => true, () => false)) {
+            out.symlink = await ask('s14', { name: 'read_file', kind: 'read', rawInput: { Path: symlinkedSchema } });
+          }
+
+          send({ method: 'session/update', params: { sessionId: 'acp-schema-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Checked.' } } } });
+          send({ id: msg.id, result: { stopReason: 'end_turn' } });
+        }
+      },
+    });
+    const res = await f.provider.run(
+      { prompt: 'Read tool schemas', hostToolsOnly },
+      {
+        conversationId: hostToolsOnly ? 'chat-schema-hostonly' : 'chat-schema-normal',
+        toolDefinitions: [
+          { name: 'workspace_shell', inputSchema: { type: 'object' } },
+          { name: 'memory_note', inputSchema: { type: 'object' } },
+          { name: 'app_inspect', inputSchema: { type: 'object' } },
+          { name: 'outcome_verify', inputSchema: { type: 'object' } },
+        ],
+      }
+    );
+    assert.equal(res.text, 'Checked.');
+    return { out, approvals: f.calls.approvals };
+  };
+
+  for (const hostToolsOnly of [false, true]) {
+    const { out, approvals } = await runCase({ hostToolsOnly });
+    perms[hostToolsOnly ? 'hostOnly' : 'normal'] = out;
+    assert.equal(out.allowedSchema.result.outcome.optionId, 'allow', `allowlisted schema must be allowed (hostToolsOnly=${hostToolsOnly})`);
+    assert.equal(out.allowedInstructions.result.outcome.optionId, 'allow', `instructions.md must be allowed (hostToolsOnly=${hostToolsOnly})`);
+    assert.equal(out.missingAllowed.result.outcome.optionId, 'allow', `nonexistent allowlisted schema in verified dir avoids batch cancellation (hostToolsOnly=${hostToolsOnly})`);
+    for (const deniedKey of ['unlisted', 'otherServer', 'settingsFile', 'traversal', 'nested', 'otherLane', 'editSchema', 'hardlink', 'mismatchLoc', 'extraKey']) {
+      assert.equal(out[deniedKey].result.outcome.optionId, 'reject', `${deniedKey} must be rejected (hostToolsOnly=${hostToolsOnly})`);
+    }
+    if (out.symlink) {
+      assert.equal(out.symlink.result.outcome.optionId, 'reject', `symlink must be rejected (hostToolsOnly=${hostToolsOnly})`);
+    }
+    assert.equal(approvals.length, 0, `no schema read or blocked Private read should reach approveDetailed (hostToolsOnly=${hostToolsOnly})`);
+  }
+});

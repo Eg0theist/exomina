@@ -1,5 +1,14 @@
 Exomina 0.8.0
 
+Recent fixes and improvements
+- Live Task Board and sticky status strip: track multi-step work, pinned highlights, visual previews, checklists, open follow-ups and reasoning without scrolling through long histories.
+- Follow-ups stay anchored inline where they were sent so subsequent work flows underneath them, and switching between active chats keeps reasoning and progress updates intact.
+- Built-in browser downloads now follow the chat’s browser permissions, running automatically in Full access and supporting per-chat or saved site approvals in Ask and Auto-edit modes.
+- R&D now works with tool-capable local models, hosted APIs and more subscription connections.
+- Standard view shows the active chat’s reasoning level beside Send on desktop layouts without shifting controls.
+- Memory verification labels refresh when chat receipts rotate or synced note dates change, and Memory Review runs faster across larger libraries.
+- Gemini sessions can read their own Exomina tool schemas without hitting privacy blocks while private folders stay protected.
+
 You can now give several AI models different jobs on one project, build tools
 inside Exomina and leave an ongoing research brief for the app to work on.
 
@@ -12,7 +21,7 @@ Build your own tools
 - Share compatible Features as a single file. Restore a previous version while keeping your Feature data.
 
 Work over time
-- Give R&D mode a project brief and set an allowance reserve. Review proposed changes on a separate copy and choose which files to adopt. Requires a supported subscription and an awake computer with Exomina open.
+- Choose a connected AI with tools for R&D, including local models and hosted APIs. Set a reserve or daily step limit, then review changes in a project copy. Hosted API use needs approval and may cost money. Keep Exomina open and the computer awake.
 - Find schedules, folder watches and work plans in Automations. Review scheduled reports before sending them to Discord or Telegram.
 - Reuse versioned skills and run approved commands on configured Docker or SSH workers.
 

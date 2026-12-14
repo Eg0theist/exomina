@@ -49,13 +49,16 @@ export function createChatReadUpdates() {
   },
   detail(result,token) {
    const read=take(token),id=read?.id;
-   if(!read||!id||result?.id!==id||(changes.get(id)||0)>read.revision||
+   if(!read||!id||result?.id!==id||
       (collection?.sequence>read.sequence&&!collection.ids.has(id)))return unchanged;
+   const staleEvent=(changes.get(id)||0)>read.revision;
    return (previous,{runs={},selectedId,compact=false,insertMissing=false,onlyMissing=false}={})=>{
     const old=previous.find(chat=>chat.id===id),prior=version(old);
-    if(old&&(onlyMissing||runs[id]&&old.messagesLoaded!==false)||!old&&!insertMissing||read.sequence<=prior.body)return previous;
+    const unloaded=old?.messagesLoaded===false;
+    if(staleEvent&&!unloaded)return previous;
+    if(old&&(onlyMissing||runs[id]&&!unloaded)||!old&&!insertMissing||(!unloaded&&read.sequence<=prior.body))return previous;
     const row=prior.row>read.sequence?old:result;
-    const keepBody=result.messagesLoaded===false&&old&&old.messagesLoaded!==false&&id===selectedId;
+    const keepBody=result.messagesLoaded===false&&old&&!unloaded&&id===selectedId;
     let next=own(withBody(row,keepBody?old:result),Math.max(prior.row,read.sequence),keepBody||result.messagesLoaded===false?prior.body:read.sequence);
     if(compact&&id!==selectedId)next=conversationSummary(next);
     return old?previous.map(chat=>chat.id===id?next:chat):[...previous,next];
@@ -68,7 +71,8 @@ export function createChatReadUpdates() {
 export async function readChatDetail({api,payload,chatUpdates,runsRef,selectedRef,setData,insertMissing=false,onlyMissing=false}) {
  const token=chatUpdates.read(payload.id);
  const result=await api.invoke('conversations.get',payload);
- const reconcile=chatUpdates.detail(result,token),runs=runsRef.current,selectedId=selectedRef.current;
+ const clean=result&&typeof result==='object'&&'_seq'in result?(({_seq:_s,...rest})=>rest)(result):result;
+ const reconcile=chatUpdates.detail(clean,token),runs=runsRef.current,selectedId=selectedRef.current;
  setData(previous=>({...previous,conversations:reconcile(previous.conversations,{runs,selectedId,compact:previous.libraryCompact,insertMissing,onlyMissing})}));
  return result;
 }

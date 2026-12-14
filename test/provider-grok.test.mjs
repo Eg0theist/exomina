@@ -70,6 +70,15 @@ test('Grok metadata status checks neither initiate login nor read credential fil
   f.auth('xai.api_key'); assert.equal((await f.manager.adapters.get('grok').status()).connected, false);
 });
 
+test('Unattended Grok uses only the host bridge, without native media tools', async t => {
+  const f = await fixture(t);
+  await f.manager.run({provider:'grok',conversationId:'research',prompt:'Synthetic',hostToolsOnly:true,ephemeral:true});
+  const {params} = f.requests.find(request => request.method === 'session/new');
+  assert.deepEqual(params._meta.agentProfile.tools, ['search_tool','use_tool']);
+  assert.equal(params.mcpServers.length,1);
+  assert.equal(params.mcpServers[0].env.find(item=>item.name==='EXOMINA_TOOL_CONVERSATION').value,'research');
+});
+
 test('Grok config and session isolate project discovery and permit only the exact host bridge', async t => {
   const f = await fixture(t);
   await f.manager.run({ provider: 'grok', conversationId: 'chat', prompt: 'Synthetic', model: 'grok-4.6', effort: 'low' });

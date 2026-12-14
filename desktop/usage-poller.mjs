@@ -49,17 +49,19 @@ export class UsagePoller {
   antigravityDue() {
     return this.tracker.antigravityReadAge() >= ANTIGRAVITY_USAGE_INTERVAL_MS - 5_000;
   }
-  refreshProvider(id, { details = false } = {}) {
+  refreshProvider(id, { details = false, live = false } = {}) {
+    if (!['codex','claude','antigravity','muse-code'].includes(id)) return Promise.resolve();
+    live = live && id === 'muse-code';
     if (this.stopped) return Promise.resolve();
     details = details && id === 'codex';
     const pending = this.pending.get(id);
     // A detailed read satisfies a background trigger too. A live observation or
     // sign-out retires the old read even if its provider promise has not settled.
     if (pending && pending.token === this.tracker.observation(id)
-        && (!details || pending.details)) {
+        && (!live || pending.live) && (!details || pending.details)) {
       return pending.task;
     }
-    const record = { details, token: null, task: null };
+    const record = { details, live, token: null, task: null };
     const current = () => !this.stopped && this.connected(id)
       && this.pending.get(id) === record && this.tracker.observation(id) === record.token;
     record.task = Promise.resolve()
@@ -75,7 +77,7 @@ export class UsagePoller {
           return this.providers.claudeUsage(options);
         }
         if (id === 'muse-code') {
-          return this.providers.museUsage(options);
+          return this.providers.museUsage(live ? {...options,live:true} : options);
         }
         return this.providers.codexUsage(options);
       })

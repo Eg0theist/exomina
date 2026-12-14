@@ -270,3 +270,28 @@ test('required confirmation preserves explicit deny and Read only decisions', ()
   }
   assert.equal(policy.evaluate({ kind: 'read', tool: 'workspace_read' }, 'native').decision, 'allow');
 });
+
+test('browser_download follows browser permission levels and origin-scoped grants', () => {
+  const action = hostAction('browser_download', { action: 'start', url: 'https://assets.example.test/a.mp3', path: 'E:/a.mp3' });
+  assert.deepEqual(action, { kind: 'browser', tool: 'browser_download', target: 'https://assets.example.test/a.mp3', denyTargets: ['E:/a.mp3'] });
+  assert.equal(hostAction('browser_download', { action: 'status', downloadId: '1' }).kind, 'read');
+  const settings = { permissionMode: 'read-only', permissionRules: [] };
+  const policy = policyWith(settings);
+  assert.equal(policy.evaluate(action, 'chat').decision, 'deny');
+  settings.permissionMode = 'ask';
+  assert.equal(policy.evaluate(action, 'chat').decision, 'ask');
+  settings.permissionMode = 'auto-edit';
+  assert.equal(policy.evaluate(action, 'chat').decision, 'ask');
+  const suggestion = suggestRule(action);
+  assert.deepEqual(suggestion, { tool: 'browser_download', match: 'https://assets.example.test/*', label: 'assets.example.test' });
+  policy.grant('chat', suggestion);
+  assert.equal(policy.evaluate(action, 'chat').decision, 'allow');
+  assert.equal(policy.evaluate(hostAction('browser_download', { action: 'start', url: 'https://assets.example.test.evil.test/a.mp3' }), 'chat').decision, 'ask');
+  settings.permissionMode = 'full';
+  policy.clearChat('chat');
+  assert.equal(policy.evaluate(action, 'chat').decision, 'allow');
+  settings.permissionRules = [normalizeRule({ effect: 'deny', tool: 'browser_download', match: 'https://assets.example.test/*' })];
+  assert.equal(policy.evaluate(action, 'chat').decision, 'deny');
+  settings.permissionRules = [normalizeRule({ effect: 'deny', tool: 'browser_download', match: 'E:/' })];
+  assert.equal(policy.evaluate(action, 'chat').decision, 'deny');
+});

@@ -1,4 +1,5 @@
-import {mkdir,readFile,writeFile,access,unlink} from 'node:fs/promises';
+import {mkdir,readFile,writeFile,access,unlink,mkdtemp,rmdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {APP_VERSION} from './app-version.mjs';
@@ -166,11 +167,17 @@ export class MuseProvider{
     if(!pending){pending=client.host.connection.request('usage/read',{}).then(result=>this.captureUsage(result.usage,{publish})).finally(()=>this.usageRequests.delete(client));this.usageRequests.set(client,pending);}
     let timer;try{return await Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Muse usage read timed out.')),5000);})]);}finally{clearTimeout(timer);}
   }
-  async usage({publish=true}={}){
+  async usage({publish=true,live:requireLive=false}={}){
     if(!await this.savedLogin())throw Error('Connect Muse Code to see its subscription usage.');
-    const results=await Promise.allSettled([...this.clients].map(client=>this.readClientUsage(client,{publish:false}))),live=results.some(result=>result.status==='fulfilled'&&result.value);
-    const quota=await this.cachedUsage();if(!quota)throw Error('Muse has not reported its limits yet. Send a Muse message to load them.');
-    const info={usage:quota,fromCache:!live};if(publish)this.manager.emit({type:'usage',provider:this.id,info});return info;
+    // Ordinary polling can display a cached allowance. A new R&D step needs a live read.
+    const probe = requireLive && !this.clients.size ? await this.open({readOnly:true}) : null;
+    try {
+      const results = await Promise.allSettled([...this.clients].map(client=>this.readClientUsage(client,{publish:false})));
+      const live = results.some(result=>result.status==='fulfilled' && result.value);
+      if (requireLive && !live) throw Error('Fresh Muse usage is unavailable.');
+      const quota=await this.cachedUsage();if(!quota)throw Error('Muse has not reported its limits yet. Send a Muse message to load them.');
+      const info={usage:quota,fromCache:!live};if(publish)this.manager.emit({type:'usage',provider:this.id,info});return info;
+    } finally { await probe?.close(); }
   }
   async status(){const installed=!!await this.executable(),connected=installed&&await this.savedLogin();return{id:this.id,name:this.name,installed,connected,supportsTools:true,supportsToolFree:false,supportsImages:true,
     detail:connected?'Muse account sign-in saved. Commands use Exomina’s terminal and chat permissions. Your Power subscription and model access are checked when you send. No API-key fallback.':'Sign in with your Meta account to use your Muse Code subscription, including eligible Wonder models.',contributorMode:false,shellMode:'exomina-terminal',nativeShell:false};}
@@ -203,15 +210,23 @@ export class MuseProvider{
   async approval(request,state,workspace){
     let input;try{input=JSON.parse(request.rawArgs||'{}');}catch{input={};}
     const subject=request.subject||{},kind=subject.kind==='shell'?'execute':subject.kind==='network'?'fetch':subject.kind==='fileAccess'?(subject.access==='read'?'read':'edit'):'other';
-    const decision=state.cancelled?{approved:false}:await this.manager.approveDetailed({title:'Muse wants to '+(request.toolName||'use a tool'),detail:JSON.stringify({subject,input}),conversationId:state.conversationId,action:acpAction(this.id,{kind,title:request.toolName,rawInput:{...input,...(subject.command?{command:subject.command}:{}),...(subject.path?{path:subject.path}:{})}}),input});
+    const decision=state.cancelled||state.hostToolsOnly?{approved:false}:await this.manager.approveDetailed({title:'Muse wants to '+(request.toolName||'use a tool'),detail:JSON.stringify({subject,input}),conversationId:state.conversationId,action:acpAction(this.id,{kind,title:request.toolName,rawInput:{...input,...(subject.command?{command:subject.command}:{}),...(subject.path?{path:subject.path}:{})}}),input});
     const choice=museApprovalChoice(request,decision.approved&&!state.cancelled);if(!choice)throw Error('Muse did not offer a matching one-time approval choice.');return{choiceId:choice.choiceId,...(!decision.approved&&decision.message&&choice.acceptsFeedback?{feedback:decision.message}:{})};
   }
   async run(options,state){
+    if (!options.hostToolsOnly) return this.runSession(options,state);
+    // Keep native project discovery out of the candidate. MCP uses the host's bound workspace.
+    const workspace = await mkdtemp(path.join(tmpdir(),'exomina-muse-'));
+    state.hostToolsOnly = true;
+    try { return await this.runSession({...options,workspace},state); }
+    finally { await rmdir(workspace).catch(()=>{}); }
+  }
+  async runSession(options,state){
     if(options.noTools)throw Error('Muse Code’s tool-free helper mode is not available in this build. Use it for a normal chat with tools.');
     if(!await this.savedLogin())throw Error('Connect your Muse Code subscription in Connections first.');
     // Loaded before open() so a load failure cannot leave a client open.
     const {Session,readSessionDurability}=await import('@muse-code/sdk');
-    const workspace=path.resolve(options.workspace||this.manager.workspace),readOnly=options.noTools||this.manager.getPermissionMode(state.conversationId)==='read-only',client=await this.open({workspace,readOnly,state});
+    const workspace=path.resolve(options.workspace||this.manager.workspace),readOnly=options.hostToolsOnly||options.noTools||this.manager.getPermissionMode(state.conversationId)==='read-only',client=await this.open({workspace,readOnly,state});
     state.museLengths=new Map();state.museKinds=new Map();const connection=client.host.connection;state.sessionId=connection.mintCommandId();
     const session=new Session({sessionId:state.sessionId,durability:readSessionDurability(client.host.initializeResult),connection});let turn,protocolFailure;
     session.onApproval(request=>this.approval(request,state,workspace));session.onApprovalError(error=>{protocolFailure=Error(safe(error));client.close().catch(()=>{});});
@@ -220,7 +235,12 @@ export class MuseProvider{
       applyMuseEvent(event,state,this.manager);session.apply(event).io.catch(error=>{protocolFailure=error;client.close().catch(()=>{});});
       if(['userInput/request','userInput/requested'].includes(event.method)&&!questions.has(event.params.userInputId)){
         const p=event.params;questions.add(p.userInputId);
-        (async()=>{const result=await this.manager.requestUserInput(state.conversationId,{questions:p.questions.map(q=>({id:q.id,header:q.header,question:q.question,options:q.options||[]})),require_answer:true},{wait:true});
+        (async()=>{
+          if(options.requestKind==='rnd') {
+            await connection.command('userInput/cancel',{sessionId:state.sessionId,userInputId:p.userInputId});
+            return;
+          }
+          const result=await this.manager.requestUserInput(state.conversationId,{questions:p.questions.map(q=>({id:q.id,header:q.header,question:q.question,options:q.options||[]})),require_answer:true},{wait:true});
           if(state.cancelled)return;const answers=p.questions.flatMap(q=>{const text=result.answers?.[q.id]?.answers?.[0];if(!text)return[];return[{questionId:q.id,...(q.options?.some(o=>o.label===text)?{selectedLabel:text}:{freeText:text})}];});
           if(answers.length===p.questions.length)await connection.command('userInput/answer',{sessionId:state.sessionId,userInputId:p.userInputId,answers});
           else await connection.command('userInput/cancel',{sessionId:state.sessionId,userInputId:p.userInputId});
@@ -230,7 +250,7 @@ export class MuseProvider{
     state.adapterCancel=()=>{if(turn)connection.command('turn/interrupt',{sessionId:state.sessionId,turnId:turn.turnId}).catch(()=>client.close());else client.close().catch(()=>{});};
     try{
       const mcp=options.noTools?{}:museMcp(this.manager.gatewayFor?this.manager.gatewayFor(state):this.manager.gateway,state.conversationId);
-      if(!readOnly&&!Object.keys(mcp).length)throw Error('Exomina’s shared-tool connection is unavailable. Restart Exomina before retrying. No terminal command was started.');
+      if((!readOnly||options.hostToolsOnly)&&!Object.keys(mcp).length)throw Error('Exomina’s shared-tool connection is unavailable. Restart Exomina before retrying. No terminal command was started.');
       if(Object.keys(mcp).length&&!client.host.initializeResult.grantedCapabilities.includes('sessionMcp'))throw Error('This Muse runtime did not grant the shared-tool connection.');
       await this.manager.checkWorkspace?.(state);
       await connection.command('session/start',{sessionId:state.sessionId,workspaceRoot:workspace,providerId:'meta',approvalMode:readOnly?'denyUnmatched':this.manager.getPermissionMode(state.conversationId)==='full'?'onRequest':'promptUnmatched',...(optional(options.model)?{modelId:optional(options.model)}:{}),...(Object.keys(mcp).length?{config:{mcpServers:mcp}}:{})});

@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, readdir } from 'node:fs/promises';
+import { lstat, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { AcpTransport, runtimeError } from './provider-acp.mjs';
 import { inlineProviderMedia, readProviderMedia } from './provider-media.mjs';
 import { acpAction } from './permissions.mjs';
+import { pathsEqual } from './path-policy.mjs';
+import { normalizeCandidatePath } from './private-path-guard.mjs';
 import { APP_VERSION } from './app-version.mjs';
 import { clipToolHistory } from './chat-memory-records.mjs';
 import { antigravityToolLease } from './antigravity-tools.mjs';
@@ -25,6 +27,85 @@ const MAX_GENERATED_IMAGES = 20;
 const pathKey = value => (process.platform === 'win32' ? value.toLowerCase() : value);
 
 export const antigravityBrainRoot = home => path.join(home, '.gemini', 'antigravity-cli', 'brain');
+export const antigravityExominaMcpSchemaRoot = home => path.join(home, '.gemini', 'antigravity-cli', 'mcp', 'exomina');
+
+const READ_FILE_ALLOWED_KEYS = new Set([
+  'path', 'startline', 'endline', 'byteoffset', 'start_line', 'end_line', 'byte_offset',
+]);
+
+async function verifyOwnedDirChain(baseDir, segments, hostPlatform) {
+  let current = path.resolve(baseDir);
+  const rootInfo = await lstat(current);
+  if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) return null;
+  let real = await realpath(current);
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    const info = await lstat(current);
+    if (!info.isDirectory() || info.isSymbolicLink()) return null;
+    const nextReal = await realpath(current);
+    if (!pathsEqual(path.dirname(nextReal), real, { platform: hostPlatform })) return null;
+    real = nextReal;
+  }
+  return { resolved: current, real };
+}
+
+async function isAllowedAntigravityMcpSchemaRead(call, rawInput, state, { cwd }) {
+  if (!state?.antigravityHome || !state.acpAllowedMcpTools?.size) return false;
+  const callName = String(call?.name || '');
+  if (!/^read_file$/i.test(callName)) return false;
+  if (call?.kind && call.kind !== 'read') return false;
+  if (acpAction('antigravity', call).kind !== 'read') return false;
+
+  const candidates = [];
+  for (const [key, value] of Object.entries(rawInput || {})) {
+    const lower = key.toLowerCase();
+    if (!READ_FILE_ALLOWED_KEYS.has(lower)) return false;
+    if (lower === 'path') {
+      if (typeof value !== 'string' || !value.trim()) return false;
+      candidates.push(value);
+    } else if (value !== undefined && value !== null && (typeof value !== 'number' || !Number.isFinite(value))) {
+      return false;
+    }
+  }
+  if (Array.isArray(call?.locations)) {
+    for (const loc of call.locations) {
+      if (typeof loc?.path === 'string' && loc.path.trim()) candidates.push(loc.path);
+    }
+  }
+  if (!candidates.length) return false;
+
+  const hostPlatform = process.platform;
+  let target = null;
+  for (const raw of candidates) {
+    const normalized = normalizeCandidatePath(raw, { cwd, platform: hostPlatform });
+    if (!normalized) return false;
+    if (target === null) target = normalized;
+    else if (!pathsEqual(target, normalized, { platform: hostPlatform })) return false;
+  }
+
+  const schemaRoot = path.resolve(antigravityExominaMcpSchemaRoot(state.antigravityHome));
+  if (!pathsEqual(path.dirname(target), schemaRoot, { platform: hostPlatform })) return false;
+  const base = path.basename(target);
+  const allowedName = base === 'instructions.md'
+    || (base.endsWith('.json') && state.acpAllowedMcpTools.has(base.slice(0, -5)));
+  if (!allowedName) return false;
+
+  try {
+    const dirCheck = await verifyOwnedDirChain(state.antigravityHome, ['.gemini', 'antigravity-cli', 'mcp', 'exomina'], hostPlatform);
+    if (!dirCheck) return false;
+    try {
+      const info = await lstat(target);
+      if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1) return false;
+      const realTarget = await realpath(target);
+      if (!pathsEqual(realTarget, path.join(dirCheck.real, base), { platform: hostPlatform })) return false;
+      return true;
+    } catch (error) {
+      return error?.code === 'ENOENT';
+    }
+  } catch {
+    return false;
+  }
+}
 
 export function isAntigravityImageGenerationTool(update) {
   const name = String(update?.name || '');
@@ -239,6 +320,14 @@ export async function handleAntigravityAcpPermission(manager, method, params, st
     return allowOnce();
   }
 
+  // Antigravity CLI writes lazy Exomina MCP tool schemas under its active lane's
+  // .gemini/antigravity-cli/mcp/exomina/ directory and instructs the model to read them.
+  // Allow strictly scoped, non-redirected reads of this turn's own allowlisted tool schemas
+  // while keeping every other path under Exomina/Private blocked.
+  if (await isAllowedAntigravityMcpSchemaRead(call, rawInput, state, { cwd })) {
+    return allowOnce();
+  }
+
   // Council seats, discovery tasks and host-only runs may use only the supplied Exomina MCP tools.
   if (state.hostToolsOnly) {
     return rejectOnce();
@@ -376,6 +465,7 @@ export async function runAntigravityAcp(provider, options, state, { installMessa
     : lane ? 'Waiting for this chat’s other Gemini reply to finish. This reply starts right after; Stop cancels the wait.'
       : 'Waiting for another Gemini reply to finish. This chat began before Gemini chats could run side by side, so it still shares the older Gemini profile. This reply starts right after; Stop cancels the wait.') });
   const discard = async () => { await workspace.close(); if (temporary) await removeAntigravityLane(dataDir, lane).catch(() => {}); };
+  state.antigravityHome = workspace.path;
   let tools, content;
   try {
     tools = await antigravityToolLease(manager, state, { ...options, inlineImages: true, acpFallback: true, mcpTimeoutSeconds: -1 });
@@ -389,6 +479,7 @@ export async function runAntigravityAcp(provider, options, state, { installMessa
     tools?.close();
     await discard();
     state.adapterCancel = null;
+    state.antigravityHome = null;
     throw error;
   }
   const cwd = path.resolve(options.workspace || manager.workspace);
@@ -525,6 +616,7 @@ export async function runAntigravityAcp(provider, options, state, { installMessa
     provider.children.delete(child);
     state.adapterCancel = null;
     state.flushGeneratedMedia = null;
+    state.antigravityHome = null;
     if (!childClosed) {
       let timer;
       const stopped = await Promise.race([childCompletion.then(() => true), new Promise(resolve => { timer = setTimeout(() => resolve(false), 5000); })]);

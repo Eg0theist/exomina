@@ -6,7 +6,7 @@ import {syncBuiltinESMExports} from 'node:module';
 import path from 'node:path';
 import {
   closeRenderedQa, createDisposableRenderedQaOutput, createRenderedQaOutput,
-  finishRenderedQaRecovery,
+  finishRenderedQaMatrix, finishRenderedQaRecovery,
 } from '../scripts/qa-rendered-output.mjs';
 
 async function qaOutput(t) {
@@ -103,6 +103,51 @@ test('rendered QA records a cleanup failure in the result and on disk', async t 
 
   assert.deepEqual(report, {passed: false, cleanupError: failure.message});
   assert.deepEqual(JSON.parse(await readFile(path.join(run.output, 'report.json'), 'utf8')), report);
+  assert.ok((await lstat(run.scratch)).isDirectory());
+});
+
+test('preview capture failure preserves the case error and named report', async t => {
+  const run = await createRenderedQaOutput('exomina-qa-preview-', {
+    reportName: 'ui-result.json',
+  });
+  t.after(() => rm(run.output, {recursive: true, force: true}));
+  const calls = [];
+  const page = {
+    async screenshot({path: file, timeout}) {
+      calls.push(['capture', file, timeout]);
+      throw Error('Synthetic preview capture failed');
+    },
+  };
+  const child = {exitCode: null, signalCode: null};
+  const app = {
+    process: () => child,
+    async close() {
+      calls.push('close');
+      child.exitCode = 0;
+    },
+  };
+  const server = {
+    async close() {
+      calls.push('server');
+    },
+  };
+  const report = {checks: ['home']};
+  const failure = Error('Synthetic preview case failed');
+  const file = path.join(run.output, 'ui-result.json');
+  await assert.rejects(
+    finishRenderedQaMatrix(run, report, {app, page, server, failure}),
+    error => error.cause === failure && error.message.includes(file),
+  );
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(saved.passed, false);
+  assert.match(saved.failure, /Synthetic preview case failed/);
+  assert.equal(saved.captureError, 'Synthetic preview capture failed');
+  assert.deepEqual(saved.checks, ['home']);
+  assert.deepEqual(calls, [
+    ['capture', path.join(run.output, 'failure.png'), 3000], 'close', 'server',
+  ]);
+  assert.deepEqual(saved.exit, {code: 0, signal: null});
+  assert.equal(saved.serverClosed, true);
   assert.ok((await lstat(run.scratch)).isDirectory());
 });
 

@@ -1,3 +1,4 @@
+import {rndConnectionIssue} from './rnd-provider.mjs';
 import {bindWorkspaceRequest,assertRunWorkspace} from './run-workspace.mjs';
 
 const MAX_ROUNDS = 16;
@@ -164,6 +165,7 @@ export class ApiAgent {
       else this.meter?.checkTokens(state.provider);
       if(state.workspaceBinding)await assertRunWorkspace(state.workspaceBinding);
       this.check(state);
+      state.checkBrief?.();
       const response = await this.fetchImpl(endpoint(connection), {
         method: 'POST', redirect: 'error', signal: controller.signal,
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(connection.protocol === 'anthropic' ? { ...(connection.apiKey ? { 'x-api-key': connection.apiKey } : {}), 'anthropic-version': '2023-06-01' } : connection.apiKey ? { Authorization: `Bearer ${connection.apiKey}` } : {}) },
@@ -254,7 +256,7 @@ export class ApiAgent {
       return { role: 'assistant', content: blocks.filter(Boolean) };
     });
   }
-  async run({ provider, conversationId, prompt, promptBlocks, model, workspace = '', workspaceBinding, images = [], toolDefinitions, ephemeral = false, noPersistence = false }) {
+  async run({ provider, conversationId, prompt, promptBlocks, model, workspace = '', workspaceBinding, images = [], toolDefinitions, ephemeral = false, noPersistence = false, requestKind, rndBinding }) {
     if (this.closed) throw new Error('The API runner is closed.');
     if (!conversationId || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2 * 1024 * 1024) throw new Error('Provide a conversation and a nonempty prompt within the size limit.');
     if (this.active.has(conversationId)) throw new Error('This conversation already has a running API request.');
@@ -262,13 +264,21 @@ export class ApiAgent {
     this.active.set(conversationId, state);
     let connection;
     try {
-      const bound=await bindWorkspaceRequest({workspace:workspace||undefined,workspaceBinding},this.getWorkspaceBinding);
+      const bound=await bindWorkspaceRequest({workspace:workspace||undefined,workspaceBinding,...(requestKind==='rnd'?{conversationId}:{})},this.getWorkspaceBinding);
       state.workspaceBinding=bound.workspaceBinding;workspace=bound.workspace||workspace;
       this.check(state);
       await this.beforeRequest({ provider, kind: ephemeral ? 'background' : 'reply', conversationId });
       connection = await this.getConnection(provider); this.check(state);
       if (!connection) throw new Error('Connect an API provider before sending a request.');
       endpoint(connection);
+      if (requestKind === 'rnd') {
+        if (!rndBinding || !model || !toolDefinitions?.length) throw Error('R&D requires a reviewed connection, model and host tools.');
+        const issue = rndConnectionIssue({connectionId:rndBinding.connectionId,allowPaidApi:rndBinding.allowPaidApi,provider,model}, {
+          ...connection, id:connection.provider, connected:true
+        });
+        if (issue) throw Error(issue);
+        state.checkBrief = rndBinding.checkBrief;
+      }
       const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(connection.baseUrl).hostname);
       if ((!connection.apiKey || !String(connection.apiKey).trim()) && !local && !connection.optionalKey) throw new Error('Connect an API key before sending a request.');
       if (connection.apiKey && typeof connection.apiKey !== 'string') throw new Error('The saved API key is invalid.');
@@ -334,6 +344,7 @@ export class ApiAgent {
       throw new Error('The API tool loop stopped without a final response.');
     } catch (error) {
       const safe=new Error(redact(error, connection?.apiKey));
+      if (requestKind === 'rnd' && (error.code === 'requestLimit' || error.code === 'rndUsageWait')) safe.code=error.code;
       if(['runWorkspaceChanged','runWorkspaceStopped'].includes(error.code))safe.code=error.code;
       throw safe;
     }

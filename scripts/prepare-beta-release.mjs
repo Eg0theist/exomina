@@ -56,7 +56,7 @@ scripts.push('benchmark-typing-latency.mjs','benchmark-typing-latency-main.cjs')
 scripts.push('qa-feature-draft-target.mjs','qa-feature-draft-backend.mjs','qa-code-fences.mjs','qa-code-fences-backend.mjs');
 scripts.push('evaluate-retrieval-recall.mjs','evaluate-task-aware-context.mjs','evaluate-tool-selection.mjs');
 scripts.push('qa-report-diagnostics.mjs','qa-claude-stream-backend.mjs','qa-claude-stream-observations.mjs','qa-feature-action-feedback.mjs','qa-feature-directory-preview.mjs','qa-feature-dispatch.mjs','qa-feature-host-recovery.mjs','qa-feature-host-recovery-backend.mjs','qa-feature-input.mjs','qa-feature-input-backend.mjs','qa-feature-input-diagnostics.mjs','qa-feature-live-logic.mjs','qa-feature-relaunch.mjs','qa-feature-relaunch-backend.mjs','qa-feature-save-paint.mjs','qa-feature-storage.mjs','qa-feature-storage-backend.mjs','qa-feature-transport.mjs');
-scripts.push('qa-notebook-refresh-recovery.mjs','qa-rendered-output.mjs','qa-activity-reopen.mjs','qa-browser-capture.cjs','qa-browser-inspect.cjs','qa-browser-hidden-input.cjs');
+scripts.push('qa-notebook-refresh-recovery.mjs','qa-rendered-output.mjs','qa-design-preview.mjs','qa-activity-reopen.mjs','qa-browser-capture.cjs','qa-browser-inspect.cjs','qa-browser-hidden-input.cjs');
 for(const file of scripts){try{await copy('scripts/'+file);}catch(e){if(e.code!=='ENOENT')throw e;}}
 // These inputs are required by the exported preflight and rendered work tests.
 for(const relative of ['preview.html','preview/mock-studio.mjs','scripts/qa-design-main.cjs',

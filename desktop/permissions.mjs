@@ -154,7 +154,8 @@ export class PermissionPolicy {
     // A chat guard outranks every level, rule and grant, and only ever denies.
     const guarded = conversationId ? this.guardFor(action, conversationId) : null;
     if (guarded?.decision === 'deny') return { decision: 'deny', reason: guarded.reason, guard: guarded.guard };
-    const deny = this.rules.find(rule => rule.effect === 'deny' && matches(rule, action));
+    const deny = this.rules.find(rule => rule.effect === 'deny' && (matches(rule, action)
+      || (Array.isArray(action.denyTargets) && action.denyTargets.some(target => matches(rule, { ...action, target })))));
     if (deny) return { decision: 'deny', reason: `Blocked by your rule: ${deny.tool}${deny.match ? ` ${deny.match}` : ''}`, rule: deny };
     if (kind === 'execute' && writesLogonKey(String(action.target || ''))) {
       return { decision: 'deny', reason: 'Exomina blocks shell commands that register Windows startup programs. Use the application’s own startup setting. Do not retry with another shell.' };
@@ -203,6 +204,7 @@ export function hostAction(name, args = {}) {
   if (tool === 'model_available') return { kind: 'read', tool, target: '' };
   if (tool === 'outcome_verify') return { kind: 'read', tool, target: String(args.path || args.repo || args.buildId || args.pid || args.action || '') }; // Observes state only; a mark is chat bookkeeping.
   if (tool === 'task_refine') return {kind:'read',tool,target:String(args.action||'view')}; // Chat bookkeeping only; probes keep their own permissions.
+  if (tool === 'task_brief') return {kind:'read',tool,target:String(args.phase||args.highlights?.[0]?.title||'task board')}; // Live task board presentation only.
   if (tool === 'model_consult') return { kind: 'other', tool, target: String(args.provider || '') };
   if (tool === 'research_search') return { kind: 'read', tool, target: String(args.source || '') };
   if (tool === 'terminal_read' || tool === 'terminal_close') return { kind: 'read', tool, target: String(args.id || '') };
@@ -217,7 +219,13 @@ export function hostAction(name, args = {}) {
   if (tool === 'notes_overview') return { kind: 'read', tool, target: 'notebook overview' };
   if (tool === 'notes_list' || tool === 'notes_read') return { kind: 'read', tool, target: String(args.id || '') };
   if (tool === 'workspace_shell') return { kind: 'execute', tool, target: String(args.command || '') };
-  if (tool === 'browser_download') return { kind: args.action === 'status' ? 'read' : 'write', tool, target: String(args.path || args.downloadId || '') };
+  if (tool === 'browser_download') {
+    const target = String(args.url || args.path || args.downloadId || '');
+    return {
+      kind: args.action === 'status' ? 'read' : 'browser', tool, target,
+      ...(args.url && args.path ? { denyTargets: [String(args.path)] } : {}),
+    };
+  }
   if (tool.startsWith('browser_')) return { kind: 'browser', tool, target: String(args.url || args.selector || args.key || '') };
   if (tool.startsWith('desktop_')) return { kind: 'desktop', tool, target: '' };
   if (tool.startsWith('external_')) return { kind: 'external', tool, target: '' };

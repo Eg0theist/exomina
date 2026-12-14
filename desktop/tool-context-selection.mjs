@@ -6,7 +6,7 @@ export const CORE_TOOL_NAMES = new Set([
   'terminal_open', 'terminal_read', 'terminal_input', 'terminal_resize', 'terminal_close',
   'memory_note', 'memory_recall',
   'conversation_find', 'conversation_read', 'conversation_zoom', 'conversation_set_title',
-  'ask_user_question', 'ask_user_question_async', 'followup_update',
+  'ask_user_question', 'ask_user_question_async', 'followup_update', 'task_brief',
   'outcome_verify', 'app_inspect',
   'tool_discover', 'tool_details', 'tool_pack', 'exomina_call',
   'request_permission', 'request_tools',

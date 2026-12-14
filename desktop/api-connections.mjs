@@ -1,6 +1,6 @@
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import path from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {PROVIDER_CATALOG,getProvider} from './provider-catalog.mjs';
 import {connectionEndpoint,isLocalEndpoint} from './api-endpoint.mjs';
 export {connectionEndpoint} from './api-endpoint.mjs';
@@ -11,6 +11,14 @@ function modelId(value) {
   return model;
 }
 const validKey = value => typeof value === 'string' && value.trim().length <= 4096 && !/[\r\n\x00]/.test(value);
+
+// Bind a reviewed brief to one configuration, without exposing key material.
+function rndConnectionId(id, record) {
+  if (!record) return '';
+  return createHash('sha256').update(JSON.stringify([
+    id, record.baseUrl, record.model, record.supportsTools, record.revision || record.savedAt
+  ])).digest('hex');
+}
 
 export class ApiConnections {
   constructor({dataDir,encryption,fetchImpl=fetch}) { this.dataDir=dataDir;this.encryption=encryption;this.fetchImpl=fetchImpl;this.records={};this.queue=Promise.resolve(); }
@@ -24,7 +32,7 @@ export class ApiConnections {
       const saved=this.records[p.id];const hasKey=!!saved?.encryptedKey;
       const configured=!!(saved?.model && saved?.baseUrl && (p.mode==='local' || p.optionalKey || hasKey));
       const capabilities=p.configurableEndpoint?{supportsTools:saved?.supportsTools===true,supportsImages:saved?.supportsImages===true,maxOutputTokens:saved?.maxOutputTokens||2048,local:isLocalEndpoint(saved?.baseUrl)}:{};
-      return {id:p.id,name:p.name,installed:true,connected:configured,configured,hasKey,...capabilities,status:configured?'configured':'not-configured',model:saved?.model||'',baseUrl:saved?.baseUrl||p.baseUrl||'',detail:configured?`Configured${p.configurableEndpoint?' · '+saved.model+' · '+(capabilities.local?'local server':new URL(saved.baseUrl).host):' locally'}. No live model request has been tested.`:p.configurableEndpoint?'Choose a local or hosted server. API key optional.':p.mode==='local'?'Connect your local model server.':'Add an API key and choose a model. No automatic fallback.'};
+      return {id:p.id,name:p.name,installed:true,connected:configured,configured,hasKey,rndConnectionId:rndConnectionId(p.id,saved),...capabilities,status:configured?'configured':'not-configured',model:saved?.model||'',baseUrl:saved?.baseUrl||p.baseUrl||'',detail:configured?`Configured${p.configurableEndpoint?' · '+saved.model+' · '+(capabilities.local?'local server':new URL(saved.baseUrl).host):' locally'}. No live model request has been tested.`:p.configurableEndpoint?'Choose a local or hosted server. API key optional.':p.mode==='local'?'Connect your local model server.':'Add an API key and choose a model. No automatic fallback.'};
     });
   }
   async save() {
@@ -59,7 +67,7 @@ export class ApiConnections {
       if(!Number.isInteger(maximum)||maximum<128||maximum>32768)throw Error('Set the maximum reply length between 128 and 32768 tokens.');
       capabilities.maxOutputTokens=maximum;
     }
-    this.records[provider.id]={baseUrl,model,...capabilities,...(encryptedKey?{encryptedKey}:{}),savedAt:new Date().toISOString()};
+    this.records[provider.id]={baseUrl,model,revision:randomUUID(),...capabilities,...(encryptedKey?{encryptedKey}:{}),savedAt:new Date().toISOString()};
     await this.save();return this.status().find(item=>item.id===provider.id);
   }
   async disconnect(id) { if(!getProvider(id)||getProvider(id).mode==='subscription')throw Error('Choose an API or local connection.');delete this.records[id];await this.save();return {}; }
@@ -69,7 +77,7 @@ export class ApiConnections {
     let apiKey='';
     if(saved.encryptedKey)apiKey=decryptProtectedSecret(this.encryption,Buffer.from(saved.encryptedKey,'base64'));
     if(provider.mode!=='local' && !provider.optionalKey && !apiKey)throw Error('Add this provider’s API key.');
-    return {provider:id,protocol:provider.protocol||'openai',baseUrl:connectionEndpoint(provider,saved.baseUrl),model:modelId(saved.model),apiKey,...(provider.configurableEndpoint?{optionalKey:true,supportsTools:saved.supportsTools===true,supportsImages:saved.supportsImages===true,maxOutputTokens:saved.maxOutputTokens||2048}:{})};
+    return {provider:id,rndConnectionId:rndConnectionId(id,saved),protocol:provider.protocol||'openai',baseUrl:connectionEndpoint(provider,saved.baseUrl),model:modelId(saved.model),apiKey,...(provider.configurableEndpoint?{optionalKey:true,supportsTools:saved.supportsTools===true,supportsImages:saved.supportsImages===true,maxOutputTokens:saved.maxOutputTokens||2048}:{})};
   }
   async models(input) {
     const provider=getProvider(input.provider);

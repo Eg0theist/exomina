@@ -10,6 +10,9 @@ const hash=text=>createHash('sha256').update(text).digest('hex');
 
 /** Owner-reviewed annotations over shared original notes. No inferred identity merging. */
 export class MemoryKnowledge {
+  #factLinks;
+  #dependents;
+
   constructor(db){this.db=db;this.dependencies=new MemoryDependencies(db);}
   install(){this.db.exec(`
     CREATE TABLE IF NOT EXISTS memory_entities(id TEXT PRIMARY KEY,type TEXT NOT NULL,name TEXT NOT NULL,aliases TEXT NOT NULL,recorded_at TEXT NOT NULL);
@@ -63,26 +66,28 @@ export class MemoryKnowledge {
   }
   links(noteId, { asOf, now } = {}) {
     const at = asOf ? instant(asOf, 'as of') : now ?? new Date().toISOString();
-    return this.db.prepare(`SELECT f.*,e.type,e.name,e.aliases AS entity_aliases,
-      n.text AS source_text
+    this.#factLinks ??= this.db.prepare(`
+      SELECT f.*,e.type,e.name,e.aliases AS entity_aliases,
+        n.text AS source_text
       FROM memory_fact_links f JOIN memory_entities e ON e.id=f.entity_id
       JOIN notes n ON n.id=f.note_id AND n.deleted=0
-      WHERE f.note_id=? ORDER BY e.name,f.predicate,e.id LIMIT 30`)
-      .all(noteId).map(row => {
-        const stale = row.source_hash !== hash(row.source_text);
-        return {
-          entity: {
-            id: row.entity_id, type: row.type, name: row.name,
-            aliases: JSON.parse(row.entity_aliases),
-          },
-          predicate: row.predicate,
-          validFrom: row.valid_from, validTo: row.valid_to, recordedAt: row.recorded_at, at,
-          stale,
-          applicable: !stale && (!row.valid_from || row.valid_from <= at)
-            && (!row.valid_to || at < row.valid_to),
-          basis: 'owner-recorded annotation; not external verification',
-        };
-      });
+      WHERE f.note_id=? ORDER BY e.name,f.predicate,e.id LIMIT 30
+    `);
+    return this.#factLinks.all(noteId).map(row => {
+      const stale = row.source_hash !== hash(row.source_text);
+      return {
+        entity: {
+          id: row.entity_id, type: row.type, name: row.name,
+          aliases: JSON.parse(row.entity_aliases),
+        },
+        predicate: row.predicate,
+        validFrom: row.valid_from, validTo: row.valid_to, recordedAt: row.recorded_at, at,
+        stale,
+        applicable: !stale && (!row.valid_from || row.valid_from <= at)
+          && (!row.valid_to || at < row.valid_to),
+        basis: 'owner-recorded annotation; not external verification',
+      };
+    });
   }
   candidates(query, options = {}) {
     const { asOf } = options;
@@ -139,5 +144,19 @@ export class MemoryKnowledge {
         + 'Dependencies identify review impact, never authorize execution.',
     };
   }
-  impact(noteId){return this.db.prepare('WITH RECURSIVE chain(id) AS (SELECT dependent_id FROM memory_dependencies WHERE source_id=? UNION SELECT d.dependent_id FROM memory_dependencies d JOIN chain c ON d.source_id=c.id) SELECT n.id,n.seq,n.text,n.created_at AS createdAt FROM chain c JOIN notes n ON n.id=c.id AND n.deleted=0 ORDER BY n.seq DESC LIMIT ?').all(noteId,LIMIT);}
+  impact(noteId) {
+    this.#dependents ??= this.db.prepare(`
+      WITH RECURSIVE chain(id) AS (
+        SELECT dependent_id FROM memory_dependencies WHERE source_id=?
+        UNION
+        SELECT d.dependent_id FROM memory_dependencies d JOIN chain c ON d.source_id=c.id
+      )
+      SELECT n.id,n.seq,n.text,n.created_at AS createdAt
+      -- Keep the chain outermost. Otherwise SQLite can scan every live note
+      -- in sequence order for each review row, even when the chain is empty.
+      FROM chain c CROSS JOIN notes n ON n.id=c.id AND n.deleted=0
+      ORDER BY n.seq DESC LIMIT ?
+    `);
+    return this.#dependents.all(noteId, LIMIT);
+  }
 }

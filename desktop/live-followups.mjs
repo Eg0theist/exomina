@@ -222,16 +222,29 @@ export class LiveFollowups {
     // Reserve before asynchronous attachment preparation: finishing must wait for accepted input.
     work.done = new Promise(resolve => { work.release = resolve; });
     this.pending.set(item.id, work);
-    let prepared;
+    let prepared, anchorStep;
     try {
       prepared = await this.prepare(payload, run);
       if (this.getRun(parent) !== run || run.cancelled) throw Error('The task stopped while preparing your message. Send it again.');
       Object.assign(item, { provider: prepared.selection.provider, model: prepared.selection.model, attachments: prepared.attachments || [] });
       this.inputs.set(item.id, prepared);
+      // Anchor every follow-up inline at the moment it is sent so subsequent work
+      // always flows underneath it (never stuck at the bottom waiting for pickup).
+      // Mutate locally before save(), and emit the activity step only after save()
+      // succeeds so a storage failure never leaves a ghost step in the renderer.
+      if (!item.activityId) {
+        item.activityId = 'followup:' + item.id;
+        anchorStep = { id: item.activityId, kind: 'followup', followupId: item.id, status: 'running', startedAt: item.createdAt };
+        run.message.activity ??= [];
+        run.message.activity.push(anchorStep);
+      }
       await this.save();
+      if (anchorStep) run.activity?.send(anchorStep);
     } catch (error) {
       this.pending.delete(item.id); this.inputs.delete(item.id); work.release();
-      run.message.followups = run.message.followups.filter(entry => entry !== item); throw error;
+      run.message.followups = run.message.followups.filter(entry => entry !== item);
+      if (anchorStep && Array.isArray(run.message.activity)) run.message.activity = run.message.activity.filter(step => step !== anchorStep);
+      throw error;
     }
     this.publish(parent, run.message, item);
     work.promise = this.perform(work, prepared).finally(() => { this.pending.delete(item.id); this.routes.delete(item.id); work.release(); this.settled(); });
@@ -446,7 +459,16 @@ export class LiveFollowups {
   cancel(parent) {
     for (const work of this.pending.values()) if (work.parent === parent) { work.cancelled = true; this.stop(work.item.id); }
     const run = this.getRun(parent);
-    for (const item of run?.message.followups || []) { if (!terminal(item)) { item.taskStatus = 'cancelled'; this.publish(parent, run.message, item); } this.inputs.delete(item.id); }
+    const endedAt = new Date().toISOString();
+    for (const item of run?.message.followups || []) {
+      if (!terminal(item)) {
+        item.taskStatus = 'cancelled';
+        const step = item.activityId ? run.message.activity?.find(entry => entry.id === item.activityId) : null;
+        if (step && step.status === 'running') { step.status = 'stopped'; step.endedAt = endedAt; run.activity?.send(step); }
+        this.publish(parent, run.message, item);
+      }
+      this.inputs.delete(item.id);
+    }
   }
   cancelOne(parent, id) {
     const work = this.pending.get(id);
@@ -454,7 +476,12 @@ export class LiveFollowups {
     work.cancelled = true;
     // Stopping a side answer cannot withdraw a direction already delivered to
     // the main task (or a native delivery that is still being confirmed).
-    if (work.item.deliveredToMain === false) { work.item.taskStatus = 'cancelled'; this.inputs.delete(id); }
+    if (work.item.deliveredToMain === false) {
+      work.item.taskStatus = 'cancelled';
+      const step = work.item.activityId ? work.run.message.activity?.find(entry => entry.id === work.item.activityId) : null;
+      if (step && step.status === 'running') { step.status = 'stopped'; step.endedAt = new Date().toISOString(); work.run.activity?.send(step); }
+      this.inputs.delete(id);
+    }
     this.stop(id); return true;
   }
   close() { this.inputs.clear(); for (const work of this.pending.values()) { work.cancelled = true; this.stop(work.item.id); } }

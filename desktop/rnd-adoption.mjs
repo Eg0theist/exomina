@@ -7,8 +7,8 @@ import {skipDirectory,textFile} from './rnd-workspace.mjs';
 const BOOKKEEPING=/^(?:\.rnd-evidence|\.rnd-research|\.rnd-upstream)(?:\/|$)|^RND-[A-Z-]+\.md$/i;
 // Self-changes: files that control R&D itself or a safety check Exomina enforces. Adopting them
 // changes R&D's own limits or behaviour, so the owner reviews them explicitly.
-const CONTROL=/^(?:desktop\/(?:rnd[\w-]*|research-search|research-guide)\.mjs|src\/RndMode\.jsx|scripts\/qa-rnd[\w-]*\.mjs|test\/rnd[\w-]*\.test\.mjs)$/i;
-const SAFETY=/^(?:desktop\/(?:permissions|codex-permissions|app-control|app-control-contract|privacy|discoveries|request-guard|disk-guard|update-restart-guard|usage|usage-poller|provider-usage|scoped-tool-discovery)\.mjs|test\/(?:permissions|codex-permissions|app-control|privacy|request-guard|discoveries)[\w-]*\.test\.mjs)$/i;
+const CONTROL=/^(?:desktop\/(?:rnd[\w-]*|research-search|research-guide)\.mjs|src\/(?:RndMode\.jsx|rnd-form\.js)|scripts\/qa-rnd[\w-]*\.mjs|test\/rnd[\w-]*\.test\.mjs)$/i;
+const SAFETY=/^(?:desktop\/(?:permissions|codex-permissions|app-control|app-control-contract|privacy|discoveries|request-guard|disk-guard|update-restart-guard|usage|usage-poller|provider-usage|provider-muse|provider-grok|provider-antigravity|api-agent|api-connections|scoped-tool-discovery)\.mjs|test\/(?:permissions|codex-permissions|app-control|privacy|request-guard|discoveries)[\w-]*\.test\.mjs)$/i;
 // main.mjs also hosts R&D's gates; flag it when a changed line touches them or changes
 // what it loads (a new module could otherwise carry the real change unflagged).
 // Dependencies and scripts can change what runs anywhere, including during checks.

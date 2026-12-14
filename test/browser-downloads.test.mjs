@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { BrowserDownloads } from '../desktop/browser-downloads.mjs';
-import { hostAction } from '../desktop/permissions.mjs';
+import { describeTool, explainAction } from '../desktop/describe.mjs';
+import { PermissionPolicy, hostAction, normalizeRule, suggestRule } from '../desktop/permissions.mjs';
+import { guardVerdict } from '../desktop/task-steering.mjs';
 
 async function fixture(t, options = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'exomina-test-browser-download-'));
@@ -42,14 +44,19 @@ async function completed(downloads, id) {
   assert.fail('Browser download did not settle.');
 }
 
-test('browser download confirms the exact write and streams through the signed-in session', async t => {
+test('browser download follows browser permissions and streams through the signed-in session', async t => {
   const { downloads, calls, approvals, dir, file, start } = await fixture(t);
-  assert.equal(hostAction('browser_download', { action: 'start', path: file }).kind, 'write');
+  const url = 'https://example.test/download';
+  assert.deepEqual(hostAction('browser_download', { action: 'start', url, path: file }), {
+    kind: 'browser', tool: 'browser_download', target: url, denyTargets: [file],
+  });
+  assert.equal(hostAction('browser_download', { action: 'status', downloadId: 'dl-1' }).kind, 'read');
   const initial = await start();
   assert.equal(initial.state, 'requesting');
-  assert.equal(approvals[0].requireConfirmation, true);
-  assert.equal(approvals[0].action.target, file);
+  assert.equal(approvals[0].requireConfirmation, undefined);
+  assert.deepEqual(approvals[0].action, { kind: 'browser', tool: 'browser_download', target: url, denyTargets: [file] });
   assert.match(approvals[0].detail, /example\.test\/download/);
+  assert.ok(approvals[0].detail.includes(file));
   assert.equal(calls[0].init.credentials, 'include');
   await assert.rejects(downloads.call({ action: 'status', downloadId: initial.downloadId }, 'chat-b'), /Unknown download/);
   const result = await completed(downloads, initial.downloadId);
@@ -57,6 +64,88 @@ test('browser download confirms the exact write and streams through the signed-i
   assert.equal(result.bytes, 13);
   assert.equal(await readFile(file, 'utf8'), 'file contents');
   assert.deepEqual(await readdir(dir), ['result.bin']);
+});
+
+test('browser download runs automatically in Full access and supports per-chat origin grants in Ask and Auto-edit', async t => {
+  const settings = { permissionMode: 'full', permissionRules: [] };
+  let guards = [];
+  const policy = new PermissionPolicy({
+    getSettings: () => settings,
+    guardFor: action => guardVerdict(guards, action),
+  });
+  const prompts = [];
+  const { downloads, dir } = await fixture(t, {
+    approve: async request => {
+      const verdict = policy.evaluate(request.action, request.conversationId, {
+        requireConfirmation: request.requireConfirmation === true,
+      });
+      if (verdict.decision === 'allow') return true;
+      if (verdict.decision === 'deny') return false;
+      prompts.push(request);
+      return false;
+    },
+  });
+
+  // Full access allows multiple downloads without prompting.
+  for (const name of ['A1.mp3', 'A2.mp3']) {
+    const started = await downloads.call({
+      action: 'start', url: `https://assets.example.test/piano/${name}`, path: path.join(dir, name),
+    }, 'chat-a');
+    assert.equal((await completed(downloads, started.downloadId)).state, 'complete');
+  }
+  assert.equal(prompts.length, 0);
+
+  // Explicit deny rules (by URL or destination path) and read-only chat guards still block Full access downloads.
+  settings.permissionRules = [normalizeRule({ effect: 'deny', tool: 'browser_download', match: 'https://assets.example.test/*' })];
+  await assert.rejects(downloads.call({
+    action: 'start', url: 'https://assets.example.test/piano/A3.mp3', path: path.join(dir, 'A3.mp3'),
+  }, 'chat-a'), /declined/);
+  settings.permissionRules = [normalizeRule({ effect: 'deny', tool: 'browser_download', match: dir })];
+  await assert.rejects(downloads.call({
+    action: 'start', url: 'https://assets.example.test/piano/A3.mp3', path: path.join(dir, 'A3.mp3'),
+  }, 'chat-a'), /declined/);
+  settings.permissionRules = [];
+  guards = [{ id: 'g1', kind: 'read_only', quote: 'read only please' }];
+  await assert.rejects(downloads.call({
+    action: 'start', url: 'https://assets.example.test/piano/A3.mp3', path: path.join(dir, 'A3.mp3'),
+  }, 'chat-a'), /declined/);
+  guards = [];
+
+  // Auto-edit and Ask still prompt, suggest an exact-origin rule, and honor per-chat origin grants.
+  for (const mode of ['auto-edit', 'ask']) {
+    settings.permissionMode = mode;
+    policy.clearChat('chat-a');
+    prompts.length = 0;
+    await assert.rejects(downloads.call({
+      action: 'start', url: 'https://assets.example.test/piano/B1.mp3', path: path.join(dir, `${mode}-B1.mp3`),
+    }, 'chat-a'), /declined/);
+    assert.equal(prompts.length, 1);
+    const suggestion = suggestRule(prompts[0].action);
+    assert.deepEqual(suggestion, {
+      tool: 'browser_download', match: 'https://assets.example.test/*', label: 'assets.example.test',
+    });
+    const explained = explainAction(prompts[0].action);
+    assert.match(explained.headline, /download a file through the browser/i);
+    assert.equal(describeTool('browser_download', { path: path.join(dir, 'B1.mp3') }).kind, 'browser');
+
+    policy.grant('chat-a', suggestion);
+    const allowed = await downloads.call({
+      action: 'start', url: 'https://assets.example.test/piano/B2.mp3', path: path.join(dir, `${mode}-B2.mp3`),
+    }, 'chat-a');
+    assert.equal((await completed(downloads, allowed.downloadId)).state, 'complete');
+    // Different origin or suffix host must still ask.
+    await assert.rejects(downloads.call({
+      action: 'start', url: 'https://assets.example.test.evil.test/piano/B3.mp3', path: path.join(dir, `${mode}-B3.mp3`),
+    }, 'chat-a'), /declined/);
+    assert.equal(prompts.length, 2);
+  }
+
+  // Read only blocks downloads even when an allow rule and chat grant exist.
+  settings.permissionMode = 'read-only';
+  settings.permissionRules = [normalizeRule({ effect: 'allow', tool: 'browser_download', match: 'https://assets.example.test/*' })];
+  await assert.rejects(downloads.call({
+    action: 'start', url: 'https://assets.example.test/piano/C1.mp3', path: path.join(dir, 'C1.mp3'),
+  }, 'chat-a'), /declined/);
 });
 
 test('browser download does not fetch with denied approval, existing files, or protected files', async t => {
