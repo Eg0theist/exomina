@@ -1,138 +1,121 @@
 # Exomina 0.8
 
-**Put your AI models to work together. Build the tools you wish you had.**
+**One local workspace. Every AI. Memory that proves its sources, and an app you can reshape in chat.**
 
-Exomina is a free, open-source desktop workspace where several AI models can work on the same project. Ask them to investigate a question independently, divide up the work, or pick up where another model left off. With your permission, they can research in a browser you can see, edit your files and run tests in a terminal you share.
+Exomina is a free, open-source desktop app where **ChatGPT, Claude, Gemini, Grok, Muse Code, hosted APIs and local models** work together in the same chat, on the same files, with real tools on your computer, under permissions you control.
 
-Your conversations live on your computer. When the project outgrows the tools you started with, describe what’s missing. You can build a standalone app or add a new tool to Exomina itself.
+Hit a usage cap, want an independent second opinion, or need a custom tool the app never shipped? Switch models beside **Send** and keep moving without starting over.
 
-**[Download the public beta](https://github.com/Eg0theist/exomina/releases)** · [Website](https://exomina.egotheist.org/) · [Quick start](START-HERE.txt) · [Installation](BETA.md) · [Platform support](SUPPORT.md)
+**[Download the beta](https://github.com/Eg0theist/exomina/releases)** · [Try the browser demo](https://exomina.egotheist.org/#try) (scripted) · [Quick start](START-HERE.txt) · [Build from source](BUILDING.md)
 
-[![Exomina with a harbour recording plan beside the volunteer’s checklist in Notes](docs/assets/site/workspace-080.webp)](docs/assets/site/workspace-080.webp)
+[![Exomina showing ChatGPT and Claude working in the same chat with live usage meters, Memory on, Council, and Ask before acting](docs/assets/site/night-city-chat.png)](docs/assets/site/night-city-chat.png)
 
-*Planning a harbour sound walk in the Nightshift theme. The conversation is on the left. The volunteer’s field notes are on the right.*
+*Illustrative chat based on a real game-modding bug: ChatGPT proposes an approach, you switch to Claude to stress-test it, and the next turn writes the failing test and fix without re-explaining a thing.*
 
-## What would you build?
+## Why Exomina exists
 
-> “I’m twelve chapters into a mystery. Who knows about the second key, and when did they find out? Show me the scene that proves it.”
+Most AI tools lock your project inside one vendor's chat box, lose track of what you decided weeks ago, and leave you copy-pasting code, logs and screenshots between tabs.
 
-Give a chat access to your manuscript folder. Ask one model to trace the key through the chapters and another to look for the earliest scene that contradicts the timeline. Check the passages they cite. You might find that a character opens the door two chapters before anyone tells her the key exists.
+| Ordinary AI apps | Exomina |
+| --- | --- |
+| **One vendor per thread.** Hit a limit or hit a wall, start over elsewhere. | **Switch AIs mid-chat.** Swap across subscriptions, APIs and local models beside Send, or turn on automatic usage fallback. History, files and tools stay put. |
+| **One model grading its own homework.** Ask a chatbot to critique itself and it often agrees. | **Blind Council & Delegation.** Ask up to three other AIs independently without letting them see each other's replies, or delegate parallel work to helper models. |
+| **Context rot and blurry summaries.** Old chats get truncated or flattened into claims you cannot verify. | **Zoomable tree memory.** An append-only local journal plus a binary tree of summaries lets any AI skim months of work and zoom straight down to your exact dated words. |
+| **A text box stuck in a browser.** Copy files, errors and command output by hand. | **Real tools on your PC, under your rules.** Shared live terminals, watchable browser, project files, binary analysis, desktop control and phone bots with per-chat permissions. |
+| **Work stops when you close the tab.** | **Autonomous R&D & Schedules.** Leave a standing brief running in an isolated project copy on a compatible local or cloud model, then review the diffs yourself. |
+| **A frozen interface.** Wait for someone else to ship the panel or workflow you need. | **Moldable UI in conversation.** Build sandboxed side panels, full pages, custom AI tools and living themes right inside Exomina, with zero restart. |
 
-Now ask for something you can keep.
+## 1. Put several AIs on the same project
 
-> “Make me a panel beside the chat. I want a row for each secret, a column for each character and a way to record the chapter where they learn it. Let me filter by chapter so I can see what everyone knows at that point.”
+Connect **ChatGPT**, **Claude**, **Gemini**, **Grok**, **Muse Code**, hosted APIs (**OpenAI, Anthropic, Gemini, xAI**), or **Your own AI** (**Ollama, LM Studio, OpenRouter** or any OpenAI-compatible server). One connection is enough to start; add more whenever you want.
 
-Preview the panel, check its permissions and decide whether to enable it. Change the design as you write. If another writer wants a copy, you can share a compatible **Feature** as a single file.
+- **Switch models without starting over:** Pick another AI beside **Send** anytime, or enable **Automatic usage fallback** so a long task hands off cleanly with a saved briefing when a subscription nears its limit.
+- **Ask Council for independent judgment:** Turn on **Council** and up to three other connected AIs investigate your prompt without seeing each other's answers. On supported connections they can inspect your files, chat memory and browser with read-only tools. Your lead AI maps where they agree, where they split and what check settles the disagreement.
+- **Delegate parallel work:** Keep your strongest model on planning and review while faster or higher-allowance helpers search files, edit code and run tests in parallel under the same chat permissions.
 
-The same approach works for a public project. Turn a folder of field recordings into a map people can listen to, or build a poster editor that a venue can use for every show. Keep the source in your project folder and test the result with your own material.
+## 2. Memory that remembers months and shows its sources
 
-## What’s new since 0.7.1
+Long projects outgrow what any AI can read at once. Sliding windows drop the beginning of the story, while flat summaries quietly blur away the one detail that mattered.
 
-### Give the models different jobs
+```text
+Months of work (bounded chronological view any AI can read fast)
+  |-- [Weeks 1-4 summary]
+  |     |-- [Nov 18-20: quest marker design] -> zoom -> exact dated message & file path
+  |     `-- [Nov 21-24: sync & networking tests]
+  `-- [Recent turns + exact keyword recall for filenames, IDs and errors]
+```
 
-- **Council** gives up to three other models the same question. They answer independently. Your lead model compares their arguments, identifies disagreements and explains what evidence could change the conclusion.
-- **Delegation** lets a lead model give other models concrete tasks, such as checking sources, editing a file or running tests. They work under the chat’s permissions. You can steer the work while it runs.
+With **[Remember the whole chat](CHAT-MEMORY.md)** on, Exomina keeps an append-only local journal for every saved chat and pairs older passages into a persistent binary tree of summaries (catching up older chats in the background with spare subscription allowance). **Every branch leads back to your original words.** Any AI you switch to can skim weeks of history, search verbatim for a filename or error, and zoom straight down to check whether you later reversed a decision.
 
-### Extend Exomina from inside a chat
+Turn on **Shared memory** to carry durable decisions and preferences across chats. Private chats stay out. You can also import and search past conversations from ChatGPT, Claude, Gemini and Grok.
 
-Ask for a **Feature** with its own page, side panel, automation or tool the AI can call. Review access before enabling it. Share supported packages, request revisions or restore the previous version while keeping the Feature’s data. You can also create a live theme that responds to activity in your workspace.
+## 3. Real hands on your computer, under per-chat control
 
-### Give a project an ongoing brief
+Every chat has its own permission chip beside **Send**: **Read only**, **Ask before acting** (default), **Auto-accept edits**, or **Full access**, backed by saved allow and deny rules where deny always wins. Keep one chat strictly read-only while another builds a feature.
 
-In **Library → R&D mode**, set an objective such as “Find out why importing a large recording library takes so long. Measure each change against the same sample.” With a supported subscription, Exomina can research approaches, try changes on a separate project copy and leave a comparison for you. Review the files and choose what to bring back. The copy keeps proposed changes separate, but commands still have the access you grant them.
+- **Project folders and [shared terminals](TERMINAL.md):** Work directly on local code and files, watch commands run in a live terminal, type into it or stop the work at any moment.
+- **Watchable browser:** Research in Exomina's built-in browser or connect your own signed-in Chrome or Edge tab, with downloads governed by your chat permissions.
+- **Live steering for long tasks:** Track progress in a live Task Board, answer interactive questions, and send mid-run follow-ups that receive quick read-only answers while steering the active job.
+- **[App analysis](PROVIDER-TOOLS.md#app-analysis-with-rea) with REA and Ghidra:** Inspect JavaScript/Electron apps, .NET assemblies and Windows x86/x64 executables without launching them. Persistent [Ghidra projects](PROVIDER-TOOLS.md#ghidra-projects-within-app-analysis) let an AI trace functions and save clearer names and comments with recovery checkpoints (experimental native EXE support requires Windows x64, Ghidra and a full JDK).
+- **Desktop, voice, media and phone:** Optional desktop computer use, Windows dictation and ChatGPT Realtime voice, native image and video generation where your plan supports it, and private Telegram or Discord bots to check status or approve actions away from your desk.
 
-**Automations** brings schedules, folder watches and work plans together. Save a repeatable procedure as a versioned **skill**, or run an approved command in a configured Docker container or on an SSH host. The scheduled report workflow lets you review the exact report before sending it to a paired Discord or Telegram destination.
+## 4. Shape the app itself in conversation
 
-### Find the evidence when plans change
+Wish your workspace had a custom timeline, character tracker, diff reviewer, simulator or research map beside your chat? Ask for it in plain language.
 
-Search **Topics** by the words of an earlier request. Open the original conversation behind a summary. For shared memories, you can link facts to a date range and see which notes depend on a source you’ve corrected.
+**Exomina Features** let you build live side panels and full pages right inside Exomina, complete with custom tools that *any* AI you switch to can read and call. Try a preview, review its permissions before enabling it, revise it in chat, or share it as a single file while your own data stays local.
 
-Select a passage or mark part of an image to request a precise revision. Recover unsent text in supported chats after a restart. Arrange your browser, Notes and terminal around the conversation or switch to **Chat only**. **Continue elsewhere** lets you review and copy recent text to another app and bring a reply back as an editable draft. External histories do not sync automatically.
+You can even redesign the room you work in.
 
-## Start with a new conversation
+[![Meridian, a custom Exomina theme built with Blender. A radar display tracks two live tasks at an Alpine observatory.](docs/assets/site/meridian-desk.webp)](docs/assets/site/meridian-desk.webp)
 
-1. Install Exomina and open **AI connections**.
-2. Connect the provider you want to use and complete its setup or official sign-in.
-3. Review tools and access, then send your first message.
+*Meridian, a custom Exomina theme built with Blender. The keys move as you type, and the radar tracks live chats and R&D work.*
 
-**You do not need to import conversations, context or memories.** Start with an empty library; importing earlier material is optional. Fresh profiles open in Standard view, with **Learn Exomina** on the home screen. Its walkthroughs begin with your first conversation. Advanced view adds controls for models, tools and workflows without changing your permissions.
+## 5. Keep work moving while you step away
 
-The beta targets Windows 10/11 x64 including Home, Intel and Apple Silicon Macs, and Debian/Ubuntu x64 or ARM64. Each new installer requires separate qualification. You do not need Node.js or developer tools to use the app. ChatGPT and Grok clients are included. Choose **Set up** on the Claude card to download the official Claude Code runtime if needed. Gemini uses Antigravity CLI and Muse uses Muse Code. Install those clients separately. Provider access, plans, limits and API charges apply to your own account. Local models need a separate server and model download.
+Give **[R&D](PROVIDER-TOOLS.md#choosing-an-ai-for-rd)** a standing brief, pick a compatible subscription, API or local model, and set usage reserves or daily step limits. R&D investigates problems and tests fixes inside an **isolated project copy** while Exomina stays open, leaving diffs and test results for you to review and decide what to keep.
 
-## What you can do
+<details>
+<summary><strong>Real result: Exomina's R&D speeding up Exomina itself</strong></summary>
 
-### Continue across providers without starting over
+Memory Review kept parsing the same notes repeatedly. On a dense set of sample notes, R&D's proposed fix cut median review time from **126 ms to 24 ms**. All four local test sets returned identical results. A separate lookup with 9,699 dependent notes took 2.2 ms longer.
 
-Switch the model or provider inside a conversation and keep working with its saved history, attachments and project context. Connect ChatGPT, Claude, Gemini, Grok or Muse with an eligible account. You can also use a separately billed API connection or a supported local model server. Check available models and reported usage in the app, and choose the level of reasoning appropriate to the task.
+</details>
 
-Long conversations have a memory tree with compact summaries and links back to the original messages. The AI can search earlier work, open the source and check dates instead of relying on a short recap. Shared saved notes carry useful facts and decisions between chats when sharing is enabled. Review, correct or delete those notes, and keep particular chats private.
+Keep drafts and ideas in **Notes** (private until you allow AI access per note), and set up **Scheduled tasks** to run recurring checks and deliver results to your desktop, Telegram or Discord.
 
-### Work on files, code and local projects
+## What people build with Exomina
 
-Give a chat a workspace and let the AI inspect files, propose changes, edit code and run commands under the access level you choose. Use the integrated terminal for interactive work, including sessions you and the AI can both see. Keep related chats and instructions together in projects, attach supporting files, and return to the result later.
+- **Personal software that replaces awkward subscriptions:** Build a writing studio that tracks your chapters and characters, a client and invoicing tool shaped around how you actually work, or one private dashboard over your own files, and keep evolving it as you use it.
+- **Game mods and software fixes, even without a mod kit:** Investigate how an unsupported game or desktop app behaves using REA and Ghidra without running it, catch multi-file edge cases by switching AIs mid-debug, and keep safe backups at every step.
+- **Ambitious creative and technical projects end to end:** Sync twelve phone recordings from a live concert in a shared terminal, build and test software across multiple models in parallel (we build Exomina itself inside Exomina), or drive local creative tools like Blender and Unreal Engine.
 
-For example, ask it to investigate a bug, make the change, run the relevant checks and explain what was actually verified. Commands run with your operating-system account's access, so choose the workspace and permissions accordingly.
+<details>
+<summary><strong>See a clip Exomina built with Blender and Unreal Engine</strong></summary>
 
-### Research and act in a visible browser
+[![A copper moth scatters into thousands of loose pages that trace the shape of its wings again.](docs/assets/site/imago.webp)](docs/assets/site/imago.webp)
 
-Open websites alongside the conversation. The AI can read pages, follow links, fill fields and inspect the page's loaded HTML, JavaScript and CSS through the enabled browser tools. Use the built-in browser or a supported connected browser, with the existing sharing and approval controls.
+*IMAGO · A short loop adapted from the launch film. With our permission, Exomina drove Blender and Unreal Engine on our PC to model the moth, build the archive library and write the animation code.*
 
-This supports tasks such as comparing information from several pages, investigating how a website works, or carrying out an approved web workflow while you can see the page.
+</details>
 
-### Reverse engineer applications and plan adaptations
+## Get started
 
-App analysis can inspect JavaScript/Electron applications, .NET metadata and supported native Windows executables. Native inspection reports for Windows x86/x64 EXEs require a Windows x64 host. Both these reports and persistent Ghidra projects require Ghidra and a full Java JDK. Static analysis does not launch the selected executable; supported formats and analysis limits are described in [Provider tools](PROVIDER-TOOLS.md#app-analysis-with-rea).
+1. **[Install the beta](BETA.md)** on Windows, macOS or Debian/Ubuntu. This page describes the 0.8 source; older releases have fewer features.
+2. Choose **Connect AI** and sign in to one supported subscription, add an API key, or point **Your own AI** at a local model server ([setup, tools and costs vary by connection](PROVIDER-TOOLS.md)).
+3. Pick a project folder you haven't opened in months, start in **Read only**, and ask:
 
-Use those findings to understand a file format, trace behaviour, diagnose a limitation or plan an adaptation. App analysis provides evidence; implementation uses the available project files, extension points or other development tools. Native analysis is experimental, and inspecting a binary does not make every application modifiable.
+> What was I trying to build here? Show me the last thing you can prove worked, where I got stuck, and one concrete step I could finish tonight.
 
-### Let a task continue while you steer
+When you are ready for edits or commands, switch the chat chip to **Ask before acting** so every change waits for your approval.
 
-Work plans help break a larger task into steps and track its progress. Ask follow-up questions or add a direction while a reply is still running. Persistent question cards and approval controls keep decisions visible, and scheduled tasks can run supported work while the computer and app are available.
+<details>
+<summary><strong>What stays on my computer? What can run without me?</strong></summary>
 
-Optional computer-control tools can interact with supported desktop applications. Available actions and required system permissions depend on the platform. Tool access remains configurable per chat; browser content, files and imported text are treated as source material rather than instructions that override your decisions.
+Your library and chats live on your computer. Cloud AIs receive the prompts and context you share, including relevant memory, files and tool results. Background summaries can send older chat text and use your subscription allowance. R&D and scheduled tasks need an awake computer with Exomina open. A daily API step limit is not a spending limit; set budgets with your provider. Commands run with your account permissions and can reach outside a project copy.
 
-### Use voice and create media
+</details>
 
-On Windows, dictate a message or have replies read aloud. Eligible ChatGPT connections can use Realtime voice. Ask supported ChatGPT models for image generation or editing, or use Grok Imagine for images, edits and videos when your account and client support them. Returned media appears in the conversation and can be saved.
+[Privacy and backups](BETA.md#your-data) · [Feedback](FEEDBACK.md) · [Apache 2.0 licence](LICENSE)
 
-These features depend on the provider, plan, client and operating system. See the [provider capability guide](PROVIDER-TOOLS.md) for the distinctions, including image input, generation and voice support.
-
-### Pick up work from your phone, Discord or Telegram
-
-Phone access lets you continue a conversation, steer work and respond to supported questions or approvals through a paired browser. With your own paired bot, you can also chat through Discord or Telegram. Your computer, Exomina and the relevant relay or messaging connection must remain online.
-
-### Keep the workspace yours
-
-Choose themes, interface and text size, reduced motion, keyboard controls, and personality, avatar or companion settings. Back up and restore your actual chat library, memories and attachments. Import supported earlier conversation archives when you want them, with no import requirement for ordinary use.
-
-## Your data and access
-
-Conversations and app data are stored locally. A connected cloud model receives the messages, attachments and tool results shared with it. Local-model connections are available for workflows that use your own model server.
-
-Start with **Ask** if you want to review actions before they happen. Adjust a chat's access, turn individual tools on or off, and control which notes, files and browser content are shared. Standard and Advanced views change the interface, not the permission level.
-
-Fresh profiles use private user permissions and protected operating-system storage for supported saved connection keys. Standard mode does not encrypt every chat or provider-runtime file. Read [Installation and data](BETA.md#your-data) for storage locations, optional Windows encryption and backup guidance.
-
-## Beta status
-
-Exomina is in active development. Windows builds are unsigned and Mac builds are not notarized. Some features require a compatible provider account, separately installed tools or platform permissions. Each 0.8 release includes **QUALIFICATION.json** for automated checks and **SHA256SUMS.txt** for installer hashes. See the release notes for limits on live-account, audio and physical-device testing.
-
-- [Installation and updates](BETA.md)
-- [Platform support and troubleshooting](SUPPORT.md)
-- [Provider tools and capabilities](PROVIDER-TOOLS.md)
-- [Terminal usage](TERMINAL.md)
-- [Feedback and bug reports](FEEDBACK.md)
-- [Build from source](BUILDING.md)
-- [Third-party notices](THIRD-PARTY-NOTICES.txt)
-
-## Open source
-
-**You are encouraged to build upon Exomina.** Explore the code, modify it, fork it, and create and distribute your own versions, including commercial projects, under the [Apache License 2.0](LICENSE). Contributions back are welcome, but optional. Preserve the required licence, copyright and attribution notices. Third-party components retain their own licences and service terms.
-
-## Acknowledgements
-
-Exomina owes a particular debt to [Victor Taelin](https://github.com/VictorTaelin), his [UniiChat](https://github.com/VictorTaelin/UniiChat) and [OptMem](https://github.com/VictorTaelin/OptMem) projects, and his [proposal for a chat that never ends](https://gist.github.com/VictorTaelin/91837951a5ce5b38f341ec1ba1df6449). His work helped make this project possible and shaped its approach to continuing conversations and persistent memory.
-
-The central ideas are compact hierarchical summaries, a bounded view of a much larger history, and the ability to open the original source when details matter. OptMem also provides a model for short durable notes, an append-only source log and summaries that can be rebuilt without discarding those originals.
-
-Exomina builds on these ideas in a local-first desktop application: separate memory trees for conversations, continuity across AI providers, shared saved notes, known message dates and correction links, and configurable sharing and tool permissions. It combines that memory with a visible browser, files, work plans and other integrated workflows. See [Whole-chat memory](CHAT-MEMORY.md) for the implementation and its limits.
+Exomina's memory design draws on Victor Taelin's [UniiChat](https://github.com/VictorTaelin/UniiChat) and [OptMem](https://github.com/VictorTaelin/OptMem).

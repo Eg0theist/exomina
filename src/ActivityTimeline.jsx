@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Ban, Bot, Brain, Check, ChevronRight, Circle, CircleAlert, FilePen, FileText, Globe2, Image, LoaderCircle, Maximize2, Minimize2, Monitor, Search, ShieldCheck, Sparkles, Terminal, Wrench } from 'lucide-react';
+import { Ban, Bot, Brain, Check, ChevronRight, Circle, CircleAlert, Eye, FilePen, FileText, FolderOpen, Globe2, Image, LoaderCircle, Maximize2, Minimize2, Monitor, Search, ShieldCheck, Sparkles, Terminal, Wrench } from 'lucide-react';
 import Markdown from './Markdown.jsx';
 import SelectableText from './SelectableText.jsx';
 import AssistantText from './AssistantText.jsx';
@@ -170,7 +170,7 @@ function ReasoningTrail({ steps, now, running, open, onToggle }) {
 }
 
 /** A reply's work: thinking, narration, tool steps and permission decisions. */
-export default function ActivityTimeline({ message, streaming = false, providerName = 'The AI', onLink, onFollowupCancel,onQuestionAnswer,onQuestionContinue }) {
+export default function ActivityTimeline({ message, streaming = false, providerName = 'The AI', onLink, onFollowupCancel,onQuestionAnswer,onQuestionContinue,onOpenBoard }) {
   const steps = Array.isArray(message?.activity) ? message.activity : [];
   const running = streaming && !message?.finishedAt;
   const now = useNow(running);
@@ -212,8 +212,9 @@ export default function ActivityTimeline({ message, streaming = false, providerN
     .map(kind => nativeActivitySummary(steps.findLast(step => step.native?.kind === kind && !step.native.omitted)?.native))
     .filter(Boolean);
   if (plain && !needsAttention) parts.unshift(`took ${formatDuration(total) || 'a moment'}`);
-  const renderUpdate = step => step.kind === 'followup' ? <li key={step.id} className="activity-step followup-step">{message.followups?.find(item => item.id === step.followupId) && <FollowupCard item={message.followups.find(item => item.id === step.followupId)} onLink={onLink} onCancel={onFollowupCancel}/>}</li>
-    : step.kind==='question'?<li key={step.id} className="activity-step question-step">{message.questions?.find(item=>item.id===step.questionId)&&<QuestionCard group={message.questions.find(item=>item.id===step.questionId)} onAnswer={onQuestionAnswer} onContinue={onQuestionContinue}/>}</li>
+  const renderUpdate = step => step.kind === 'followup' ? <li key={step.id} data-followup-step-id={step.followupId} className="activity-step followup-step">{message.followups?.find(item => item.id === step.followupId) && <FollowupCard item={message.followups.find(item => item.id === step.followupId)} onLink={onLink} onCancel={onFollowupCancel}/>}</li>
+    : step.kind==='question'?<li key={step.id} data-question-step-id={step.questionId} className="activity-step question-step">{message.questions?.find(item=>item.id===step.questionId)&&<QuestionCard group={message.questions.find(item=>item.id===step.questionId)} onAnswer={onQuestionAnswer} onContinue={onQuestionContinue}/>}</li>
+    : step.kind==='brief'?(()=>{const item=message.taskBrief?.highlights?.find(entry=>entry.id===step.highlightId);const title=item?.title||step.title||'Highlight';return <li key={step.id} data-brief-id={step.highlightId} className="activity-step brief-step"><span className="step-icon"><Eye size={13}/></span><div className="step-main"><div className="brief-callout"><div className="brief-callout-main"><strong>{title}</strong>{item?.detail&&<p>{item.detail}</p>}</div><div className="brief-callout-actions">{item?.path&&onLink&&<button type="button" className="tb-mini" title={item.path} onClick={()=>onLink(item.path)}><FolderOpen size={12}/><span>File</span></button>}{onOpenBoard&&<button type="button" className="tb-mini accent" onClick={onOpenBoard}>Open board</button>}</div></div></div></li>;})()
     : step.kind==='reroute'?<NativeActivity key={step.id} step={step}/>
     : step.kind === 'tool' ? <li key={step.id} className={`activity-step status status-${toolActivityState(step)}`}>
       <span className="step-icon"><CircleAlert size={14}/></span>
@@ -222,8 +223,8 @@ export default function ActivityTimeline({ message, streaming = false, providerN
         {canReview && <button type="button" className="activity-problem-details" onClick={toggleDetails} aria-expanded={expanded} aria-controls={detailId}>{expanded?'Hide details':'View details'}</button>}
       </div>
     </li>
-    : step === progress?.step ? <li key={step.id} className="activity-step activity-progress"><p role="status">{progress.text}</p></li>
-    : step.kind === 'note' ? <li key={step.id} className="activity-step note"><span className="step-icon"><span className="note-dot" /></span><div className="step-main note-text"><AssistantText text={step.text} message={message} stepId={step.id} onLink={onLink} onAnswer={onQuestionAnswer} /></div></li>
+    : step === progress?.step ? <li key={step.id} data-step-id={step.id} className="activity-step activity-progress"><p role="status">{progress.text}</p></li>
+    : step.kind === 'note' ? <li key={step.id} data-step-id={step.id} className="activity-step note"><span className="step-icon"><span className="note-dot" /></span><div className="step-main note-text"><AssistantText text={step.text} message={message} stepId={step.id} onLink={onLink} onAnswer={onQuestionAnswer} /></div></li>
     : <li key={step.id} className={`activity-step status status-${step.status}`}><span className="step-icon"><ShieldCheck size={14} /></span><div className="step-main"><p className="step-permission">{step.text}</p></div></li>;
   const header = <>
     {running ? <span className="activity-pulse" aria-hidden="true" /> : needsAttention ? <CircleAlert size={14} className="activity-warning" aria-label="Work has recorded problems" /> : <Check size={14} className="activity-done" />}

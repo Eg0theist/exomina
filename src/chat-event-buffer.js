@@ -11,7 +11,14 @@ export function createChatEventBuffer(deliver, { delay = 40, setTimer = setTimeo
       if (closed) return;
       if (!['chat.delta', 'chat.activity'].includes(event.type)) { flush(); deliver(event); return; }
       const last = pending.at(-1);
-      if (event.type === 'chat.delta' && last?.type === event.type && last.conversationId === event.conversationId) last.text += event.text || '';
+      if (event.type === 'chat.delta' && last?.type === event.type && last.conversationId === event.conversationId) {
+        if (last._seq !== undefined || event._seq !== undefined) {
+          last._chunks ??= [{ text: last.text || '', _seq: last._seq }];
+          last._chunks.push({ text: event.text || '', _seq: event._seq });
+        }
+        last.text += event.text || '';
+        if (event._seq !== undefined) last._seq = event._seq;
+      }
       else pending.push({ ...event });
       if (pending.length >= 256) flush();
       else if (timer === undefined) timer = setTimer(flush, delay);

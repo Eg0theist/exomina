@@ -45,6 +45,7 @@ const HOST = {
   conversation_read: ['read', 'Reading an earlier chat', 'Read an earlier chat'],
   conversation_set_title: ['app', 'Naming this chat', 'Named this chat', input => input.title],
   followup_update: ['app', 'Updating follow-up progress', 'Updated follow-up progress'],
+  task_brief: ['app', 'Updating the task board', 'Updated the task board', input => input.phase || input.highlights?.[0]?.title],
   notes_list: ['read', 'Listing approved notes', 'Listed approved notes'],
   notes_read: ['read', 'Reading an approved note', 'Read an approved note'],
   notes_remove_completed: ['write', 'Removing completed note items', 'Removed completed note items'],
@@ -156,7 +157,7 @@ const RISK_LABEL = { low: 'Low impact', medium: 'Check first', high: 'Can change
 /** Plain-language summary for an approval card. `reason` is the agent's own
  * explanation when it gave one (Claude's Bash `description`, Codex's reason). */
 export function explainAction({ kind = 'other', tool = '', target = '', input = {}, agent = 'The AI', reason = '' } = {}) {
-  const base = tool==='notes_remove_completed'?{headline:'remove completed items from your note',why:'Only the quoted passages below will be removed. The last cleanup is kept in Notes so you can undo it or copy passages back after further edits.',risk:'medium'}:tool==='model_consult'?{headline:'ask another AI for help',why:'The selected AI receives the task and context shown below and uses its subscription or your local hardware. Its contribution stays in this chat.',risk:'low'}:WHY[kind] || WHY.other;
+  const base = tool==='notes_remove_completed'?{headline:'remove completed items from your note',why:'Only the quoted passages below will be removed. The last cleanup is kept in Notes so you can undo it or copy passages back after further edits.',risk:'medium'}:tool==='model_consult'?{headline:'ask another AI for help',why:'The selected AI receives the task and context shown below and uses its subscription or your local hardware. Its contribution stays in this chat.',risk:'low'}:tool==='browser_download'?{headline:'download a file through the browser',why:'It fetches this link using this chat’s signed-in browser session and saves it to the exact local file below without overwriting existing files.',risk:'medium'}:WHY[kind] || WHY.other;
   const described = describeTool(tool, input);
   return {
     headline: `${agent} wants to ${base.headline}`,

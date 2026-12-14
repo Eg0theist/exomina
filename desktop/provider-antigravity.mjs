@@ -636,6 +636,9 @@ export class AntigravityProvider {
     return { cancelled: true };
   }
   async run(options, state) {
+    if (options.requestKind === 'rnd' && (options.transport || this.transport) !== 'acp') {
+      throw Error('Gemini R&D requires the host-controlled ACP connection.');
+    }
     if ((options.transport || this.transport) === 'acp' && !options.noTools) {
       return runAntigravityAcp(this, options, state, {
         installMessage: ANTIGRAVITY_INSTALL,

@@ -46,6 +46,7 @@ export async function createRenderedQaOutput(prefix, {
   return {
     output,
     scratch,
+    reportFile,
     async finish(report) {
       const writeReport = () => writeFile(reportFile, JSON.stringify(report, null, 2) + '\n');
       await writeReport();
@@ -320,13 +321,22 @@ export async function finishRenderedQaRecovery(run, report, {
   await run.finish(report, {discardClosedScratch});
 }
 
-export async function finishRenderedQaMatrix(run, report, {app, server, failure}) {
+export async function finishRenderedQaMatrix(run, report, {
+  app, page, server, failure, closeTimeoutMs,
+}) {
   if (failure) {
     report.failure = failure.stack || String(failure);
+    if (page) {
+      try {
+        await page.screenshot({path: path.join(run.output, 'failure.png'), timeout: 3000});
+      } catch (error) {
+        report.captureError = error?.message || String(error);
+      }
+    }
   }
   if (app) {
     const child = app.process();
-    const closeError = await closeQaElectron(app, child);
+    const closeError = await closeQaElectron(app, child, closeTimeoutMs);
     const {closed, exit, exitError} = await observeQaElectronExit(child);
     if (closeError || exitError) {
       report.closeError = [closeError, exitError].filter(Boolean).join('\n');
@@ -337,13 +347,20 @@ export async function finishRenderedQaMatrix(run, report, {app, server, failure}
   if (server) {
     try {
       await server.close();
+      report.serverClosed = true;
     } catch (error) {
+      report.serverClosed = false;
       report.serverCloseError = 'Fixture server: ' + error.message;
     }
   }
   const discardClosedScratch = report.closed === true && !report.serverCloseError;
   report.passed = discardClosedScratch && !failure && !report.closeError;
-  await run.finish(report, {discardClosedScratch});
+  try {
+    await run.finish(report, {discardClosedScratch});
+  } catch (error) {
+    report.passed = false;
+    report.reportError = error.message;
+  }
   if (report.passed) {
     return report;
   }
@@ -351,7 +368,7 @@ export async function finishRenderedQaMatrix(run, report, {app, server, failure}
     failure?.message, report.closeError, report.serverCloseError,
     report.cleanupError && 'Scratch cleanup: ' + report.cleanupError,
     report.reportError && 'QA report write: ' + report.reportError,
-    'QA report: ' + path.join(run.output, 'report.json'),
+    'QA report: ' + (run.reportFile ?? path.join(run.output, 'report.json')),
   ].filter(Boolean).join('\n');
   throw new Error(detail, {cause: failure});
 }

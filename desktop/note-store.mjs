@@ -133,14 +133,28 @@ export class MemoryStore {
   /** source() returns Exomina outcome marks from saved (non-private) chats; they are evidence, never written here. */
   setOutcomeSource(source){this.outcomeSource=typeof source==='function'?source:()=>[];this.assessed=null;}
   /** Correction pass over the newest notes, cached until notes or outcome marks change. Derived and rebuildable. */
-  assessment(){
-    let marks=[];try{marks=this.outcomeSource()||[];}catch{marks=[];}
-    const key=`${this.meta().revision}:${marks.length}:${marks.at(-1)?.id||''}`;
-    if(this.assessed?.key===key)return this.assessed.result;
-    const notes=this.db.prepare('SELECT id,seq,created_at AS createdAt,text FROM notes WHERE deleted=0 ORDER BY seq DESC LIMIT 4000').all().map(row=>({...row}));
-    const result=assessNotes(notes,marks);this.assessed={key,result};return result;
+  assessment() {
+    let marks = [];
+    try {
+      // File and process checks have no memory predicate in indexMarks.
+      marks = this.outcomeSource().filter(mark =>
+        mark?.kind !== 'file' && mark?.kind !== 'process_running');
+    } catch (error) {
+      console.warn('Memory outcome lookup failed.', error?.code || error?.name);
+    }
+    // Each chat rotates independently, even when the last chat is unchanged.
+    const key = this.meta().revision + ':' + digest(marks);
+    if (this.assessed?.key === key) {
+      return this.assessed.result;
+    }
+    const notes = this.db.prepare(`
+      SELECT id, seq, created_at AS createdAt, text FROM notes
+      WHERE deleted=0 ORDER BY seq DESC LIMIT 4000
+    `).all();
+    const result = assessNotes(notes, marks);
+    this.assessed = {key, result};
+    return result;
   }
-  labelled(entry){const label=entry.id?assessmentLabel(this.assessment().get(entry.id)):null;return label?{...entry,...label}:entry;}
   async init(){
     if(this.db)return;await mkdir(this.dir,{recursive:true});
     this.db=new DatabaseSync(sqlitePath(path.join(this.dir,'notes.sqlite')));
@@ -195,6 +209,15 @@ export class MemoryStore {
       UPDATE memory_meta SET revision=revision+1,live_count=live_count+OLD.deleted-NEW.deleted WHERE id=1;${invalidate('NEW.seq')} END;
       CREATE TRIGGER memory_note_delete AFTER DELETE ON notes BEGIN
       UPDATE memory_meta SET revision=revision+1,live_count=live_count-(OLD.deleted=0) WHERE id=1;${invalidate('OLD.seq')} END;
+      -- A time correction can move a claim before its check without changing
+      -- the summary sources. Content changes already advance the revision.
+      DROP TRIGGER IF EXISTS memory_note_retime;
+      CREATE TRIGGER memory_note_retime AFTER UPDATE OF created_at ON notes
+      WHEN OLD.created_at<>NEW.created_at AND OLD.text=NEW.text
+        AND OLD.id=NEW.id AND OLD.deleted=NEW.deleted
+      BEGIN
+        UPDATE memory_meta SET revision=revision+1 WHERE id=1;
+      END;
       DROP TRIGGER IF EXISTS memory_knowledge_delete;
       CREATE TRIGGER memory_knowledge_delete AFTER UPDATE OF deleted ON notes WHEN NEW.deleted=1 BEGIN
       DELETE FROM memory_fact_links WHERE note_id=NEW.id;
@@ -437,12 +460,45 @@ export class MemoryStore {
     };
     return rows.map(row=>{const supersession=resolve(row.id);return {...row,evidence:{confirmedAt:check.get(row.id)?.confirmed_at||null,supersededBy:supersession?.status==='resolved'?supersession.terminalCandidates[0]:null,...(supersession?{supersession}:{})}};});
   }
-  async quality(query=''){
-    await this.ready();const rows=this.evidence(await this.recall(String(query),{limit:300})),ignored=new Set(this.db.prepare("SELECT older_id,newer_id FROM note_relations WHERE kind='coexist'").all().map(r=>[r.older_id,r.newer_id].sort().join(':')));
-    // The resolved current note may be several hops away. Review removes an
-    // explicitly displayed direct edge, never the terminal pair or whole chain.
-    const direct=this.db.prepare("SELECT r.newer_id AS id,n.text,r.recorded_at AS recordedAt,(n.id IS NULL) AS unavailable FROM note_relations r LEFT JOIN notes n ON n.id=r.newer_id AND n.deleted=0 WHERE r.older_id=? AND r.kind='superseded' ORDER BY r.recorded_at DESC,r.newer_id LIMIT 33");
-    return {notes:rows.map(row=>{const links=direct.all(row.id);return {...row,correctionLinks:links.slice(0,32),moreCorrectionLinks:links.length>32,assessment:assessmentDetails(this.assessment().get(row.id)),knowledge:this.knowledge.links(row.id),dependents:this.knowledge.impact(row.id)};}),conflicts:memoryConflicts(rows,{ignored}),scanned:rows.length,bounded:true,notice:'Potential conflicts are heuristic review cues, not established contradictions. Original notes remain available. Confirmed dates record your review, not external fact verification.'};
+  async quality(query = '') {
+    await this.ready();
+    return this.knowledge.read(() => {
+      const term = String(query);
+      const selected = this.recallRows(term, {limit: 300})
+        .map(row => this.#reviewedRecallRow(row));
+      // Ranked recall already resolves evidence. An empty query just lists notes.
+      const rows = term.trim() ? selected : this.evidence(selected);
+      const assessments = rows.length ? this.assessment() : null;
+      const ignored = new Set(this.db.prepare(
+        "SELECT older_id,newer_id FROM note_relations WHERE kind='coexist'"
+      ).all().map(row => [row.older_id, row.newer_id].sort().join(':')));
+      // Review removes the displayed direct edge, even in a longer chain.
+      const direct = this.db.prepare(`
+        SELECT r.newer_id AS id, n.text, r.recorded_at AS recordedAt,
+          (n.id IS NULL) AS unavailable
+        FROM note_relations r LEFT JOIN notes n ON n.id=r.newer_id AND n.deleted=0
+        WHERE r.older_id=? AND r.kind='superseded'
+        ORDER BY r.recorded_at DESC, r.newer_id LIMIT 33
+      `);
+      const notes = rows.map(row => {
+        const links = direct.all(row.id);
+        return {
+          ...row,
+          correctionLinks: links.slice(0, 32),
+          moreCorrectionLinks: links.length > 32,
+          assessment: assessmentDetails(assessments.get(row.id)),
+          knowledge: this.knowledge.links(row.id),
+          dependents: this.knowledge.impact(row.id),
+        };
+      });
+      return {
+        notes, conflicts: memoryConflicts(rows, {ignored}),
+        scanned: rows.length, bounded: true,
+        notice: 'Potential conflicts are heuristic review cues, not established '
+          + 'contradictions. Original notes remain available. Confirmed dates '
+          + 'record your review, not external fact verification.',
+      };
+    });
   }
   async knowledgeOperation(input={}){
     await this.ready();const action=input.action||'inspect';
@@ -846,7 +902,18 @@ export class MemoryStore {
     const recalled=String(query).trim()?this.recallRows(query,{conversationId,limit:60}):[];
     const meta=this.meta(),assessed=this.assessment(),seen=new Set();
     const bySeq=this.db.prepare('SELECT seq,id,created_at,text FROM notes WHERE deleted=0 AND seq=?'),byId=this.db.prepare('SELECT seq,id,created_at,text FROM notes WHERE deleted=0 AND id=?');
-    const entry=row=>{const date=localDay(row.created_at),knowledge=this.knowledge.links(row.id),dependencyReview=this.knowledge.reviewSummary(row.id);return this.labelled({seq:row.seq,id:row.id,...(date?{date}:{}),text:row.text,...(knowledge.length?{knowledge}:{} ),...(dependencyReview?{dependencyReview}:{}),...(row.correction?{correction:row.correction}:{})});};
+    const entry = row => {
+      const date = localDay(row.created_at);
+      const knowledge = this.knowledge.links(row.id);
+      const dependencyReview = this.knowledge.reviewSummary(row.id);
+      return {
+        seq: row.seq, id: row.id, ...(date ? {date} : {}), text: row.text,
+        ...(knowledge.length ? {knowledge} : {}),
+        ...(dependencyReview ? {dependencyReview} : {}),
+        ...(row.correction ? {correction: row.correction} : {}),
+        ...assessmentLabel(assessed.get(row.id)),
+      };
+    };
     const fill=(list,budget)=>{let bytes=0;return row=>{if(!row?.id||seen.has(row.id))return false;const value=entry(row),size=Buffer.byteLength(JSON.stringify(value));if(bytes+size>budget)return false;seen.add(row.id);list.push(value);bytes+=size;return true;};};
     const standing=[],recent=[],relevant=[],addStable=fill(standing,stableBytes);
     // Standing notes describe directives that apply beyond one task: an explicit directive
@@ -877,8 +944,65 @@ export class MemoryStore {
     // Version the complete selected entry, not just its sequence or dependency metadata.
     const relevantSeqs=relevant.map(memoryEntryVersion);
     const relevantDelta=earlier=>memoryEntryDelta(relevant,earlier);
-    return {stable,relevant:matched,relevantSeqs,relevantDelta,stats:{standing:standing.length,recent:recent.length,relevant:relevant.length,bytes:Buffer.byteLength(stable+matched)}};
+    const stableRows = [...standing, ...recent];
+    const labels = stableRows.filter(row => row.check || row.later)
+      .map(({seq, check, later}) => [seq, check, later]);
+    const stableVersion = {
+      snapshot: meta.snapshot, revision: meta.revision,
+      evidence: labels.length ? digest(labels) : null,
+    };
+    return {
+      stable, stableVersion, stableSeqs: stableRows.map(row => row.seq),
+      relevant: matched, relevantSeqs, relevantDelta,
+      stats: {
+        standing: standing.length, recent: recent.length, relevant: relevant.length,
+        bytes: Buffer.byteLength(stable + matched),
+      },
+    };
     });
+  }
+  /** Prepare shared notes and per-session updates for one reply. */
+  async turnContext({mode, query, conversationId}) {
+    const parts = {}, versions = {};
+    const brief = mode === 'relevant' ? await this.brief({query, conversationId}) : null;
+    if (brief) {
+      parts.memory = brief.stable;
+      versions.memory = brief.stableVersion;
+      if (brief.relevant) {
+        parts.memoryRelevant = brief.relevant;
+        versions.memoryRelevant = brief.relevantSeqs;
+      }
+    } else {
+      const wake = await this.run(['wake']);
+      parts.memory = 'Shared Exomina context (use memory_wake/memory_nap for '
+        + 'pagination or pending compression):\n' + wake.text + '\n';
+      const {snapshot, revision} = this.meta();
+      versions.memory = {snapshot, revision};
+    }
+    const delta = (name, earlier) => {
+      if (name === 'memoryRelevant') {
+        return brief?.relevantDelta(earlier) ?? null;
+      }
+      const notes = name === 'memory' ? this.appendedSince(earlier) : null;
+      if (!notes?.length) {
+        return null;
+      }
+      const additions = notes.map(({seq, date, text}) => ({
+        seq, ...(date ? {date} : {}), text,
+      }));
+      // A receipt can change independently of the SQLite append. Refresh
+      // visible checks and keep additions outside the standing and recent slots.
+      if (brief && earlier.evidence !== versions.memory.evidence) {
+        const extra = additions.filter(row => !brief.stableSeqs.includes(row.seq));
+        return extra.length
+          ? brief.stable + 'Additional new shared memory notes:\n' + JSON.stringify(extra) + '\n'
+          : null;
+      }
+      return 'New shared memory notes since your previous turn '
+        + '(everything shown earlier still applies):\n'
+        + JSON.stringify(additions) + '\n';
+    };
+    return {parts, versions, delta};
   }
   async run(args){await this.ready();try{
     const [command,first,second,third,cursor]=args;

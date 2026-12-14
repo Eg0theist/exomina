@@ -289,6 +289,49 @@ test('yielded steps retain declared work and keep an existing task open', async 
   assert.equal(savedTask.steps, 2);
 });
 
+test('a retrospective accounts for every post-claim yield after reopen', async () => {
+  const f = fixture([]);
+  await f.service.save({...input, maxCyclesPerDay: 12});
+  const program = f.service.programs()[0];
+  program.steps.push({id: 'before-claim', status: 'yielded'});
+  program.tasks = Array.from({length: RND_RETRO_EVERY - 1}, (_, index) => ({
+    id: 'finished-' + index, title: 'Finished work ' + index, status: 'done',
+  }));
+
+  for (const report of [
+    undefined,
+    'Unassigned survey observations.',
+    record(task),
+    '   ',
+    'First partial measurement.',
+    'Second partial measurement.',
+  ]) {
+    yieldNextStep(f, report);
+    await f.step(program);
+    assert.equal(program.steps.at(-1).status, 'yielded');
+  }
+
+  const next = fixture([
+    record({...task, status: 'done', check: 'Synthetic check passed.'}),
+    record({title: 'Review interrupted work', status: 'rejected'}),
+  ]);
+  next.store.state = JSON.parse(JSON.stringify(f.store.state));
+  await next.service.init();
+  const reopened = next.service.program(program.id);
+  await next.step(reopened);
+  await next.step(reopened);
+
+  const {metrics} = reopened.retrospectives.at(-1);
+  assert.deepEqual(metrics.recentYieldsByAdmission, {before: 1, after: 6});
+  assert.deepEqual(metrics.recentRepeatedYieldHandoffs, {measured: 0, withBoth: 0});
+  assert.deepEqual(metrics.recentYieldReports, {
+    noReport: 2, withoutTaskId: 1, withTaskId: 3,
+  });
+  const summary = JSON.stringify(metrics);
+  assert.ok(next.requests.at(-1).prompt.includes(summary));
+  assert.doesNotMatch(summary, /Unassigned survey|partial measurement/);
+});
+
 test('the continuation keeps its latest completed checkpoint across repeated yields', async t => {
   for (const yields of [2, 6]) {
     await t.test(yields + ' report-bearing yields', async () => {

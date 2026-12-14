@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 
 export const DOWNLOAD_TOOL = {
   name: 'browser_download',
-  description: 'Download an HTTP(S) file link through this chat’s signed-in built-in browser to an exact existing local folder and new filename. Start confirms the link and destination. Query status or cancel with the returned downloadId in the same tab. Uses the browser session without exposing credentials. Never overwrites. Connected browsers keep their own download interface.',
+  description: 'Download an HTTP(S) file link through this chat’s signed-in built-in browser to an exact existing local folder and new filename. Start follows this chat’s browser permissions. Query status or cancel with the returned downloadId in the same tab. Uses the browser session without exposing credentials. Never overwrites. Connected browsers keep their own download interface.',
   inputSchema: {
     type: 'object',
     required: ['action'],
@@ -80,8 +80,7 @@ export class BrowserDownloads {
     if (!await this.approve({
       conversationId, title: 'Save browser download?',
       detail: 'Download using this chat’s signed-in browser session.\n\nFrom: ' + url + '\nSave to: ' + file,
-      action: { kind: 'write', tool: 'browser_download', target: file },
-      requireConfirmation: true,
+      action: { kind: 'browser', tool: 'browser_download', target: url, denyTargets: [file] },
     })) throw Error('Browser download declined.');
     if (!this.enabled() || !this.active(conversationId)) throw Error('The browser request was stopped.');
     if (await resolveDestination(file, this.checkPath) !== file) throw Error('The download folder changed.');

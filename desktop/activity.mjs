@@ -4,7 +4,8 @@ import {mergeHelperActivity} from './helper-activity.mjs';
 import {extractNextPrompt} from './next-prompt.mjs';
 import {findTextQuestions} from './text-questions.mjs';
 
-const MAX_STEPS=400,MAX_THINKING=40000,MAX_OUTPUT=4000,MAX_NOTE=20000,MAX_SAVED=400000;
+const MAX_STEPS=400,MAX_TOTAL_STEPS=2000,MAX_THINKING=40000,MAX_OUTPUT=4000,MAX_NOTE=20000,MAX_SAVED=400000;
+const PROTECTED_STEP_KINDS=new Set(['thinking','note','followup','question','brief','status','reroute']);
 const MAX_NATIVE = 200_000;
 const clip=(value,limit)=>{const text=String(value??'');return text.length>limit?text.slice(0,limit)+'…':text;};
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
@@ -114,8 +115,29 @@ export class RunActivity {
   get steps(){return this.message.activity;}
   stamp(){return new Date(this.now()).toISOString();}
   send(step,extra={}){const {text,...meta}=step;this.emit({type:'chat.activity',conversationId:this.conversationId,step:extra.append!==undefined?meta:step,...extra});}
+  #trimRoutine(){
+    if(this.steps.length<MAX_STEPS)return;
+    // Prefer evicting old finished routine tool calls so progress notes, follow-ups,
+    // questions, highlights and Chain-of-Thought survive long multi-hour runs.
+    let index=this.steps.findIndex(item=>item.kind==='tool'&&item.status==='done'&&item.outcomeConfirmed!==false);
+    if(index<0)index=this.steps.findIndex(item=>item.kind==='tool'&&item.status!=='running');
+    if(index<0){
+      const latestNative=new Map();
+      for(let i=this.steps.length-1;i>=0;i--){
+        const k=this.steps[i]?.native?.kind;
+        if(this.steps[i]?.kind==='native'&&k&&!latestNative.has(k))latestNative.set(k,i);
+      }
+      index=this.steps.findIndex((item,i)=>item.kind==='native'&&item.status!=='running'&&latestNative.get(item.native?.kind)!==i);
+    }
+    if(index>=0){this.steps.splice(index,1);return;}
+    if(this.steps.length<MAX_TOTAL_STEPS)return;
+    index=this.steps.findIndex(item=>!PROTECTED_STEP_KINDS.has(item.kind)&&item.status!=='running');
+    if(index<0)index=this.steps.findIndex(item=>item.kind==='thinking'&&item.status!=='running');
+    if(index<0)index=this.steps.findIndex(item=>['note','brief','status'].includes(item.kind)&&item.status!=='running'&&!(item.kind==='note'&&item.text?.includes('?')&&findTextQuestions(item.text).length));
+    if(index>=0)this.steps.splice(index,1);
+  }
   add(step){
-    if(this.steps.length>=MAX_STEPS){const index=this.steps.findIndex(item=>item.kind!=='thinking'&&item.status!=='running');if(index>=0)this.steps.splice(index,1);}
+    this.#trimRoutine();
     this.steps.push(step);this.send(step);return step;
   }
   find(id){return id?this.steps.find(step=>step.id===id):null;}
@@ -218,7 +240,7 @@ export class RunActivity {
     if(!text)return;
     const step={id:randomUUID(),kind:'note',text:clip(text,MAX_NOTE),status:'done',startedAt:this.stamp(),endedAt:this.stamp()};
     this.message.content=this.message.content.slice(0,this.kept);this.block=null;
-    if(this.steps.length>=MAX_STEPS)this.steps.shift();
+    this.#trimRoutine();
     this.steps.push(step);this.lastNote=step.id;
     this.emit({type:'chat.segment',conversationId:this.conversationId,step,content:this.message.content});
   }
@@ -252,7 +274,7 @@ export class RunActivity {
     const endedAt=this.stamp();
     const startedAt=seconds>0?new Date(this.now()-seconds*1000).toISOString():endedAt;
     const step={id,kind:'thinking',text:text.slice(0,MAX_THINKING),status:'done',startedAt,endedAt};
-    if(this.steps.length>=MAX_STEPS){const index=this.steps.findIndex(item=>item.kind!=='thinking'&&item.status!=='running');if(index>=0)this.steps.splice(index,1);}
+    this.#trimRoutine();
     let at=before?this.steps.findIndex(item=>item.id===before):-1;
     if(at<0){this.steps.push(step);this.send(step);return;}
     if(at>0&&this.steps[at-1].kind==='note')at--;

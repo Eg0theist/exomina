@@ -1,10 +1,11 @@
 import {randomUUID} from 'node:crypto';
 import {readFile,readdir,stat} from 'node:fs/promises';
 import path from 'node:path';
+import {rndProviderMode,rndStepLimited} from './rnd-provider.mjs';
 import {usageExhausted} from './model-preferences.mjs';
 
 /** Admission can change between a scheduled check and provider startup. */
-export class RndUsageWait extends Error {}
+export class RndUsageWait extends Error { code = 'rndUsageWait'; }
 
 // Candidate development, public research, the owner's saved context (read-only) and helper review.
 export const RND_CONTEXT_TOOLS=new Set(['notes_list','notes_read','notes_overview','memory_recall','memory_wake','memory_zoom','conversation_find','conversation_search','conversation_read']);
@@ -14,8 +15,9 @@ export const RND_BRIEF_APPROVED=new Set(['research_search','model_consult']);
 export const RND_HELPER_PROVIDERS=new Set(['codex','claude']);
 
 /** Describe the actual R&D capability, without mutating ordinary chat tools. */
-export function rndToolDefinitions(definitions){
-  return definitions.filter(tool=>RND_TOOLS.has(tool.name)).map(tool=>{
+const helperTool = name => name === 'model_consult' || name === 'model_available';
+export function rndToolDefinitions(definitions,provider){
+  return definitions.filter(tool=>RND_TOOLS.has(tool.name) && !(rndStepLimited(provider) && helperTool(tool.name))).map(tool=>{
     if(tool.name!=='outcome_verify')return tool;
     const properties=tool.inputSchema.properties;
     return {...tool,description:'Verify a file in the candidate workspace with a host-observed presence, size or SHA-256 check. This verifies the artifact only, not its correctness or test results. Only action check and kind file are available. Other outcomes remain unverified; describe the limitation in the checkpoint without using another tool to work around it.',inputSchema:{type:'object',properties:{...structuredClone(Object.fromEntries(['claim','path','sha256','minBytes'].map(key=>[key,properties[key]]))),action:{type:'string',enum:['check']},kind:{type:'string',enum:['file']}},required:['action','kind','path'],additionalProperties:false}};
@@ -187,7 +189,8 @@ export function rndOutgoingText(name,args={}){
   if(name==='workspace_shell')return [args.command];
   return [];
 }
-export function assertRndTool(name,args={}){
+export function assertRndTool(name,args={},provider){
+  if (rndStepLimited(provider) && helperTool(name)) throw Error('This R&D brief runs only on its selected connection.');
   if(!RND_TOOLS.has(name))throw Error('This tool is outside the R&D workspace scope.');
   // An unsupported observation is a capability limit, like unavailable research,
   // not a permission denial. Refuse before dispatch without poisoning the report.
@@ -224,10 +227,13 @@ Helper review (model_consult) uses the owner's subscription allowance: name prov
 Commands run with the owner's account permissions and are not sandboxed: never access account stores, secrets, paths outside this candidate, install globally, start persistent processes, deploy, publish, push, send messages or change permissions. Permission denials are blockers, never an invitation to work around them. Windows installer and update QA (the native installer tests and the qa-*.ps1 scripts that run installer functions) belongs to the owner's adoption runs and packaging: in R&D it is skipped or refused, so name it once as owner-run QA instead of a blocker and do not try to run it another way. Do not install candidate updates. Stop with a precise blocker or next checkpoint when necessary. Report the selected problem, why it matters, sources, changes, commands/checks and actual outcomes, rejected ideas and next step. Distinguish your report from host verification; a finished response does not prove the improvement. Only text written after your last tool call becomes the checkpoint report; text before a tool call is filed as a work note. Write the whole report, including the task record, after your final tool call. No automatic retries or paid fallback.`;
 
 /** Runs through the normal provider gateway and host policy, without injecting personal context. */
-export function rndExecutor({store,active,providers,emit,activity,save=()=>store.save(),gate=()=>{},settled=()=>{}}){
+export function rndExecutor({store,active,providers,apiAgent,emit,activity,save=()=>store.save(),gate=()=>{},settled=()=>{}}){
   return async spec=>{
     try{gate(spec);}catch(error){if(error instanceof RndUsageWait)return {usageStopped:error.message,inferenceStarted:false};throw error;}
     spec.signal?.throwIfAborted();
+    const api = rndProviderMode(spec.provider) === 'api';
+    const runner = api ? apiAgent : providers;
+    if (!runner) throw Error('The selected R&D connection is unavailable.');
     // Every step of one brief goes into the same chat. An archived, deleted or
     // foreign chat is never reused; a fresh one is created instead.
     const previous=spec.conversationId&&store.state?.conversations?.find(item=>item.id===spec.conversationId);
@@ -244,13 +250,25 @@ export function rndExecutor({store,active,providers,emit,activity,save=()=>store
     const run={message,activity:activity(message,id),toolController:new AbortController(),sessionKeys:new Set(),cancelled:false,rnd:{programId:spec.id,calls:0,saveAt:Number.isFinite(spec.saveAt)?spec.saveAt:null,privateText:new RndPrivateText(),candidateText:new RndCandidateText(spec.workspace),fullSuite:spec.fullSuite===true,sourceFolder:typeof spec.sourceFolder==='string'?spec.sourceFolder:''},selection:{provider:spec.provider,model:spec.model||'auto',effort:spec.effort||''}};
     active.set(id,run);
     let toolFreeAtCancel=false,inferenceStarted=false;
-    const stop=()=>{toolFreeAtCancel=!run.pendingTools?.size;run.cancelled=true;run.toolController.abort();providers.cancel(id);};
+    const stop=()=>{toolFreeAtCancel=!run.pendingTools?.size;run.cancelled=true;run.toolController.abort();runner.cancel(id);};
     spec.signal?.addEventListener('abort',stop,{once:true});
     try{
       await save();await spec.onStarted?.(id);gate(spec);spec.signal?.throwIfAborted();
       emit({type:'chat.started',conversationId:id,provider:spec.provider,messageId:message.id});
       inferenceStarted=true;
-      const result=await providers.run({provider:spec.provider,model:spec.model==='auto'?undefined:spec.model,effort:spec.effort||undefined,conversationId:id,messageId:message.id,workspace:spec.workspace,prompt:spec.prompt,developerInstructions:RND_INSTRUCTIONS,toolDefinitions:spec.tools(id),hostToolsOnly:true,noPersistence:true,noAuthRetry:true,ephemeral:true,requestKind:'rnd'});
+      const instructions = rndStepLimited(spec.provider)
+        ? RND_INSTRUCTIONS.replace(/^Helper review .*$/m,'Only the selected connection may work on this brief. No helper calls.')
+        : RND_INSTRUCTIONS;
+      // API, Gemini and Muse adapters read the prompt directly.
+      const inline = api || ['antigravity','muse-code'].includes(spec.provider);
+      const result = await runner.run({
+        provider:spec.provider, model:spec.model==='auto'?undefined:spec.model, effort:spec.effort||undefined,
+        conversationId:id, messageId:message.id, workspace:spec.workspace,
+        prompt:inline ? instructions+'\n\n'+spec.prompt : spec.prompt, developerInstructions:instructions,
+        toolDefinitions:spec.tools(id), hostToolsOnly:true, noPersistence:true, noAuthRetry:true, ephemeral:true,
+        requestKind:rndProviderMode(spec.provider)==='steps'?'background':'rnd',
+        ...(api ? {rndBinding:{connectionId:spec.connectionId,allowPaidApi:spec.allowPaidApi,checkBrief:()=>gate(spec)}} : {})
+      });
       if(run.pendingTools?.size)await Promise.allSettled([...run.pendingTools]);
       run.activity.finish(result.text);chat.updatedAt=new Date().toISOString();
       if(run.cancelled)throw Error('R&D step stopped. Review its candidate files before continuing.');
@@ -260,7 +278,7 @@ export function rndExecutor({store,active,providers,emit,activity,save=()=>store
       return {...result,conversationId:id,...(run.rnd.savePoint?{savePoint:true}:{}),...(run.rnd.usageStopped?{usageStopped:run.rnd.usageStopped}:{})};
     }catch(error){
       const toolResults=run.pendingTools?.size?await Promise.allSettled([...run.pendingTools]):[];
-      if(!run.cancelled&&!run.rnd.blockedReason&&!error.handoffUnsafe&&(error instanceof RndUsageWait||usageExhausted(error))){
+      if(!run.cancelled&&!run.rnd.blockedReason&&!error.handoffUnsafe&&(error instanceof RndUsageWait||error.code==='requestLimit'||error.code==='rndUsageWait'||usageExhausted(error))){
         const usageStopped=String(error.message||error);
         const report=message.content;
         run.activity.finish(report||usageStopped);

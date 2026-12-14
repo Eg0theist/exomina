@@ -39,13 +39,13 @@ export function activityVisibility(message, {standard = false, running = false} 
   const steps = Array.isArray(message?.activity) ? message.activity : [];
   const recovered = recoveredActivity(steps);
   if (!standard) return {
-    updates: steps.filter(step => ['note', 'status', 'followup', 'question', 'reroute'].includes(step.kind) || activityProblem(step)),
+    updates: steps.filter(step => ['note', 'status', 'followup', 'question', 'reroute', 'brief'].includes(step.kind) || activityProblem(step)),
     details: steps.filter(step => ['tool', 'thinking', 'native'].includes(step.kind)), recovered,
   };
   const latestNote = running ? steps.findLast(step => step.kind === 'note' && step.text?.trim()) : null;
   let progress = null;
   const updates = steps.filter(step => {
-    if (['followup', 'question'].includes(step.kind)) return true;
+    if (['followup', 'question', 'brief'].includes(step.kind)) return true;
     if (activityProblem(step)) {
       if (recovered.has(step.id)) return false;
       return !running || step.status === 'denied' && Boolean(step.permission);

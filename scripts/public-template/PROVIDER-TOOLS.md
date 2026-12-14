@@ -29,6 +29,16 @@ emptied notes. Later source edits block Undo from overwriting newer text.
 | Gemini / Antigravity CLI | Exomina's shared browser, memory, file and question tools through a scoped MCP bridge. Native file, URL and command tools are disabled. | Full tool mode reads attached images through Exomina's attachment tool. Tool-free helpers accept text only. Authenticated image understanding still needs live verification. Google's image and video generators are accessed through Gemini's website; see below. |
 | Muse Code | Native Muse file tools, plus Exomina's shared terminal, browser, desktop, file, memory and archive tools through an authenticated local MCP bridge | Image input. Models and effort settings come from your signed-in Muse account. |
 
+## Choosing an AI for R&D
+
+Open **R&D**, create a brief and choose a connected AI that can use tools. For a local model, set up **Your own AI** with a compatible local server, choose its exact model ID and enable tool support. Keep the server and Exomina open on an awake computer. Try **Run one step** before enabling recurring work. Smaller models may need a narrower brief or a larger context window.
+
+- ChatGPT, Claude, Gemini and Muse Code use the remaining allowance reported by their subscription connections. R&D waits if the reading is missing, stale or below the reserve.
+- Grok and API connections, including local servers, use a daily step limit. It starts at one per brief, resets at midnight UTC and also applies to manual, continuous and overnight work. These steps cannot call helper AIs.
+- An API step can make up to 16 model requests. Hosted APIs need explicit consent for the brief and enabled request and token safety limits. A step limit is **not a spending limit**. Set a budget with your provider. Review and save the brief again if you change the API connection.
+
+The selected connection can receive the brief, previous reports, project files and tool results, including accessible notes and chat excerpts. A local model can still use permitted web tools. R&D works in a project copy for review. Commands run with your account permissions and can reach outside the copy.
+
 ## Shared skills, pipelines and workers
 
 `skill_library` discovers reusable procedures shared with this saved chat.
