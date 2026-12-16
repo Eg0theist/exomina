@@ -1,0 +1,73 @@
+{
+  "format": 1,
+  "checkedAt": "2026-12-16T21:16:31.903Z",
+  "mode": "security-only",
+  "npm": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 6,
+      "high": 0,
+      "critical": 1,
+      "total": 7
+    },
+    "blockers": [],
+    "plan": {
+      "updates": [],
+      "manual": [
+        {
+          "name": "@xai-official/grok-darwin-arm64",
+          "current": "1.0.46",
+          "reason": "Provider executable updates require separately verified upstream provenance; registry latest is not publisher authentication."
+        },
+        {
+          "name": "@xai-official/grok-darwin-x64",
+          "current": "1.0.46",
+          "reason": "Provider executable updates require separately verified upstream provenance; registry latest is not publisher authentication."
+        },
+        {
+          "name": "@xai-official/grok-linux-arm64",
+          "current": "1.0.46",
+          "reason": "Provider executable updates require separately verified upstream provenance; registry latest is not publisher authentication."
+        },
+        {
+          "name": "@xai-official/grok-linux-x64",
+          "current": "1.0.46",
+          "reason": "Provider executable updates require separately verified upstream provenance; registry latest is not publisher authentication."
+        },
+        {
+          "name": "@xai-official/grok-win32-arm64",
+          "current": "1.0.46",
+          "reason": "Provider executable updates require separately verified upstream provenance; registry latest is not publisher authentication."
+        },
+        {
+          "name": "@xai-official/grok-win32-x64",
+          "current": "1.0.46",
+          "reason": "Provider executable updates require separately verified upstream provenance; registry latest is not publisher authentication."
+        }
+      ]
+    },
+    "remaining": {
+      "info": 0,
+      "low": 0,
+      "moderate": 6,
+      "high": 0,
+      "critical": 1,
+      "total": 7
+    }
+  },
+  "node": {
+    "installed": "24.24.0",
+    "available": null,
+    "securityUpdateAvailable": false,
+    "signaturePins": [
+      "6018A47185244F3B175DAFC18D0D8EB47E3F84CF",
+      "F026E9D2F6BF94760DD86FFEECD888F28842DE73",
+      "7FFDDEF0E34EFEB05B7E98960EE4DC27AAAF4070"
+    ]
+  },
+  "prepared": true,
+  "hostedProviders": "Provider-hosted services are patched by their operators; no local version change can establish their security.",
+  "releaseVersion": "0.8.1",
+  "sourcePolicy": "compatible-security-maintenance"
+}
