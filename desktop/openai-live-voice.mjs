@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { RealtimeTranscriptCollector } from './realtime-transcript.mjs';
 
 export const GPT_LIVE_MODEL = 'gpt-live-1.2';
@@ -154,7 +153,7 @@ export class OpenAiLiveVoice {
     }
     if (generation !== this.generation) throw Error('GPT-Live-1.2 start was cancelled.');
     const state = {
-      sessionId: randomUUID(),
+      sessionId: globalThis.crypto.randomUUID(),
       phase: 'prepared',
       expiresAt: this.now() + 60000,
       conversationId: '',

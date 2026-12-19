@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { RealtimeTranscriptCollector } from './realtime-transcript.mjs';
 
 export const GEMINI_LIVE_DEFAULT_MODEL = 'gemini-live-duplex-1';
@@ -242,7 +241,7 @@ export class GeminiLiveVoice {
     }
     if (generation !== this.generation) throw Error('Gemini Live start was cancelled.');
     const state = {
-      sessionId: randomUUID(),
+      sessionId: globalThis.crypto.randomUUID(),
       phase: 'prepared',
       expiresAt: this.now() + 60000,
       conversationId: '',

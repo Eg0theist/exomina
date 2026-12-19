@@ -47,7 +47,7 @@ test('long runs evict routine tool steps first and never wipe notes, follow-ups,
   }
 
   assert.ok(message.activity.some(step => step.id === 'th-early'), 'early CoT survives 520 tool calls');
-  assert.ok(message.activity.some(step => step.kind === 'note' && step.text.includes('GoldIris_00.png')), 'early progress note survives');
+  assert.ok(message.activity.some(step => step.kind === 'note' && step.text.includes('Preview_00.png')), 'early progress note survives');
   assert.ok(message.activity.some(step => step.id === 'followup:f1'), 'follow-up anchor survives');
   assert.ok(message.activity.some(step => step.id === 'question:q1'), 'question anchor survives');
   assert.ok(message.activity.some(step => step.id === 'brief:b1'), 'brief highlight anchor survives');
@@ -150,7 +150,7 @@ test('switching back to an unloaded active chat hydrates full CoT even when a li
   assert.equal(hydrated._seq, undefined, '_seq metadata is stripped before storing in conversation state');
   assert.equal(hydrated.messages.length, 2);
   assert.ok(hydrated.messages[1].activity.some(step => step.kind === 'thinking' && step.text.includes('Sculpting face')));
-  assert.ok(hydrated.messages[1].activity.some(step => step.kind === 'note' && step.text.includes('GoldIris_00.png')));
+  assert.ok(hydrated.messages[1].activity.some(step => step.kind === 'note' && step.text.includes('Preview_00.png')));
 });
 
 test('task_brief updates message state, enforces excludePrivate, mirrors attention highlights and validates preview images', async t => {

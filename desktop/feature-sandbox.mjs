@@ -202,7 +202,14 @@ export class FeatureSandbox{
       await writeFile(temporary,text,{encoding:'utf8',mode:0o600,flag:'wx'});
       // This synchronous check is the last cancellable boundary. Once rename is
       // invoked, its confirmed replacement must be reported as a committed save.
-      beforeCommit();await rename(temporary,file);
+      beforeCommit();
+      for(let attempt=0;;attempt++){
+        try{await rename(temporary,file);break;}
+        catch(error){
+          if(attempt>=5||!['EPERM','EBUSY','EACCES'].includes(error.code))throw error;
+          await new Promise(resolve=>setTimeout(resolve,30*(attempt+1)));
+        }
+      }
     }finally{await rm(temporary,{force:true}).catch(()=>{});}
   }
   async hostView(id){

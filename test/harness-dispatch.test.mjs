@@ -200,7 +200,7 @@ test('actual reply final cleanup aborts run tools and cancels workers before dro
   const context = { active, c: { id: 'chat' }, message: failed?{error:'provider terminated'}:{}, imageSupport: { finish: async () => {} }, restartRequested: null,
     store: { save: async () => {} }, noteTask: null, discoveryRun: null, privateChat:false,scopedClient:false,payload:{},soulLearning:{notify:id=>calls.push({learn:id,stillActive:active.has(id)})},
     workers: { cancel: id => calls.push({ id, stillActive: active.has(id), aborted: run.toolController.signal.aborted }) },
-    connectorForms: undefined, browser: undefined, chatCompactor: undefined, approvals: new Map(), usagePoller: undefined, workPlans: undefined,
+    assist: null, liveDesktop: null, issueInbox: null, connectorForms: undefined, browser: undefined, chatCompactor: undefined, approvals: new Map(), usagePoller: undefined, workPlans: undefined,
     runWaiters: new Map(), queues: new Map(), emit: () => {}, autoTitle: () => {}, drainQueue: () => {}, restartWhenIdle: () => {},
     finishPlanExecution: value => calls.push({ planFinished: value === context.payload }) };
   const start = source.indexOf('    finally{finishPlanExecution(payload);await imageSupport.finish(c.id).catch(()=>{});'), end = source.indexOf('\n  },50);', start);
