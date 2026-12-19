@@ -9,7 +9,7 @@ import {trustedInput,trustedKey} from './browser-extension/trusted-input.js';
 import {attachBrowserContextMenu} from './browser-context-menu.mjs';
 import {attachLoginPopups} from './browser-logins.mjs';
 import {BrowserFeedback} from './browser-feedback.mjs';
-import {BrowserDownloads,DOWNLOAD_TOOL} from './browser-downloads.mjs';
+import {BrowserDownloads,DOWNLOAD_TOOL,handleBrowserDownload} from './browser-downloads.mjs';
 import {INSPECT_TOOL,inspectOptions,inspectPage,plainDocument,readDocumentBody} from './browser-extension/inspect-source.js';
 const empty={type:'object',properties:{},additionalProperties:false};
 const FOCUS_GRACE_MS=3000,FOCUS_SETTLE_MS=40,USER_INPUT_MS=600;
@@ -20,8 +20,8 @@ export function checkedUrl(input){
   const url=new URL(value);if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw Error('Use a normal http or https address without embedded credentials.');return url.href;
 }
 export class BrowserPage{
-  constructor({window,emit,approve,getSettings,isActive=()=>true,timeouts,browserSession,openTab,checkDownloadPath}){
-    Object.assign(this,{window,emit,approve,getSettings,isActive});this.visible=false;this.bounds={x:800,y:80,width:500,height:650};this.viewport={width:500,height:650};this.operations=new Map();this.error=null;
+  constructor({window,emit,approve,getSettings,isActive=()=>true,timeouts,browserSession,openTab,checkDownloadPath,checkAgentDownload}){
+    Object.assign(this,{window,emit,approve,getSettings,isActive,checkAgentDownload});this.visible=false;this.bounds={x:800,y:80,width:500,height:650};this.viewport={width:500,height:650};this.operations=new Map();this.error=null;this.lastDownload=null;this.activeConversationId=null;
     browserSession??=session.fromPartition('persist:exomina-browser');
     browserSession.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));
     browserSession.setPermissionCheckHandler(()=>false);
@@ -44,9 +44,16 @@ export class BrowserPage{
     for(const name of ['did-start-loading','did-stop-loading','did-navigate','did-navigate-in-page','page-title-updated','dom-ready'])this.wc.on(name,()=>this.emit({type:'browser.state',...this.state()}));
     this.wc.on('did-fail-load',(_event,code,description,url,main)=>{if(main&&code!==-3){this.error=browserLoadError(description);this.errorCode=description||String(code);this.emit({type:'browser.state',...this.state()})}});
     this.downloadHandler=(_event,item,contents)=>{
-      if(!contents||!this.loginPopups.owns(contents))return;
-      item.setSaveDialogOptions({title:'Save download',defaultPath:path.join(app.getPath('downloads'),path.basename(item.getFilename()))});
-      item.once('done',(_event,state)=>{if(state==='interrupted'){this.error='The download was interrupted. Try downloading the file again.';this.emit({type:'browser.state',...this.state()})}});
+      const agentActive=this.agentWork>0||Date.now()<this.agentUntil;
+      handleBrowserDownload(item,contents,{
+        ownsContents:wc=>this.loginPopups.owns(wc),
+        downloadsDir:app.getPath('downloads'),
+        checkPath:checkDownloadPath,
+        agentActive,
+        checkAgentDownload:this.checkAgentDownload?details=>this.checkAgentDownload(this.activeConversationId,details):null,
+        onUpdate:record=>{this.lastDownload={...record};if(!this.wc.isDestroyed())this.emit({type:'browser.state',...this.state()});},
+        onError:message=>{this.error=message;if(!this.wc.isDestroyed())this.emit({type:'browser.state',...this.state()});},
+      });
     };
     this.browserSession=browserSession;browserSession.on('will-download',this.downloadHandler);
     this.downloads=new BrowserDownloads({
@@ -77,7 +84,7 @@ export class BrowserPage{
     },FOCUS_SETTLE_MS);
   }
   dispatch(event){this.dispatching=true;try{this.wc.sendInputEvent(event);}finally{this.dispatching=false;}}
-  state(){if(this.wc.isDestroyed())return {url:'',title:'Browser',loading:false,pageReady:false,error:null,canGoBack:false,canGoForward:false};return {url:this.wc.getURL(),title:this.wc.getTitle(),loading:this.wc.isLoading(),pageReady:!!this.runtime?.pageReady&&!this.error,error:this.error,errorCode:this.errorCode||null,canGoBack:this.wc.navigationHistory.canGoBack(),canGoForward:this.wc.navigationHistory.canGoForward()}}
+  state(){if(this.wc.isDestroyed())return {url:'',title:'Browser',loading:false,pageReady:false,error:null,canGoBack:false,canGoForward:false,...(this.lastDownload?{lastDownload:this.lastDownload}:{})};return {url:this.wc.getURL(),title:this.wc.getTitle(),loading:this.wc.isLoading(),pageReady:!!this.runtime?.pageReady&&!this.error,error:this.error,errorCode:this.errorCode||null,canGoBack:this.wc.navigationHistory.canGoBack(),canGoForward:this.wc.navigationHistory.canGoForward(),...(this.lastDownload?{lastDownload:this.lastDownload}:{})}}
   // The page needs a rendering/input host even when its pane has never opened.
   // Keep this same sandboxed page in a never-shown window; no OS focus is taken.
   ensureSurface(){
@@ -173,6 +180,7 @@ export class BrowserPage{
     if(inputAction&&(this.runtime.revision!==approvedRevision||this.wc.getURL()!==approvedUrl))throw Error('The browser page changed during approval. Read a fresh snapshot before acting.');
     const controller=new AbortController(),signal=controller.signal;
     const operations=this.operations.get(conversationId)||new Set();operations.add(controller);this.operations.set(conversationId,operations);
+    this.activeConversationId=conversationId;
     const releaseFocus=this.holdFocus();
     try{
     this.ensureSurface();

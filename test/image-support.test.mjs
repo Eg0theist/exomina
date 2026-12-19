@@ -47,3 +47,21 @@ test('an image from a stopped generation cannot attach to a replacement reply',a
  await assert.rejects(pending,/has stopped/);
  assert.deepEqual(f.published,[]);
 });
+
+test('explicitly exposed publish failures surface their real reason while unmarked internal errors stay masked',async()=>{
+ const f=fixture();
+ f.host.publish=async()=>{throw Object.assign(Error('Reply image cap reached (64).'),{expose:true});};
+ await assert.rejects(f.host.call('image_generate',{prompt:'Capped'},'chat'),/Reply image cap reached \(64\)/);
+
+ const g=fixture();
+ g.host.publish=async()=>{throw Error('EACCES C:\\Program Files\\Exomina\\Private\\secret.json');};
+ await assert.rejects(g.host.call('image_generate',{prompt:'Internal'},'chat'),/could not safely save/);
+});
+
+test('shelfFull publish result still returns saved imageIds for inspection and export',async()=>{
+ const f=fixture();
+ f.host.publish=async()=>({attached:false,shelfFull:true,limit:64});
+ const result=JSON.parse((await f.host.call('image_generate',{prompt:'Overflow'},'chat')).content[0].text);
+ assert.deepEqual(result.imageIds,[meta.id]);
+ assert.match(result.message,/inline image shelf|limit/i);
+});

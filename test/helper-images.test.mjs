@@ -18,3 +18,18 @@ test('inaccessible images and invalid containers never reach helpers',async t=>{
   const root=await mkdtemp(path.join(os.tmpdir(),'exomina-helper-images-'));assert.equal(path.dirname(path.resolve(root)),path.resolve(os.tmpdir()));t.after(()=>rm(root,{recursive:true,force:true}));await writeFile(path.join(root,'fake.png'),'<svg>not raster pixels</svg>');
   await assert.rejects(readHelperImages({image_paths:['fake.png']},{resolveTarget:await resolver(root)}),/Only PNG/);
 });
+test('helper image_paths trim post-IEND trailing PNG bytes safely and reject bad IEND CRCs',async t=>{
+  const root=await mkdtemp(path.join(os.tmpdir(),'exomina-helper-trailing-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const clean=Buffer.from(png,'base64');
+  const padded=Buffer.concat([clean,Buffer.alloc(256,0),Buffer.from('TRAILING_MEM')]);
+  const badCrc=Buffer.from(padded);badCrc[clean.length-1]^=0xff;
+  await writeFile(path.join(root,'padded.png'),padded);
+  await writeFile(path.join(root,'bad-crc.png'),badCrc);
+  const resolveTarget=await resolver(root);
+  const images=await readHelperImages({image_paths:['padded.png']},{resolveTarget});
+  assert.equal(images.length,1);
+  assert.equal(images[0].mimeType,'image/png');
+  assert.equal(images[0].bytes,clean.length);
+  assert.equal(images[0].dataBase64,png);
+  await assert.rejects(readHelperImages({image_paths:['bad-crc.png']},{resolveTarget}),/Malformed PNG image ending/);
+});

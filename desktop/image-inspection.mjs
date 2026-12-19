@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import zlib from 'node:zlib';
-import { assetMimeType, MAX_ASSET_BYTES } from './assets.mjs';
+import { assetMimeType, normalizeLocalImageBytes, MAX_ASSET_BYTES } from './assets.mjs';
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_COLOR_TYPES = Object.freeze({
@@ -262,12 +262,14 @@ function inspectWebp(buf) {
 }
 
 /** Pure, bounded binary inspection for PNG, JPEG, and WebP images. */
-export function inspectImageBytes(input) {
-  const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
-  if (!buf.length || buf.length > MAX_ASSET_BYTES) {
+export function inspectImageBytes(input, { allowTrailingPngBytes = false } = {}) {
+  const raw = Buffer.isBuffer(input) ? input : Buffer.from(input);
+  if (!raw.length || raw.length > MAX_ASSET_BYTES) {
     throw Error('Images must be non-empty and at most 20 MiB.');
   }
-  const mimeType = assetMimeType(buf);
+  const { mimeType, bytes: buf, trailingBytes } = allowTrailingPngBytes
+    ? normalizeLocalImageBytes(raw)
+    : { mimeType: assetMimeType(raw), bytes: raw, trailingBytes: 0 };
   if (!mimeType.startsWith('image/')) {
     throw Error('image_inspect supports PNG, JPEG, and WebP images only.');
   }
@@ -285,6 +287,7 @@ export function inspectImageBytes(input) {
     mimeType,
     bytes: buf.length,
     sha256,
+    ...(trailingBytes > 0 ? { trailingBytesTrimmed: trailingBytes, originalBytes: raw.length } : {}),
     ...details,
     ...(aspectRatio != null ? { aspectRatio } : {}),
   };

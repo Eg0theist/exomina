@@ -366,6 +366,48 @@ export class ExternalMcpTools {
     return result;
   }
 
+  isConnected(serverId) {
+    const entry = this.clients.get(serverId);
+    return Boolean(entry && !entry.client?.dead);
+  }
+
+  /**
+   * Host-internal invocation for an already-connected, signature-verified local
+   * MCP driver (such as Cua Driver during an explicitly approved Live Desktop
+   * session). Re-checks configuration, signature, connection state, and
+   * prepareCall without adding a redundant per-click prompt.
+   */
+  callApprovedSession(serverId, originalName, args = {}, { signal } = {}) {
+    const revision = this.revision, serverRevision = this.serverRevisions.get(serverId) || 0;
+    const result = this.queue.then(async () => {
+      try {
+        const stopped = () => {
+          if (signal?.aborted) throw Error('This external tool was cancelled. Its effect is unknown; inspect the target before retrying.');
+          if (revision !== this.revision || (this.serverRevisions.get(serverId) || 0) !== serverRevision) {
+            throw Error('The driver was disconnected, disabled, replaced or reconnected. Inspect the target before retrying.');
+          }
+        };
+        stopped();
+        const settings = await this.getSettings();
+        const config = settings?.externalMcpServers?.find((server) => server.id === serverId && server.enabled);
+        const entry = this.clients.get(serverId);
+        if (!config || !entry || JSON.stringify(config) !== entry.signature) throw new Error('This MCP server is disabled or its configuration changed. Reconnect it in Settings.');
+        if (config.transport === 'http') throw new Error('Session-scoped execution is only supported for local drivers.');
+        if (entry.client.dead) throw new Error('This MCP server disconnected. Inspect the target before requesting the action again.');
+        if (!args || typeof args !== 'object' || Array.isArray(args) || JSON.stringify(args).length > 1000000) throw new Error('MCP tool arguments must be an object smaller than 1 MB.');
+        await this.prepareCall(config);
+        stopped();
+        if (this.clients.get(serverId) !== entry || entry.client.dead) throw new Error('This MCP server disconnected before dispatch.');
+        const res = await entry.client.request('tools/call', { name: originalName, arguments: args }, { signal });
+        stopped();
+        if (!res || !Array.isArray(res.content)) throw new Error('External MCP tool returned an invalid response.');
+        return res;
+      } catch (error) { return resultError(error.message); }
+    });
+    this.queue = result.catch(() => {});
+    return result;
+  }
+
   async close() {
     this.revision++;
     await Promise.allSettled([...this.clients.values()].map(({ client }) => client.close()).concat([...this.connecting.values()].map(client=>client.close()),[...this.stopping.values()].flatMap(clients=>[...clients].map(client=>client.close()))));this.connecting.clear();

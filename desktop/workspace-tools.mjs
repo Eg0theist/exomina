@@ -17,21 +17,32 @@ import {
 } from './workspace-text-result.mjs';
 import {captureRunWorkspace,assertRunWorkspace} from './run-workspace.mjs';
 import {withWorkspaceWrite,prepareWorkspaceWrite,workspaceWriteFailure} from './workspace-file-write.mjs';
+import {createShellLogStore,formatShellResult,SHELL_DEFAULT_INLINE_BYTES} from './shell-output.mjs';
 
 const within=pathWithin;
 const sameDirectory=pathsEqual;
 const WORKSPACE_LIST_LIMIT = 500;
 const WORKSPACE_LIST_MIN_BYTES = 4096;
+const WINDOWS_DEVICE_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
+function assertSafeLocalPath(value, platform) {
+  if (platform !== 'win32') return;
+  const trimmed = String(value || '').trim();
+  if (/^(?:\\\\|\/\/)/.test(trimmed)) throw Error('Network and device paths are not supported.');
+  const colonAt = trimmed.indexOf(':', /^[a-z]:/i.test(trimmed) ? 2 : 0);
+  if (colonAt >= 0) throw Error('Alternate data streams are not supported.');
+  const segments = trimmed.split(/[\\/]+/).filter(Boolean);
+  if (segments.some(seg => WINDOWS_DEVICE_RE.test(seg))) throw Error('Reserved device paths are not supported.');
+}
 const definitions = [
   {
     name: 'workspace_list',
-    description: `List up to ${WORKSPACE_LIST_LIMIT} entries in an approved workspace folder. `
+    description: `List up to ${WORKSPACE_LIST_LIMIT} entries in an approved workspace folder (or an explicit absolute local folder under chat permissions). `
       + 'Continue with nextOffset as offset and keep the same filter and sort. '
       + 'Use offset:0 to start paging a partial listing that has no cursor.',
     inputSchema: {
       type: 'object',
       properties: {
-        path: {type: 'string', description: 'Relative directory, defaults to .'},
+        path: {type: 'string', description: 'Relative workspace directory (defaults to .) or explicit absolute local folder path under chat permissions.'},
         offset: {type: 'integer', minimum: 0, description: 'Zero-based entry offset.'},
         limit: {type: 'integer', minimum: 1, maximum: WORKSPACE_LIST_LIMIT},
         filter: {type: 'string', maxLength: 200, description: 'Case-insensitive name substring.'},
@@ -44,7 +55,7 @@ const definitions = [
       additionalProperties: false,
     },
   },
-  {name:'workspace_read',description:'Read a workspace file (8 MiB text/SQLite max, 32 MiB ZIP32 max) in 64 KiB pages after approval. Ordinary text returns sha256 plus UTF-16 offset/nextOffset or 1-based startLine/endLine ranges. Optional single-mode selectors: find (literal search), json:{pointers} (RFC6901), table:{delimiter,...} (CSV/TSV), zip:{} or zip:{entry}, sqlite:{} or sqlite:{table}. Pass expectedSha256 to guard against file changes.',inputSchema:{type:'object',properties:{path:{type:'string'},startLine:{type:'integer',minimum:1,description:'1-based first line (inclusive); cannot combine with offset or sub-modes.'},endLine:{type:'integer',minimum:1,description:'1-based last line (inclusive).'},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:64000},find:{type:'string',minLength:1,maxLength:256},json:{type:'object',properties:{pointers:{type:'array',minItems:1,maxItems:16,uniqueItems:true,items:{type:'string',maxLength:512}}},required:['pointers'],additionalProperties:false},table:{type:'object',properties:{delimiter:{type:'string',enum:[',','\t',';']},fromRow:{type:'integer',minimum:1},maxRows:{type:'integer',minimum:1,maximum:20},columns:{type:'array',minItems:1,maxItems:32,uniqueItems:true,items:{type:'integer',minimum:1,maximum:1024}},equals:{type:'object',properties:{column:{type:'integer',minimum:1,maximum:1024},value:{type:'string',maxLength:256}},required:['column','value'],additionalProperties:false}},required:['delimiter'],additionalProperties:false},zip:{type:'object',properties:{entry:{type:'integer',minimum:1,maximum:10000},fromEntry:{type:'integer',minimum:1,maximum:10001},maxEntries:{type:'integer',minimum:1,maximum:20},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:2,maximum:16000}},additionalProperties:false},expectedSha256:{type:'string',pattern:'^[a-f0-9]{64}$'}},required:['path'],additionalProperties:false}},
+  {name:'workspace_read',description:'Read a file (workspace path, or an explicit absolute local path under chat permissions; 8 MiB text/SQLite max, 32 MiB ZIP32 max) in 64 KiB pages after approval. Ordinary text returns sha256 plus UTF-16 offset/nextOffset or 1-based startLine/endLine ranges. Optional single-mode selectors: find (literal search), json:{pointers} (RFC6901), table:{delimiter,...} (CSV/TSV), zip:{} or zip:{entry}, sqlite:{} or sqlite:{table}. Pass expectedSha256 to guard against file changes.',inputSchema:{type:'object',properties:{path:{type:'string'},startLine:{type:'integer',minimum:1,description:'1-based first line (inclusive); cannot combine with offset or sub-modes.'},endLine:{type:'integer',minimum:1,description:'1-based last line (inclusive).'},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:64000},find:{type:'string',minLength:1,maxLength:256},json:{type:'object',properties:{pointers:{type:'array',minItems:1,maxItems:16,uniqueItems:true,items:{type:'string',maxLength:512}}},required:['pointers'],additionalProperties:false},table:{type:'object',properties:{delimiter:{type:'string',enum:[',','\t',';']},fromRow:{type:'integer',minimum:1},maxRows:{type:'integer',minimum:1,maximum:20},columns:{type:'array',minItems:1,maxItems:32,uniqueItems:true,items:{type:'integer',minimum:1,maximum:1024}},equals:{type:'object',properties:{column:{type:'integer',minimum:1,maximum:1024},value:{type:'string',maxLength:256}},required:['column','value'],additionalProperties:false}},required:['delimiter'],additionalProperties:false},zip:{type:'object',properties:{entry:{type:'integer',minimum:1,maximum:10000},fromEntry:{type:'integer',minimum:1,maximum:10001},maxEntries:{type:'integer',minimum:1,maximum:20},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:2,maximum:16000}},additionalProperties:false},expectedSha256:{type:'string',pattern:'^[a-f0-9]{64}$'}},required:['path'],additionalProperties:false}},
   {name:'workspace_write',description:'Write a UTF-8 file inside the chosen workspace or an approved project folder after approval. An existing file is backed up first.',inputSchema:{type:'object',properties:{path:{type:'string'},text:{type:'string'}},required:['path','text'],additionalProperties:false}},
   {name:'workspace_edit',description:'Edit an existing UTF-8 text file inside the chosen workspace or an approved project folder by replacing exact matching text after approval. Fails if old_text is missing or ambiguous unless replace_all is true. Existing contents are backed up first.',inputSchema:{type:'object',properties:{path:{type:'string'},old_text:{type:'string',minLength:1},new_text:{type:'string'},replace_all:{type:'boolean'},expectedSha256:{type:'string',pattern:'^[a-f0-9]{64}$',description:'Optional raw-byte fingerprint precondition.'}},required:['path','old_text','new_text'],additionalProperties:false}},
   {name:'workspace_shell',description:'Run a terminal command from the workspace after approval. It runs with your account permissions, not an OS sandbox.',inputSchema:{type:'object',properties:{command:{type:'string'},timeoutSeconds:{type:'integer',minimum:1,maximum:120}},required:['command'],additionalProperties:false}}
@@ -245,7 +256,7 @@ export function workspaceShell(platform,command,{systemRoot=process.env.SystemRo
   throw Error('Workspace terminal commands are not available on this operating system.');
 }
 export class WorkspaceTools {
-  constructor({dataDir,privateDirs=[],getSettings,approve,platform=process.platform,spawnImpl=spawn,killImpl=process.kill.bind(process),rndLane=()=>null}){Object.assign(this,{dataDir,privateDirs,getSettings,approve,platform,spawnImpl,killImpl,rndLane});this.processes=new Map();this.zipReads=new Map();this.sqliteReads=new Map();}
+  constructor({dataDir,privateDirs=[],shellLogBaseDir,getSettings,approve,platform=process.platform,spawnImpl=spawn,killImpl=process.kill.bind(process),rndLane=()=>null,outsideReadMode=()=>'none'}){Object.assign(this,{dataDir,privateDirs,getSettings,approve,platform,spawnImpl,killImpl,rndLane,outsideReadMode});this.processes=new Map();this.zipReads=new Map();this.sqliteReads=new Map();this.shellLogStore=createShellLogStore({baseDir:shellLogBaseDir,excludePrivate:actual=>this.excludePrivate(actual)});}
   get definitions(){return definitions;}
   async excludePrivate(actual){
     const resolved=normalizedPath(actual);
@@ -274,16 +285,34 @@ export class WorkspaceTools {
     }
     return {primary,roots};
   }
-  async fileTarget(value,writing=false){
+  async fileTarget(value,writing=false,{conversationId}={}){
     if(typeof value!=='string'||value.length>4000||value.includes('\0'))throw Error('Provide a relative workspace path.');
+    assertSafeLocalPath(value,this.platform);
     const {primary,roots}=await this.approvedRoots();
     let root=primary,file=path.resolve(primary,value);
+    let outsideWorkspace=false,requireConfirmation=false,shellLog=false;
     if(!within(root,file)&&path.isAbsolute(value)){
       const abs=path.resolve(value);
       const matched=roots.find(candidate=>within(candidate,abs));
       if(matched){root=matched;file=abs;}
     }
-    if(!within(root,file))throw Error('The path is outside the chosen workspace.');
+    if(!within(root,file)&&!writing&&path.isAbsolute(value)&&this.shellLogStore){
+      try{
+        const resolvedLog=await realpath(path.resolve(value));
+        assertSafeLocalPath(resolvedLog,this.platform);
+        await this.excludePrivate(resolvedLog);
+        if(this.shellLogStore.isAllowed(resolvedLog,conversationId)){
+          file=resolvedLog;root=path.dirname(resolvedLog);shellLog=true;
+        }
+      }catch{/* Fall through to standard outside-workspace handling. */}
+    }
+    if(!within(root,file)){
+      const outsideMode=!writing&&path.isAbsolute(value)?this.outsideReadMode(conversationId):'none';
+      if(outsideMode!=='allow'&&outsideMode!=='ask')throw Error('The path is outside the chosen workspace.');
+      file=path.resolve(value);
+      outsideWorkspace=true;
+      requireConfirmation=outsideMode==='ask';
+    }
     if(this.platform==='win32'&&file.includes(':',3))throw Error('Alternate data streams are not supported.');
     const protectedRoot=path.resolve(this.dataDir);const defaultWorkspace=path.join(protectedRoot,'workspace');
     if(within(protectedRoot,file)&&!within(defaultWorkspace,file))throw Error('Exomina account stores and app data are outside the file tools.');
@@ -294,6 +323,13 @@ export class WorkspaceTools {
     while(true){
       try{
         const resolved=await realpath(ancestor);
+        if(outsideWorkspace){
+          assertSafeLocalPath(resolved,this.platform);
+          await this.excludePrivate(resolved);
+          const info=await stat(resolved);
+          root=info.isDirectory()?resolved:path.dirname(resolved);
+          actual=resolved;break;
+        }
         if(!within(root,resolved))throw Error('This path follows a link outside the workspace.');
         await this.excludePrivate(resolved);
         if(writing&&!(await stat(resolved)).isDirectory())throw Error('The destination parent is not a directory.');
@@ -316,19 +352,27 @@ export class WorkspaceTools {
         if(entry?.isSymbolicLink())throw Error('This file follows a link that cannot be resolved safely.');
       }
     }
-    if(!within(root,actual))throw Error('The path is outside the chosen workspace.');
+    if(!outsideWorkspace&&!within(root,actual))throw Error('The path is outside the chosen workspace.');
     await this.excludePrivate(actual);
-    const currentRoots=(await this.approvedRoots()).roots;
-    if(!currentRoots.some(candidate=>sameDirectory(root,candidate)))throw Error('The workspace or file target changed. Retry in the selected folder.');
-    return {root,file,actual};
+    if(shellLog){
+      if(!this.shellLogStore?.isAllowed(actual,conversationId))throw Error('The shell log is no longer available.');
+    }else if(outsideWorkspace){
+      const currentMode=this.outsideReadMode(conversationId);
+      if(currentMode!=='allow'&&currentMode!=='ask')throw Error('The path is outside the chosen workspace.');
+      if(!requireConfirmation&&currentMode==='ask')throw Error('The workspace or file target changed. Retry in the selected folder.');
+    }else{
+      const currentRoots=(await this.approvedRoots()).roots;
+      if(!currentRoots.some(candidate=>sameDirectory(root,candidate)))throw Error('The workspace or file target changed. Retry in the selected folder.');
+    }
+    return {root,file,actual,outsideWorkspace,requireConfirmation,shellLog};
   }
-  async assertFileTarget(value,writing,expected){
-    const current=await this.fileTarget(value,writing);
-    if(!sameDirectory(current.root,expected.root)||!sameDirectory(current.actual,expected.actual))throw Error('The workspace or file target changed. Retry in the selected folder.');
+  async assertFileTarget(value,writing,expected,options){
+    const current=await this.fileTarget(value,writing,options);
+    if(Boolean(current.outsideWorkspace)!==Boolean(expected.outsideWorkspace)||Boolean(current.shellLog)!==Boolean(expected.shellLog)||(!expected.requireConfirmation&&current.requireConfirmation)||!sameDirectory(current.root,expected.root)||!sameDirectory(current.actual,expected.actual))throw Error('The workspace or file target changed. Retry in the selected folder.');
   }
   async call(name,args={},conversationId){
     if(!definitions.some(item=>item.name===name))throw Error('Unknown workspace tool.');
-    if(name==='workspace_shell')return this.shell(args,conversationId);
+    if(name==='workspace_shell')return this.shell(args,conversationId,{inlineBytes:args[WORKSPACE_INLINE_BYTES],compactOutput:true});
     if(name==='workspace_edit')return this.editFile(args,conversationId);
     const inlineBytes = args[WORKSPACE_INLINE_BYTES];
     const sqliteOptions=name==='workspace_read'?workspaceSqliteInput(args):null;
@@ -385,8 +429,8 @@ export class WorkspaceTools {
     const writing=name==='workspace_write',value=args.path||(name==='workspace_list'?'.':''),inputText=args.text;
     const offset=Math.max(0,Math.floor(Number(args.offset)||0)),limit=Math.min(64000,Math.max(1,Math.floor(Number(args.limit)||16000)));
     const listingWorkspace=name==='workspace_list'?this.getSettings().workspace:null;
-    const target=await this.fileTarget(value,writing),file=target.actual;
-    const current=()=>this.assertFileTarget(value,writing,target);
+    const target=await this.fileTarget(value,writing,{conversationId}),file=target.actual;
+    const current=()=>this.assertFileTarget(value,writing,target,{conversationId});
     // A canonical pathname can name a replacement directory after approval.
     // Keep both the selected root and the actual listing directory identities;
     // ordinary edits to their children do not invalidate these bindings.
@@ -404,7 +448,14 @@ export class WorkspaceTools {
     let content;
     if(writing){if(typeof inputText!=='string'||Buffer.byteLength(inputText,'utf8')>1024*1024)throw Error('Write at most 1 MiB of UTF-8 text per call.');content=inputText;}
     const detail=writing?`${target.file}\n\nWrite ${Buffer.byteLength(content,'utf8')} bytes. Existing contents will be backed up.\n\n${content}`:target.file;
-    if(!await this.approve({title:writing?'Allow file write?':name==='workspace_read'?'Allow file read?':'Allow folder listing?',detail,conversationId}))throw Error('You declined this workspace action.');
+    const title=writing?'Allow file write?'
+      :name==='workspace_read'?(target.outsideWorkspace?'Allow reading file outside workspace?':'Allow file read?')
+      :(target.outsideWorkspace?'Allow listing folder outside workspace?':'Allow folder listing?');
+    if(!await this.approve({
+      title,detail,conversationId,
+      ...(target.outsideWorkspace?{action:{kind:'read',tool:name,target:target.file},input:{path:target.file}}:{}),
+      ...(target.requireConfirmation?{requireConfirmation:true}:{}),
+    }))throw Error('You declined this workspace action.');
     // Detect link/root changes, then use the captured canonical destination for
     // IO. This does not freeze file contents or prevent concurrent replacement
     // of components in that canonical path after a check.
@@ -550,15 +601,15 @@ export class WorkspaceTools {
     const check=()=>{if(signal.aborted)throw Error('SQLite inspection was stopped.');};
     const sameFile=(a,b)=>a.isFile()&&b.isFile()&&a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
     try{
-      check();const configuredWorkspace=this.getSettings().workspace,target=await this.fileTarget(value),file=target.actual;
+      check();const configuredWorkspace=this.getSettings().workspace,target=await this.fileTarget(value,false,{conversationId}),file=target.actual;
       const binding=await captureRunWorkspace({workspace:configuredWorkspace,getWorkspace:()=>this.getSettings().workspace});
       const current=async()=>{
-        check();await this.assertFileTarget(value,false,target);await assertRunWorkspace(binding);
+        check();await this.assertFileTarget(value,false,target,{conversationId});await assertRunWorkspace(binding);
         for(const suffix of ['-wal','-shm','-journal']){const sidecar=await lstat(file+suffix).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});if(sidecar)throw Error('SQLite sidecars are present. Export a standalone snapshot before reading.');}
         check();
       };
       await current();
-      const approval=this.approve({title:'Allow file read?',detail:target.file+'\n\nInspect a standalone SQLite snapshot with fixed read-only queries and a temporary copy. No SQL or source database changes.',conversationId,signal});
+      const approval=this.approve({title:target.outsideWorkspace?'Allow reading file outside workspace?':'Allow file read?',detail:target.file+'\n\nInspect a standalone SQLite snapshot with fixed read-only queries and a temporary copy. No SQL or source database changes.',conversationId,signal,...(target.outsideWorkspace?{action:{kind:'read',tool:'workspace_read',target:target.file},input:{path:target.file}}:{}),...(target.requireConfirmation?{requireConfirmation:true}:{})});
       let onAbort;
       const approved=await Promise.race([approval,new Promise((_resolve,reject)=>{onAbort=()=>reject(Error('SQLite inspection was stopped.'));signal.addEventListener('abort',onAbort,{once:true});if(signal.aborted)onAbort();})]).finally(()=>signal.removeEventListener('abort',onAbort));
       check();if(!approved)throw Error('You declined this workspace action.');
@@ -581,11 +632,11 @@ export class WorkspaceTools {
     const check=()=>{if(signal.aborted)throw Object.assign(Error('ZIP reading was stopped.'),{code:'WORKSPACE_ZIP_STOPPED'});};
     const sameFile=(a,b)=>a.isFile()&&b.isFile()&&a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
     try{
-      check();const configuredWorkspace=this.getSettings().workspace,target=await this.fileTarget(value),file=target.actual;
+      check();const configuredWorkspace=this.getSettings().workspace,target=await this.fileTarget(value,false,{conversationId}),file=target.actual;
       const binding=await captureRunWorkspace({workspace:configuredWorkspace,getWorkspace:()=>this.getSettings().workspace});
-      const current=async()=>{check();await this.assertFileTarget(value,false,target);await assertRunWorkspace(binding);check();};
+      const current=async()=>{check();await this.assertFileTarget(value,false,target,{conversationId});await assertRunWorkspace(binding);check();};
       await current();
-      const approval=this.approve({title:'Allow file read?',detail:target.file+'\n\n'+(options.entry===undefined?'Inspect ZIP catalog':'Read ZIP entry '+options.entry)+' without extracting files.',conversationId,signal});
+      const approval=this.approve({title:target.outsideWorkspace?'Allow reading file outside workspace?':'Allow file read?',detail:target.file+'\n\n'+(options.entry===undefined?'Inspect ZIP catalog':'Read ZIP entry '+options.entry)+' without extracting files.',conversationId,signal,...(target.outsideWorkspace?{action:{kind:'read',tool:'workspace_read',target:target.file},input:{path:target.file}}:{}),...(target.requireConfirmation?{requireConfirmation:true}:{})});
       let onAbort;
       const approved=await Promise.race([approval,new Promise((_resolve,reject)=>{onAbort=()=>reject(Object.assign(Error('ZIP reading was stopped.'),{code:'WORKSPACE_ZIP_STOPPED'}));signal.addEventListener('abort',onAbort,{once:true});if(signal.aborted)onAbort();})]).finally(()=>signal.removeEventListener('abort',onAbort));
       check();if(!approved)throw Error('You declined this workspace action.');
@@ -599,7 +650,7 @@ export class WorkspaceTools {
     }finally{this.zipReads.delete(key);}
   }
 
-  async shell(args,conversationId,{processKey=conversationId,signal,onEvent,expectedWorkspace}={}){
+  async shell(args,conversationId,{processKey=conversationId,signal,onEvent,expectedWorkspace,inlineBytes,compactOutput=false}={}){
     const checkCancelled=()=>{if(signal?.aborted)throw Object.assign(Error('This terminal command was stopped.'),{code:'TERMINAL_CANCELLED'});};
     const observe=event=>{try{onEvent?.(event);}catch{}};
     checkCancelled();
@@ -638,7 +689,14 @@ export class WorkspaceTools {
     // not reach) holding its output pipes, so 'close' never arrives. After a
     // short grace period, stop waiting for them instead of hanging the call.
     let settle,grace=null;const finished=new Promise((resolve,reject)=>{settle={resolve,reject};});
-    const halt=()=>{this.stop(child);if(grace)return;grace=setTimeout(()=>{child.stdout.destroy();child.stderr.destroy();settle.resolve(textResult({exitCode:child.exitCode,signal:child.signalCode,output,timedOut,truncated,cancelled,abandoned:'Background processes still held the output open after the command was stopped; stopped waiting for them.'}));},this.stopGraceMs??5000);grace.unref?.();};
+    const finishResult=async payload=>{
+      if(!compactOutput)return textResult(payload);
+      const limit=Number.isSafeInteger(inlineBytes)&&inlineBytes>512?inlineBytes:SHELL_DEFAULT_INLINE_BYTES;
+      if(Buffer.byteLength(JSON.stringify(payload),'utf8')<=limit)return textResult(payload);
+      const outputLogPath=await this.shellLogStore?.save(payload.output,conversationId);
+      return textResult(formatShellResult(payload,{inlineBytes:limit,outputLogPath}));
+    };
+    const halt=()=>{this.stop(child);if(grace)return;grace=setTimeout(()=>{child.stdout.destroy();child.stderr.destroy();settle.resolve(finishResult({exitCode:child.exitCode,signal:child.signalCode,output,timedOut,truncated,cancelled,abandoned:'Background processes still held the output open after the command was stopped; stopped waiting for them.'}));},this.stopGraceMs??5000);grace.unref?.();};
     const stop=()=>{cancelled=true;halt();};signal?.addEventListener('abort',stop,{once:true});
     if(signal?.aborted)stop();
     observe({type:'start',cwd,timeoutSeconds});
@@ -646,7 +704,7 @@ export class WorkspaceTools {
     const read=chunk=>{const text=String(chunk),remaining=2*1024*1024-output.length;if(remaining>0){const accepted=text.slice(0,remaining);output+=accepted;observe({type:'output',text:accepted});}if(text.length>remaining&&!truncated){truncated=true;halt();}};
     child.stdout.on('data',read);child.stderr.on('data',read);
     const timer=setTimeout(()=>{timedOut=true;halt()},timeoutSeconds*1000);
-    const fail=error=>{this.stop(child);settle.reject(error);};child.on('error',fail);child.stdout.on('error',fail);child.stderr.on('error',fail);child.on('close',(exitCode,exitSignal)=>settle.resolve(textResult({exitCode,signal:exitSignal,output,timedOut,truncated,cancelled})));
+    const fail=error=>{this.stop(child);settle.reject(error);};child.on('error',fail);child.stdout.on('error',fail);child.stderr.on('error',fail);child.on('close',(exitCode,exitSignal)=>settle.resolve(finishResult({exitCode,signal:exitSignal,output,timedOut,truncated,cancelled})));
     try{return await finished;}
     finally{clearTimeout(timer);clearTimeout(grace);signal?.removeEventListener('abort',stop);if(this.processes.get(processKey)===child)this.processes.delete(processKey);}
   }
@@ -666,5 +724,5 @@ export class WorkspaceTools {
     else child.kill('SIGKILL');
   }
   cancel(id){this.stop(this.processes.get(id));this.zipReads.get(id)?.abort();this.sqliteReads.get(id)?.abort();}
-  close(){for(const child of this.processes.values())this.stop(child);for(const read of this.zipReads.values())read.abort();for(const read of this.sqliteReads.values())read.abort();}
+  close(){for(const child of this.processes.values())this.stop(child);for(const read of this.zipReads.values())read.abort();for(const read of this.sqliteReads.values())read.abort();this.shellLogStore?.close();}
 }

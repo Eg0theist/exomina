@@ -13,7 +13,7 @@ const run=promisify(execFile);
 const production=name=>new URL('../desktop/'+name,import.meta.url);
 async function fixture(t,{canonical=false}={}){
   const root=await mkdtemp(path.join(tmpdir(),'exomina native update '));
-  t.after(()=>rm(root,{recursive:true,force:true}));
+  t.after(()=>rm(root,{recursive:true,force:true,maxRetries:12,retryDelay:150}));
   const state=path.join(root,'state'),installed=canonical?path.join(root,'App','resources','app.asar.unpacked','desktop'):path.join(root,'installed scripts'),candidate=path.join(root,'candidate');
   await Promise.all([state,installed,candidate,path.join(root,'App')].map(dir=>mkdir(dir,{recursive:true})));
   const supervisor=path.join(installed,'update-supervisor.ps1'),runner=path.join(installed,'update-runner.ps1'),installer=path.join(installed,'installer.ps1');

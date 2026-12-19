@@ -34,8 +34,9 @@ async function versionState(root){
   if(state)nextBuildVersion(state.version);
   return state;
 }
-export async function preparePackageVersion(root,{keepVersion=false}={}){
+export async function preparePackageVersion(root,{keepVersion=false,resetVersion=false}={}){
   if(typeof keepVersion!=='boolean')throw Error('keepVersion must be a boolean.');
+  if(typeof resetVersion!=='boolean')throw Error('resetVersion must be a boolean.');
   const manifest=JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
   nextBuildVersion(manifest.version);
   const state=await versionState(root),versions=[];
@@ -47,8 +48,8 @@ export async function preparePackageVersion(root,{keepVersion=false}={}){
   if(state)versions.push(state.version);
   const latest=versions.sort(compareVersions).at(-1);
   let version=manifest.version;
-  if(keepVersion&&latest&&compareVersions(version,latest)<0)throw Error('Cannot keep version '+version+' below the latest package version '+latest+'. Select that version or a newer one before packaging.');
-  if(!keepVersion&&latest&&compareVersions(version,latest)<=0){
+  if(!resetVersion&&keepVersion&&latest&&compareVersions(version,latest)<0)throw Error('Cannot keep version '+version+' below the latest package version '+latest+'. Select that version or a newer one before packaging.');
+  if(!keepVersion&&!resetVersion&&latest&&compareVersions(version,latest)<=0){
     const unchanged=state?.version===version&&latest===version&&state.sourceHash===await packageSourceHash(root);
     version=unchanged?version:nextBuildVersion(latest);
   }

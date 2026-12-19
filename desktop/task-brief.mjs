@@ -1,7 +1,7 @@
 import { open, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
-import { parseChatLink, decodeChatFilePath } from './chat-links.mjs';
+import { parseChatLink, decodeChatFilePath, normalizeLocalFileLink } from './chat-links.mjs';
 import { chatFileTarget } from './chat-link-open.mjs';
 
 const STEP_STATUSES = new Set(['pending', 'active', 'done', 'blocked']);
@@ -92,9 +92,17 @@ export const taskBriefInstructions = 'For multi-step or sustained tasks, call ta
 async function validateHighlightPath(rawPath, { workspace, excludePrivate }) {
   const cleaned = cleanText(rawPath, 4000);
   if (!cleaned) return '';
-  const link = parseChatLink(cleaned);
+  const direct = parseChatLink(cleaned);
+  if (direct && direct.kind !== 'file') {
+    throw new Error('Highlight path must be a local file or folder path.');
+  }
+  const normalized = normalizeLocalFileLink(cleaned);
+  const link = normalized ? parseChatLink(normalized) : null;
   const candidate = link?.kind === 'file' ? link.path : cleaned;
   assertSafeLocalPathString(candidate);
+  if (link?.kind !== 'file') {
+    throw new Error('Highlight path must be a local file or folder path.');
+  }
   const resolved = workspace ? path.resolve(workspace, candidate) : path.resolve(candidate);
   assertSafeLocalPathString(resolved);
   if (excludePrivate) {
@@ -107,7 +115,7 @@ async function validateHighlightPath(rawPath, { workspace, excludePrivate }) {
       if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') throw error;
     }
   }
-  return cleaned;
+  return normalized;
 }
 
 function validateHighlightUrl(rawUrl) {
@@ -365,10 +373,11 @@ export async function readPreviewImage(rawPath, {
   maxDimension = 480,
   full = false,
 } = {}) {
-  const link = parseChatLink(rawPath);
+  const normalized = normalizeLocalFileLink(rawPath);
+  const link = normalized ? parseChatLink(normalized) : null;
   if (link?.kind !== 'file') throw new Error('This preview path is not a supported local file.');
   assertSafeLocalPathString(link.path);
-  const target = await chatFileTarget(rawPath, { workspace, excludePrivate });
+  const target = await chatFileTarget(normalized, { workspace, excludePrivate });
   if (target.directory) throw new Error('Cannot preview a folder as an image.');
   const actual = await nativeRealpath(target.path);
   assertSafeLocalPathString(actual);

@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import WorkspaceGate from './WorkspaceGate.jsx';
 import QuickAsk from './QuickAsk.jsx';
+import { AppErrorBoundary } from './ErrorBoundary.jsx';
 import { applyCachedAppearance } from './appearance.js';
 // Theme tokens first: every sheet below resolves its colours through them.
 import './fonts.css';
@@ -39,4 +40,4 @@ trackWindowActivity();
 if(window.location.hash.startsWith('#workspace-panel=')){
   document.documentElement.classList.add('workflow-floating-document');
   document.getElementById('root').setAttribute('aria-label','Detached workspace panel');
-}else createRoot(document.getElementById('root')).render(<React.StrictMode>{window.location.hash==='#quick'?<QuickAsk/>:<WorkspaceGate/>}</React.StrictMode>);
+}else createRoot(document.getElementById('root')).render(<React.StrictMode><AppErrorBoundary>{window.location.hash==='#quick'?<QuickAsk/>:<WorkspaceGate/>}</AppErrorBoundary></React.StrictMode>);

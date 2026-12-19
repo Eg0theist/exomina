@@ -388,3 +388,12 @@ test('Skynet reading axis respects the selected width and separates split panes 
   assert.match(css, /\.workflow-workspace:not\(\.has-right\)[^{]*:not\(\.has-outline,\.has-feature-panel\)[^{]*\{[^}]*--sky-axis-offset/);
   assert.match(css, /prefers-reduced-motion:no-preference[^@]*:not\(\[data-motion="reduced"\]\)[^@]*transition:transform/);
 });
+
+test('Skynet floating popovers use an opaque smoked-obsidian surface so chat text cannot bleed through', () => {
+  const css = readFileSync(new URL('../src/skynet.css', import.meta.url), 'utf8');
+  const overlayToken = css.match(/--sky-surface-overlay:([^;]+);/)?.[1] || '';
+  assert.ok(overlayToken, 'skynet.css should define --sky-surface-overlay');
+  assert.doesNotMatch(overlayToken, /transparent/i, '--sky-surface-overlay must stay opaque so chat text behind popovers stays unreadable');
+  assert.match(css, /html\[data-theme="skynet"\]\s*:is\([^)]*\.popover[^)]*\)\{[^}]*background:var\(--sky-surface-overlay\)/);
+  assert.match(css, /html\[data-theme="skynet"\]\s*:is\([^)]*\.popover[^)]*\)\{[^}]*backdrop-filter:none/);
+});

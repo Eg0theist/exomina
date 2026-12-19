@@ -7,6 +7,7 @@ export const CORE_TOOL_NAMES = new Set([
   'memory_note', 'memory_recall',
   'conversation_find', 'conversation_read', 'conversation_zoom', 'conversation_set_title',
   'ask_user_question', 'ask_user_question_async', 'followup_update', 'task_brief',
+  'task_status', 'task_steer',
   'outcome_verify', 'app_inspect',
   'tool_discover', 'tool_details', 'tool_pack', 'exomina_call',
   'request_permission', 'request_tools',
@@ -36,7 +37,7 @@ export function packForTool(name) {
   if (n.startsWith('image_') || n === 'audio_inspect') return 'media';
   if (n.startsWith('model_') || ['handoff_save', 'soul_reflect', 'personalization_update', 'task_refine', 'verification_journeys'].includes(n)) return 'models';
   if (n.startsWith('codex_cloud_') || n.startsWith('worker_') || n === 'discord_message' || n === 'task_workspace') return 'cloud';
-  if (n === 'app_control' || n.startsWith('app_update_') || n === 'app_restart_to_update' || ['extension_add', 'feature_package', 'skill_library', 'tool_pipeline', 'spending_preview', 'request_user_input', 'request_user_input_async', 'question_update'].includes(n)) return 'app';
+  if (n === 'app_control' || n.startsWith('app_update_') || n === 'app_restart_to_update' || ['extension_add', 'feature_package', 'skill_library', 'tool_pipeline', 'spending_preview', 'request_user_input', 'request_user_input_async', 'question_update', 'report_exomina_issue', 'issue_inbox'].includes(n)) return 'app';
   return 'extensions';
 }
 

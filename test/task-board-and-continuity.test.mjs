@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { RunActivity } from '../desktop/activity.mjs';
 import { LiveFollowups } from '../desktop/live-followups.mjs';
 import { updateTaskBrief, readPreviewImage } from '../desktop/task-brief.mjs';
+import { openChatLink } from '../desktop/chat-link-open.mjs';
 import { activityVisibility } from '../desktop/activity-visibility.mjs';
 import { hostAction } from '../desktop/permissions.mjs';
 import { CORE_TOOL_NAMES } from '../desktop/tool-context-selection.mjs';
@@ -26,12 +27,12 @@ test('long runs evict routine tool steps first and never wipe notes, follow-ups,
   const message = { id: 'reply', role: 'assistant', content: '' };
   const activity = new RunActivity(message, { conversationId: 'long-chat', emit() {}, now: () => clock });
 
-  activity.thinking({ id: 'th-early', text: '**Initial portrait plan**\n\nSet lighting balance and warm tone.', done: true });
-  activity.delta('First portrait preview ready: D:/SampleWorkshop/RenderPass_00.png', 'n1');
+  activity.thinking({ id: 'th-early', text: '**Initial portrait plan**\n\nSet cheekbones and dark red hair.', done: true });
+  activity.delta('First portrait preview ready: E:/AtlasWorkshop/Preview_00.png', 'n1');
   activity.cut();
   activity.add({ id: 'followup:f1', kind: 'followup', followupId: 'f1', status: 'running', startedAt: new Date(clock).toISOString() });
   activity.add({ id: 'question:q1', kind: 'question', questionId: 'q1', status: 'done', startedAt: new Date(clock).toISOString() });
-  activity.add({ id: 'brief:b1', kind: 'brief', highlightId: 'b1', title: 'RenderPass portrait', status: 'done', startedAt: new Date(clock).toISOString() });
+  activity.add({ id: 'brief:b1', kind: 'brief', highlightId: 'b1', title: 'GoldIris portrait', status: 'done', startedAt: new Date(clock).toISOString() });
 
   // Flood 520 routine finished tool calls + 20 periodic progress notes + 20 thinking blocks.
   for (let i = 0; i < 520; i++) {
@@ -46,7 +47,7 @@ test('long runs evict routine tool steps first and never wipe notes, follow-ups,
   }
 
   assert.ok(message.activity.some(step => step.id === 'th-early'), 'early CoT survives 520 tool calls');
-  assert.ok(message.activity.some(step => step.kind === 'note' && step.text.includes('RenderPass_00.png')), 'early progress note survives');
+  assert.ok(message.activity.some(step => step.kind === 'note' && step.text.includes('Preview_00.png')), 'early progress note survives');
   assert.ok(message.activity.some(step => step.id === 'followup:f1'), 'follow-up anchor survives');
   assert.ok(message.activity.some(step => step.id === 'question:q1'), 'question anchor survives');
   assert.ok(message.activity.some(step => step.id === 'brief:b1'), 'brief highlight anchor survives');
@@ -109,17 +110,17 @@ test('switching back to an unloaded active chat hydrates full CoT even when a li
   const chatUpdates = createChatReadUpdates();
   const fullChat = {
     id: 'active-chat',
-    title: 'Scene Lighting Project',
+    title: 'The Ninth Toll',
     provider: 'codex',
     messages: [
-      { role: 'user', content: 'Build the sample scene.' },
+      { role: 'user', content: 'Build Atlas.' },
       {
         id: 'reply-5',
         role: 'assistant',
         content: '',
         activity: [
-          { id: 'th-1', kind: 'thinking', text: '**Sculpting face**\n\nChecking sample lighting proportions.', status: 'done' },
-          { id: 'n-1', kind: 'note', text: 'Portrait ready: D:/SampleWorkshop/RenderPass_00.png', status: 'done' },
+          { id: 'th-1', kind: 'thinking', text: '**Sculpting face**\n\nChecking Aloy/Ellie proportions.', status: 'done' },
+          { id: 'n-1', kind: 'note', text: 'Portrait ready: E:/AtlasWorkshop/Preview_00.png', status: 'done' },
         ],
       },
     ],
@@ -149,13 +150,13 @@ test('switching back to an unloaded active chat hydrates full CoT even when a li
   assert.equal(hydrated._seq, undefined, '_seq metadata is stripped before storing in conversation state');
   assert.equal(hydrated.messages.length, 2);
   assert.ok(hydrated.messages[1].activity.some(step => step.kind === 'thinking' && step.text.includes('Sculpting face')));
-  assert.ok(hydrated.messages[1].activity.some(step => step.kind === 'note' && step.text.includes('RenderPass_00.png')));
+  assert.ok(hydrated.messages[1].activity.some(step => step.kind === 'note' && step.text.includes('Preview_00.png')));
 });
 
 test('task_brief updates message state, enforces excludePrivate, mirrors attention highlights and validates preview images', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'exomina-task-brief-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const imgPath = path.join(dir, 'sample-render.png');
+  const imgPath = path.join(dir, 'atlas.png');
   const txtPath = path.join(dir, 'notes.txt');
   const secretPath = path.join(dir, 'private.png');
   await writeFile(imgPath, PNG_1X1);
@@ -181,21 +182,21 @@ test('task_brief updates message state, enforces excludePrivate, mirrors attenti
   );
 
   const res = await updateTaskBrief(run, {
-    phase: 'Sample character pass',
-    summary: 'Iterating on silhouette and fabric shader.',
+    phase: 'Atlas character pass',
+    summary: 'Iterating on cheeks and evening dress fabric.',
     steps: [
-      { id: 'prop', label: 'Scene prop geometry', status: 'done' },
-      { id: 'face', label: 'Lighting & material pass', status: 'active', detail: 'Testing softer shadows' },
+      { id: 'weapon', label: 'Realistic sidearm', status: 'done' },
+      { id: 'face', label: 'Face & hair sculpt', status: 'active', detail: 'Testing leaner cheeks' },
     ],
     highlights: [
-      { id: 'render-v4', kind: 'preview', title: 'Sample RenderPass v4', detail: 'Check silhouette and woven cloth.', path: imgPath, attention: true },
+      { id: 'atlas-v4', kind: 'preview', title: 'Atlas Preview render', detail: 'Check cheekbones and woven cloth.', path: imgPath, attention: true },
     ],
   }, { conversationId: 'c1', workspace: dir, excludePrivate, emit: e => events.push(e) });
 
   assert.equal(res.updated, true);
   assert.equal(res.attentionCount, 1);
-  assert.equal(message.taskBrief.phase, 'Sample character pass');
-  assert.ok(message.activity.some(step => step.kind === 'brief' && step.highlightId === 'render-v4'));
+  assert.equal(message.taskBrief.phase, 'Atlas character pass');
+  assert.ok(message.activity.some(step => step.kind === 'brief' && step.highlightId === 'atlas-v4'));
   assert.ok(activityVisibility(message, { standard: false }).updates.some(step => step.kind === 'brief'));
   assert.ok(activityVisibility(message, { standard: true }).updates.some(step => step.kind === 'brief'));
   assert.ok(events.some(event => event.type === 'chat.brief'));
@@ -215,13 +216,13 @@ test('task_brief updates message state, enforces excludePrivate, mirrors attenti
     startedAt: '2026-12-13T18:30:00Z',
   });
   const board = deriveTaskBoard(message, { running: true });
-  assert.equal(board.phase, 'Sample character pass');
+  assert.equal(board.phase, 'Atlas character pass');
   assert.equal(board.stepCounts.done, 1);
   assert.equal(board.stepCounts.total, 2);
   assert.equal(board.highlights.length, 2, 'explicit highlight deduplicates same path while keeping new auto-extracted image');
-  assert.equal(board.highlights[0].id, 'render-v4');
+  assert.equal(board.highlights[0].id, 'atlas-v4');
   assert.equal(board.highlights[1].auto, true);
-  assert.equal(extractVisualReferences('Check D:/SampleWorkshop/RenderPass_00.png now').length, 1);
+  assert.equal(extractVisualReferences('Check E:/AtlasWorkshop/Preview_00.png now').length, 1);
 
   // Security hardening: UNC paths, reserved device names, ADS, decompression bombs, and unreferenced outside files are rejected.
   await assert.rejects(
@@ -273,4 +274,85 @@ test('chat-event-buffer preserves per-chunk _seq when coalescing deltas so snaps
   assert.equal(delivered.length, 1);
   assert.equal(delivered[0]._seq, 12);
   assert.equal(delivered[0]._chunks.filter(c => c._seq > 11).map(c => c.text).join(''), 'after!');
+});
+
+test('task_brief bare workspace-relative highlight paths normalize for link opening, image previews and legacy chats', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'exomina-brief-relpath-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const subDir = path.join(dir, 'UEAtlas', 'ScenePass', 'ProductionPass');
+  await mkdir(subDir, { recursive: true });
+  const htmlFile = path.join(subDir, 'index.html');
+  const pngFile = path.join(subDir, 'WindowProd.png');
+  await writeFile(htmlFile, '<html><body>Wipe viewer</body></html>');
+  await writeFile(pngFile, PNG_1X1);
+
+  const revealed = [];
+  const shell = {
+    openPath: async () => '',
+    showItemInFolder: file => revealed.push(file),
+    openExternal: async () => {},
+  };
+  const excludePrivate = async target => {
+    if (path.resolve(target).toLowerCase().includes('secret-block')) throw new Error('Blocked private path.');
+  };
+
+  // 1. New task_brief call with bare workspace-relative paths normalizes them to ./ paths.
+  const message = { id: 'm-rel', role: 'assistant', content: '', activity: [] };
+  const activity = new RunActivity(message, { conversationId: 'c-rel', emit() {} });
+  const run = { message, activity, cancelled: false };
+
+  await updateTaskBrief(run, {
+    highlights: [
+      { id: 'viewer', kind: 'artifact', title: 'Wipe Viewer', path: 'UEAtlas/ScenePass/ProductionPass/index.html', attention: true },
+      { id: 'window', kind: 'preview', title: 'Window Render', path: 'UEAtlas/ScenePass/ProductionPass/WindowProd.png', attention: true },
+    ],
+  }, { conversationId: 'c-rel', workspace: dir, excludePrivate });
+
+  assert.equal(message.taskBrief.highlights[0].path, './UEAtlas/ScenePass/ProductionPass/index.html');
+  assert.equal(message.taskBrief.highlights[1].path, './UEAtlas/ScenePass/ProductionPass/WindowProd.png');
+
+  // Normalized paths open cleanly via openChatLink instead of failing with "not a supported web address or file path".
+  const opened = await openChatLink(message.taskBrief.highlights[0].path, { workspace: dir, shell, excludePrivate });
+  assert.deepEqual(opened, { path: htmlFile, action: 'revealed-file' });
+  assert.deepEqual(revealed, [htmlFile]);
+
+  // Bare relative paths still enforce excludePrivate and reject non-file URLs.
+  await assert.rejects(
+    () => updateTaskBrief(run, { highlights: [{ id: 'priv', title: 'Private', path: 'secret-block/file.png' }] }, { conversationId: 'c-rel', workspace: dir, excludePrivate }),
+    /Blocked private path/,
+  );
+  await assert.rejects(
+    () => updateTaskBrief(run, { highlights: [{ id: 'web', title: 'Web', path: 'https://example.com/a.png' }] }, { conversationId: 'c-rel', workspace: dir, excludePrivate }),
+    /local file or folder path/,
+  );
+
+  // 2. Legacy persisted highlights with bare relative paths still preview, open, and deduplicate against ./ links.
+  const legacyMessage = {
+    id: 'm-legacy',
+    role: 'assistant',
+    content: 'Open [index.html](./UEAtlas/ScenePass/ProductionPass/index.html) and [WindowProd.png](./UEAtlas/ScenePass/ProductionPass/WindowProd.png).',
+    activity: [],
+    taskBrief: {
+      phase: 'Done',
+      highlights: [
+        { id: 'prod_viewer', kind: 'artifact', title: 'Wipe Viewer', path: 'UEAtlas/ScenePass/ProductionPass/index.html', attention: true },
+        { id: 'prod_window', kind: 'preview', title: 'Window Render', path: 'UEAtlas/ScenePass/ProductionPass/WindowProd.png', attention: true },
+      ],
+    },
+  };
+  const board = deriveTaskBoard(legacyMessage, { running: false });
+  assert.equal(board.highlights.length, 2, 'legacy bare relative highlight deduplicates against ./ markdown link');
+  assert.equal(board.highlights.find(h => h.id === 'prod_viewer')?.path, './UEAtlas/ScenePass/ProductionPass/index.html');
+  assert.equal(board.highlights.find(h => h.id === 'prod_window')?.path, './UEAtlas/ScenePass/ProductionPass/WindowProd.png');
+
+  const openedLegacy = await openChatLink(board.highlights.find(h => h.id === 'prod_viewer').path, { workspace: dir, shell, excludePrivate });
+  assert.deepEqual(openedLegacy, { path: htmlFile, action: 'revealed-file' });
+
+  const legacyPreview = await readPreviewImage('UEAtlas/ScenePass/ProductionPass/WindowProd.png', {
+    workspace: dir,
+    chat: { id: 'c-legacy', messages: [legacyMessage] },
+    excludePrivate,
+  });
+  assert.equal(legacyPreview.mimeType, 'image/png');
+  assert.equal(legacyPreview.path, pngFile);
 });

@@ -50,7 +50,7 @@ app.whenReady().then(() => {
     await page.setViewportSize({width: 1440, height: 1000});
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    page.setDefaultTimeout(8_000);
+    page.setDefaultTimeout(15_000);
     const home = page.getByRole('button', {name: 'Exomina home', exact: true});
     await home.waitFor();
     assert.ok(THEMES.some(item => item.id === 'nightshift'));

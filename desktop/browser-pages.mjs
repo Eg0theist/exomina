@@ -293,6 +293,9 @@ export class ChatBrowser {
     this.scoped.set(scope, { parentId, page });
     return page;
   }
+  hasScope(scope) {
+    return Boolean(scope && this.scoped.has(scope));
+  }
   closeScope(scope) {
     const entry = this.scoped.get(scope);
     if (!entry) {

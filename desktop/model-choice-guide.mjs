@@ -18,9 +18,9 @@ export const MODEL_TASKS = [
 
 export function modelTaskRole(model) {
   const name = `${model.id || ''} ${model.label || ''}`.toLowerCase();
-  if (/\b(luna|haiku|mini|nano|flash|small)\b/.test(name)) return 'light';
-  if (/\b(astra|terra|opus)\b/.test(name)) return 'deep';
-  if (/\b(sol|sonnet)\b/.test(name)) return 'balanced';
+  if (/\b(luna|haiku|mini|nano|flash|small|helium|hydrogen)\b/.test(name)) return 'light';
+  if (/\b(astra|terra|opus|fable|neon)\b/.test(name)) return 'deep';
+  if (/\b(sol|sonnet|carbon)\b/.test(name)) return 'balanced';
   return '';
 }
 

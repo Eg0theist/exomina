@@ -129,6 +129,44 @@ export function rndSpec(input={}){
   return spec;
 }
 
+/** Decide whether R&D must refresh subscription usage before checking the gate. */
+export function shouldRefreshRndUsage(provider, entry, { antigravityDue = false, now = Date.now() } = {}) {
+  if (provider !== 'antigravity') return true;
+  if (!entry || entry.fetchStatus !== 'ready' || usageStale(entry, now) || antigravityDue) return true;
+  return (entry.windows || []).some(item => item?.resetsAt && Date.parse(item.resetsAt) <= now);
+}
+
+function rndApplicableWindows(entry, spec = {}) {
+  const all = Array.isArray(entry?.windows) ? entry.windows : [];
+  const provider = entry?.provider || spec.provider;
+  if (!all.length) return { windows: [], scoped: false };
+  const chosen = (!spec.model || ['auto', 'default'].includes(String(spec.model).toLowerCase()))
+    ? 'auto'
+    : String(spec.model).toLowerCase();
+  if (provider === 'antigravity') {
+    const hasScopes = all.some(item => Array.isArray(item?.modelScope) || typeof item?.primary === 'boolean');
+    if (!hasScopes) return { windows: all, scoped: false };
+    const matched = all.filter(item => {
+      const scope = Array.isArray(item?.modelScope) ? item.modelScope : [];
+      if (chosen === 'auto') return item?.primary === true || scope.includes('gemini');
+      if (chosen.includes('argon')) return scope.includes('argon');
+      return scope.some(part => chosen.includes(part));
+    });
+    return { windows: matched, scoped: true };
+  }
+  if (provider === 'claude') {
+    const hasScopes = all.some(item => Boolean(item?.modelScope));
+    if (!hasScopes) return { windows: all, scoped: false };
+    const matched = all.filter(item => {
+      const scope = String(item?.modelScope || '').trim().toLowerCase();
+      if (!scope || chosen === 'auto') return true;
+      return chosen.includes(scope) || ['opus', 'sonnet', 'haiku', 'fable'].some(family => scope.includes(family) && chosen.includes(family));
+    });
+    return { windows: matched, scoped: true };
+  }
+  return { windows: all, scoped: false };
+}
+
 /** A reset in the past is unknown, never a new allowance inferred by the host. */
 export function rndUsageGate(entry,spec={},now=Date.now()){
   if(spec.overnight){if(!rndOvernightActive(spec,now))return {allowed:false,reason:'The overnight session has finished.'};if(spec.overnight.awaitingAllowance)return {allowed:false,reason:'The overnight session is waiting for a fresh allowance snapshot.'};spec=effectiveSpec(spec,now);}
@@ -142,20 +180,28 @@ export function rndUsageGate(entry,spec={},now=Date.now()){
       return {allowed:false,reason:'The selected connection reports a usage limit.'};
     return {allowed:true,reason:'Daily step and request limits apply.',windows:[]};
   }
+  const provider=entry?.provider||spec.provider;
   const updated=Date.parse(entry?.updatedAt);
-  if(!['ready','refreshing'].includes(entry?.fetchStatus)||entry?.stale===true||!Number.isFinite(updated)||updated>now+5000||(spec.provider==='antigravity'?usageStale(entry,now):now-updated>USAGE_STALE_MS))return {allowed:false,reason:'Fresh subscription usage is unavailable.'};
-  if(entry.ordinaryUsageAllowed===false||entry.status==='rejected'||entry.spendControlReached===true||entry.modelLimits?.some(item=>item.spendControlReached===true||item.blocked===true))return {allowed:false,reason:'The subscription reports unavailable usage or a spending control.'};
+  if(!['ready','refreshing'].includes(entry?.fetchStatus)||entry?.stale===true||!Number.isFinite(updated)||updated>now+5000||(provider==='antigravity'?usageStale(entry,now):now-updated>USAGE_STALE_MS))return {allowed:false,reason:'Fresh subscription usage is unavailable.'};
+  const {windows:relevant,scoped}=rndApplicableWindows(entry,spec);
+  const statusApplies=!(provider==='antigravity'&&scoped&&relevant.length>0&&relevant.every(item=>item?.primary!==true));
+  if(entry.ordinaryUsageAllowed===false||(statusApplies&&entry.status==='rejected')||entry.spendControlReached===true||entry.modelLimits?.some(item=>item.spendControlReached===true||item.blocked===true))return {allowed:false,reason:'The subscription reports unavailable usage or a spending control.'};
   if(!Array.isArray(entry.windows)||!entry.windows.length)return {allowed:false,reason:'The subscription did not report numeric allowance windows.'};
+  if(!relevant.length)return {allowed:false,reason:'The subscription did not report allowance windows for this model.'};
   const windows=[];
-  for(const window of entry.windows){
-    const used=window?.usedPercent,reset=Date.parse(window?.resetsAt);
-    if(typeof used!=='number'||!Number.isFinite(used)||used<0||used>100||!Number.isFinite(reset)||reset<=now)return {allowed:false,reason:'An allowance percentage or reset time is unknown. Refresh usage.',windows};
-    const minutes=(reset-now)/60000;
+  for(const window of relevant){
+    const used=window?.usedPercent;
+    const untouchedAntigravity=provider==='antigravity'&&used===0&&window?.resetsAt===null;
+    const reset=untouchedAntigravity?null:Date.parse(window?.resetsAt);
+    if(typeof used!=='number'||!Number.isFinite(used)||used<0||used>100||(!untouchedAntigravity&&(!Number.isFinite(reset)||reset<=now)))return {allowed:false,reason:'An allowance percentage or reset time is unknown. Refresh usage.',windows};
     let reserve=spec.reservePercent??RND_DEFAULTS.reservePercent;
-    if(minutes<=(spec.nearResetMinutes??RND_DEFAULTS.nearResetMinutes))reserve=spec.nearResetReserve??RND_DEFAULTS.nearResetReserve;
-    if(spec.useFinalReserve===true&&minutes<=(spec.finalResetMinutes??RND_DEFAULTS.finalResetMinutes))reserve=spec.finalReservePercent??RND_DEFAULTS.finalReservePercent;
+    if(!untouchedAntigravity){
+      const minutes=(reset-now)/60000;
+      if(minutes<=(spec.nearResetMinutes??RND_DEFAULTS.nearResetMinutes))reserve=spec.nearResetReserve??RND_DEFAULTS.nearResetReserve;
+      if(spec.useFinalReserve===true&&minutes<=(spec.finalResetMinutes??RND_DEFAULTS.finalResetMinutes))reserve=spec.finalReservePercent??RND_DEFAULTS.finalReservePercent;
+    }
     if(typeof reserve!=='number'||!Number.isFinite(reserve)||reserve<0||reserve>99)return {allowed:false,reason:'The allowance reserve is invalid.'};
-    const item={id:text(window.id,100),label:text(window.label,150)||'Allowance',usedPercent:used,remainingPercent:100-used,reservePercent:reserve,resetsAt:stamp(reset)};
+    const item={id:text(window.id,100),label:text(window.label,150)||'Allowance',usedPercent:used,remainingPercent:100-used,reservePercent:reserve,resetsAt:untouchedAntigravity?null:stamp(reset)};
     windows.push(item);
     if(used>=100||item.remainingPercent<=reserve)return {allowed:false,reason:`${item.label} reached its ${reserve}% reserve.`,windows};
   }
@@ -682,7 +728,7 @@ export class Rnd{
     const gate=await this.checkUsage({...program,reservePercent:0,nearResetReserve:0,finalReservePercent:0});
     if(!gate.allowed)throw Error('Overnight work cannot start: '+gate.reason);
     if(this.closed||this.activeToken?.program===program||this.program(id)!==program||JSON.stringify(program)!==expected)throw Error('The R&D state changed while checking overnight allowance.');
-    const until=Math.min(this.now()+hours*3600000,...gate.windows.map(window=>Date.parse(window.resetsAt)));
+    const until=Math.min(this.now()+hours*3600000,...gate.windows.map(window=>Date.parse(window.resetsAt)).filter(Number.isFinite));
     const before={...program};
     Object.assign(program,{overnight:{startedAt:stamp(this.now()),until:stamp(until),hours,endsAtAllowanceReset:!limited},enabled:true,status:'waiting',reason:limited?'Timed overnight work queued. The daily step limit stays in effect.':'Overnight work queued. Uses remaining allowance until the time limit or first allowance reset, whichever comes first.',nextRunAt:stamp(this.now())});
     delete program.pendingManual;
@@ -771,7 +817,7 @@ export class Rnd{
       if(!alive())return;
       if(!gate.allowed){step.status='idle';program.status='waiting';program.reason=gate.reason;return;}
       if(program.overnight?.awaitingAllowance){
-        program.overnight={...program.overnight,until:stamp(Math.min(Date.parse(program.overnight.until),...gate.windows.map(window=>Date.parse(window.resetsAt))))};delete program.overnight.awaitingAllowance;
+        program.overnight={...program.overnight,until:stamp(Math.min(Date.parse(program.overnight.until),...gate.windows.map(window=>Date.parse(window.resetsAt)).filter(Number.isFinite)))};delete program.overnight.awaitingAllowance;
         await this.persist();if(!alive())return;
       }
       if(this.foregroundBusy(program)){this.interrupt(token,'yielded','Foreground work has priority.');return;}
@@ -918,7 +964,13 @@ export class Rnd{
       if(program.enabled){
         // Successful continuous checkpoints hand over immediately. Admission failures
         // and repeated errors back off instead of spinning through requests.
-        const delay=rndContinuous(program)?(token.retryDelay??(step.status==='idle'||step.status==='yielded'?60000:0)):effectiveSpec(program,this.now()).intervalMinutes*60000;
+        // Non-continuous briefs that could not start a step (idle/yielded) retry promptly
+        // rather than waiting the full multi-hour step interval.
+        const intervalMs=effectiveSpec(program,this.now()).intervalMinutes*60000;
+        const idleRetryMs=Math.min(intervalMs,60000);
+        const delay=rndContinuous(program)
+          ?(token.retryDelay??(step.status==='idle'||step.status==='yielded'?60000:0))
+          :(token.retryDelay??(step.status==='idle'||step.status==='yielded'?idleRetryMs:intervalMs));
         program.nextRunAt=stamp(this.now()+delay);
       }else delete program.nextRunAt;
       try{await this.persist();}catch(error){program.enabled=false;program.status='failed';program.reason='Could not persist the checkpoint. Review the candidate workspace and chat; autonomous work is stopped.';}
@@ -1040,6 +1092,28 @@ export class Rnd{
     if(this.activeToken)return;
     const program=this.programs().filter(item=>(item.pendingManual||item.enabled)&&!item.recoveryRequired&&(!item.nextRunAt||Date.parse(item.nextRunAt)<=this.now())&&!this.foregroundBusy(item)).sort((a,b)=>Number(!!b.pendingManual)-Number(!!a.pendingManual)||String(a.nextRunAt||'').localeCompare(String(b.nextRunAt||''))||Number(a.id===this.lastProgramId)-Number(b.id===this.lastProgramId)).at(0);
     if(program)await this.run(program.id,program.pendingManual===true).catch(async error=>{delete program.pendingManual;program.enabled=false;program.status='failed';program.reason=message(error);try{await this.persist();}catch{}this.emit({type:'rnd.changed'});});
+  }
+  /** Wake enabled briefs that were waiting on usage once a fresh eligible reading arrives. */
+  notifyUsage(entries={}){
+    if(this.closed||!entries||typeof entries!=='object')return false;
+    const now=this.now();
+    let woken=false;
+    for(const program of this.programs()){
+      if(!program.enabled||program.recoveryRequired||program.status!=='waiting')continue;
+      if(!program.nextRunAt||Date.parse(program.nextRunAt)<=now)continue;
+      const lastStep=program.steps?.at(-1);
+      const reason=String(program.reason||'');
+      const eligibleStep=!lastStep||lastStep.status==='idle'||lastStep.usageStopped===true;
+      const usageWait=/Fresh subscription usage|reset time is unknown|reached its \d+% reserve|did not report (?:numeric )?allowance|unavailable usage or a spending control|waiting for fresh usage/i.test(reason);
+      if(!eligibleStep||!usageWait)continue;
+      const entry=entries[program.provider];
+      if(entry?.fetchStatus!=='ready')continue;
+      if(!rndUsageGate(entry,effectiveSpec(program,now),now).allowed)continue;
+      program.nextRunAt=stamp(now);
+      woken=true;
+    }
+    if(woken)this.wake();
+    return woken;
   }
   start(){if(this.timer||this.closed)return;this.timer=this.timers.setInterval(()=>{this.tick().catch(()=>{});},15000);this.timer?.unref?.();}
   wake(){

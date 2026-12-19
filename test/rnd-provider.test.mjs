@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Rnd, rndSpec, rndUsageGate } from '../desktop/rnd.mjs';
+import { readFileSync } from 'node:fs';
+import { Rnd, rndSpec, rndUsageGate, shouldRefreshRndUsage } from '../desktop/rnd.mjs';
 import { rndProviderMode } from '../desktop/rnd-provider.mjs';
 
 const hour = 60 * 60 * 1000;
@@ -256,4 +257,170 @@ test('custom API rechecks the endpoint identity after candidate preparation', as
   assert.equal(f.preparations.length, 1);
   assert.equal(f.executions.length, 0);
   assertNoQuota(f, program);
+});
+
+test('shouldRefreshRndUsage refreshes cached, errored, refreshing, stale, due, or expired-reset Antigravity usage and reuses fresh ready readings', () => {
+  const fresh = {
+    provider: 'antigravity',
+    fetchStatus: 'ready',
+    stale: false,
+    staleAfterMs: 8 * 60_000,
+    updatedAt: new Date(epoch - 60_000).toISOString(),
+    windows: [
+      { id: 'gemini-models:weekly', label: 'Gemini · Weekly', usedPercent: 53, resetsAt: new Date(epoch + 3 * hour).toISOString(), modelScope: ['gemini'], primary: true },
+      { id: 'gemini-models:5h', label: 'Gemini · 5-hour session', usedPercent: 19, resetsAt: new Date(epoch + hour).toISOString(), modelScope: ['gemini'], primary: true },
+    ],
+  };
+  assert.equal(shouldRefreshRndUsage('antigravity', fresh, { antigravityDue: false, now: epoch }), false);
+  assert.equal(shouldRefreshRndUsage('antigravity', null, { antigravityDue: false, now: epoch }), true);
+  assert.equal(shouldRefreshRndUsage('antigravity', { ...fresh, fetchStatus: 'cached' }, { antigravityDue: false, now: epoch }), true);
+  assert.equal(shouldRefreshRndUsage('antigravity', { ...fresh, fetchStatus: 'error' }, { antigravityDue: false, now: epoch }), true);
+  assert.equal(shouldRefreshRndUsage('antigravity', { ...fresh, fetchStatus: 'refreshing' }, { antigravityDue: false, now: epoch }), true);
+  assert.equal(shouldRefreshRndUsage('antigravity', { ...fresh, stale: true }, { antigravityDue: false, now: epoch }), true);
+  assert.equal(shouldRefreshRndUsage('antigravity', fresh, { antigravityDue: true, now: epoch }), true);
+  assert.equal(shouldRefreshRndUsage('antigravity', { ...fresh, updatedAt: new Date(epoch - 9 * 60_000).toISOString() }, { antigravityDue: false, now: epoch }), true);
+  assert.equal(shouldRefreshRndUsage('antigravity', {
+    ...fresh,
+    windows: [{ ...fresh.windows[0], resetsAt: new Date(epoch - 1000).toISOString() }],
+  }, { antigravityDue: false, now: epoch }), true);
+  assert.equal(shouldRefreshRndUsage('codex', fresh, { antigravityDue: false, now: epoch }), true);
+});
+
+test('rndUsageGate scopes Antigravity windows by model family and allows untouched 0% rolling windows with resetsAt:null', async () => {
+  const liveAntigravity = {
+    provider: 'antigravity',
+    plan: null,
+    status: 'allowed',
+    fetchStatus: 'ready',
+    staleAfterMs: 8 * 60_000,
+    updatedAt: new Date(epoch - 60_000).toISOString(),
+    windows: [
+      { id: 'gemini-models:weekly', label: 'Gemini · Weekly', usedPercent: 53, resetsAt: new Date(epoch + 3 * hour).toISOString(), modelScope: ['gemini'], primary: true },
+      { id: 'gemini-models:5h', label: 'Gemini · 5-hour session', usedPercent: 19, resetsAt: new Date(epoch + hour).toISOString(), modelScope: ['gemini'], primary: true },
+      { id: 'claude-and-gpt-models:weekly', label: 'Claude & GPT · Weekly', usedPercent: 0, resetsAt: null, modelScope: ['claude', 'gpt'], primary: false },
+      { id: 'claude-and-gpt-models:5h', label: 'Claude & GPT · 5-hour session', usedPercent: 0, resetsAt: null, modelScope: ['claude', 'gpt'], primary: false },
+    ],
+  };
+
+  // Gemini Neon ignores untouched or exhausted Claude & GPT windows, while enforcing Gemini reserves.
+  const neonSpec = rndSpec({ name: 'Scout', objective: 'Scout', sourceFolder: 'C:/src', provider: 'antigravity', model: 'gemini-4-neon', reservePercent: 10 });
+  const neonGate = rndUsageGate(liveAntigravity, neonSpec, epoch);
+  assert.equal(neonGate.allowed, true);
+  assert.deepEqual(neonGate.windows.map(w => w.id), ['gemini-models:weekly', 'gemini-models:5h']);
+
+  const claudeExhausted = {
+    ...liveAntigravity,
+    windows: liveAntigravity.windows.map(w => w.id.startsWith('claude-') ? { ...w, usedPercent: 100, resetsAt: new Date(epoch + hour).toISOString() } : w),
+  };
+  assert.equal(rndUsageGate(claudeExhausted, neonSpec, epoch).allowed, true);
+
+  const geminiAtReserve = {
+    ...liveAntigravity,
+    windows: liveAntigravity.windows.map(w => w.id === 'gemini-models:weekly' ? { ...w, usedPercent: 90 } : w),
+  };
+  assert.equal(rndUsageGate(geminiAtReserve, neonSpec, epoch).allowed, false);
+
+  // Auto checks primary Gemini windows only.
+  const autoSpec = rndSpec({ name: 'Auto', objective: 'Auto', sourceFolder: 'C:/src', provider: 'antigravity', model: 'auto', reservePercent: 10 });
+  assert.equal(rndUsageGate(liveAntigravity, autoSpec, epoch).allowed, true);
+
+  // Claude on Antigravity checks only Claude & GPT windows, allowing untouched 0% resetsAt:null even if primary Gemini is rejected.
+  const claudeSpec = rndSpec({ name: 'Claude AG', objective: 'Work', sourceFolder: 'C:/src', provider: 'antigravity', model: 'claude-opus-5-5', reservePercent: 10 });
+  const geminiRejected = {
+    ...liveAntigravity,
+    status: 'rejected',
+    windows: liveAntigravity.windows.map(w => w.id === 'gemini-models:5h' ? { ...w, usedPercent: 100 } : w),
+  };
+  const claudeGate = rndUsageGate(geminiRejected, claudeSpec, epoch);
+  assert.equal(claudeGate.allowed, true);
+  assert.deepEqual(claudeGate.windows.map(w => w.id), ['claude-and-gpt-models:weekly', 'claude-and-gpt-models:5h']);
+  assert.equal(claudeGate.windows[0].resetsAt, null);
+
+  // Non-zero usage with missing reset time or malformed reset string still fails closed.
+  const missingResetWithUsage = {
+    ...liveAntigravity,
+    windows: liveAntigravity.windows.map(w => w.id === 'claude-and-gpt-models:5h' ? { ...w, usedPercent: 5, resetsAt: null } : w),
+  };
+  assert.equal(rndUsageGate(missingResetWithUsage, claudeSpec, epoch).allowed, false);
+  const badResetString = {
+    ...liveAntigravity,
+    windows: liveAntigravity.windows.map(w => w.id === 'claude-and-gpt-models:5h' ? { ...w, usedPercent: 0, resetsAt: 'tomorrow' } : w),
+  };
+  assert.equal(rndUsageGate(badResetString, claudeSpec, epoch).allowed, false);
+
+  // Unrecognized Antigravity model family fails closed when scoped windows are present.
+  const unknownSpec = rndSpec({ name: 'Unknown', objective: 'Work', sourceFolder: 'C:/src', provider: 'antigravity', model: 'mystery-model', reservePercent: 10 });
+  assert.equal(rndUsageGate(liveAntigravity, unknownSpec, epoch).allowed, false);
+
+  // Overnight session with untouched Antigravity resetsAt:null succeeds without NaN/RangeError.
+  const f = fixture('antigravity', { usage: () => liveAntigravity });
+  const p = await f.save({ model: 'claude-opus-5-5', continuous: false });
+  await f.rnd.overnight(p.id, 6);
+  assert.equal(p.enabled, true);
+  assert.equal(Date.parse(p.overnight.until), epoch + 6 * hour);
+});
+
+test('non-continuous R&D retries usage-unavailable waits in 1 minute and notifyUsage wakes waiting briefs when fresh eligible usage arrives', async () => {
+  let entry = null;
+  let woke = 0;
+  const f = fixture('antigravity', { usage: () => entry });
+  f.rnd.timers = {
+    setTimeout(fn, ms) { if (ms === 0) woke++; return { fn, ms }; },
+    setInterval: () => ({}),
+    clearTimeout() {},
+    clearInterval() {},
+  };
+  f.rnd.start();
+  const program = await f.save({ continuous: false, intervalMinutes: 180, model: 'gemini-4-neon', reservePercent: 10 });
+  await f.rnd.toggle(program.id, true);
+  await f.tick();
+
+  assert.equal(f.executions.length, 0);
+  assert.equal(program.status, 'waiting');
+  assert.match(program.reason, /Fresh subscription/);
+  // Must retry in 1 minute, not 180 minutes!
+  assert.equal(Date.parse(program.nextRunAt), epoch + 60_000);
+
+  // Even a persisted multi-hour nextRunAt wakes as soon as fresh eligible usage arrives.
+  program.nextRunAt = new Date(epoch + 150 * 60_000).toISOString();
+  const blockedEntry = {
+    provider: 'antigravity',
+    fetchStatus: 'ready',
+    staleAfterMs: 8 * 60_000,
+    updatedAt: new Date(epoch).toISOString(),
+    windows: [{ id: 'gemini-models:weekly', label: 'Gemini · Weekly', usedPercent: 95, resetsAt: new Date(epoch + 3 * hour).toISOString(), modelScope: ['gemini'], primary: true }],
+  };
+  assert.equal(f.rnd.notifyUsage({ antigravity: blockedEntry }), false);
+  assert.equal(woke, 0);
+
+  const readyEntry = {
+    provider: 'antigravity',
+    fetchStatus: 'ready',
+    staleAfterMs: 8 * 60_000,
+    updatedAt: new Date(epoch).toISOString(),
+    windows: [{ id: 'gemini-models:weekly', label: 'Gemini · Weekly', usedPercent: 53, resetsAt: new Date(epoch + 3 * hour).toISOString(), modelScope: ['gemini'], primary: true }],
+  };
+  assert.equal(f.rnd.notifyUsage({ antigravity: readyEntry }), true);
+  assert.equal(Date.parse(program.nextRunAt), epoch);
+  assert.equal(woke, 1);
+
+  // Normal between-steps rest for a completed non-continuous brief is never cut short by notifyUsage.
+  entry = readyEntry;
+  await f.tick();
+  assert.equal(f.executions.length, 1);
+  const normalNext = Date.parse(program.nextRunAt);
+  assert.equal(normalNext, epoch + 180 * 60_000);
+  assert.equal(f.rnd.notifyUsage({ antigravity: readyEntry }), false);
+  assert.equal(Date.parse(program.nextRunAt), normalNext);
+
+  // Failure backoff mentioning "allowance is checked again first" must not be cut short by notifyUsage.
+  program.steps.push({ id: 'failed-1', status: 'failed', error: 'Transient' });
+  program.reason = 'Step failed: Transient. Retrying other work in 5 minute(s); allowance is checked again first.';
+  program.nextRunAt = new Date(epoch + 5 * 60_000).toISOString();
+  assert.equal(f.rnd.notifyUsage({ antigravity: readyEntry }), false);
+  assert.equal(Date.parse(program.nextRunAt), epoch + 5 * 60_000);
+
+  const mainSource = readFileSync(new URL('../desktop/main.mjs', import.meta.url), 'utf8');
+  assert.match(mainSource, /shouldRefreshRndUsage\(/);
+  assert.match(mainSource, /rnd\?\.notifyUsage\(/);
 });

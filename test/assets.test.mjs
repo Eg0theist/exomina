@@ -4,7 +4,7 @@ import {mkdtemp,rm,readFile,writeFile,readdir,link,mkdir,unlink} from 'node:fs/p
 import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {AssetStore,validateImageAsset,MAX_ASSET_BYTES,defaultAssetFilename,uniqueAssetDefaultPath} from '../desktop/assets.mjs';
+import {AssetStore,assetMimeType,normalizeLocalImageBytes,validateImageAsset,MAX_ASSET_BYTES,defaultAssetFilename,uniqueAssetDefaultPath} from '../desktop/assets.mjs';
 import {temporaryDirectory} from './support/temporary-directory.mjs';
 const PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lscAAAAASUVORK5CYII=';
 async function fixture(t){const dir=await mkdtemp(path.join(os.tmpdir(),'exomina-assets-')),stores=[];t.after(async()=>{for(const store of stores)store.close();assert.equal(path.dirname(path.resolve(dir)),path.resolve(os.tmpdir()));await rm(dir,{recursive:true,force:true});});const open=async()=>{const store=new AssetStore(dir);stores.push(store);await store.init();return store;};return {dir,open};}
@@ -111,4 +111,62 @@ test('uniqueAssetDefaultPath avoids collisions in an existing folder and falls b
 
  const third = await uniqueAssetDefaultPath(dir, asset, when);
  assert.equal(third, path.join(dir, 'Exomina-image-20261209-011642-7e9bc8dd-3.png'));
+});
+
+test('normalizeLocalImageBytes trims post-IEND trailing bytes safely while keeping strict asset validation unchanged', async t => {
+ const clean = Buffer.from(PNG, 'base64');
+ const zeroPadded = Buffer.concat([clean, Buffer.alloc(1024, 0)]);
+ const junkPadded = Buffer.concat([clean, Buffer.from('UNREAL_TRAILING_BUFFER_BYTES_XYZ')]);
+
+ // Stored/uploaded asset validation stays strictly exact-length.
+ assert.throws(() => assetMimeType(zeroPadded), /Malformed PNG image ending/);
+ assert.throws(() => validateImageAsset(zeroPadded), /Malformed PNG image ending/);
+ assert.throws(() => validateImageAsset(junkPadded), /Malformed PNG image ending/);
+ const f = await fixture(t), store = await f.open();
+ await assert.rejects(store.put(zeroPadded), /Malformed PNG image ending/);
+
+ // Local normalization trims everything past a valid IEND (length 0 + canonical CRC) into an independent buffer.
+ const cleanNorm = normalizeLocalImageBytes(clean);
+ assert.equal(cleanNorm.mimeType, 'image/png');
+ assert.equal(cleanNorm.trailingBytes, 0);
+ assert.deepEqual(cleanNorm.bytes, clean);
+
+ const zeroNorm = normalizeLocalImageBytes(zeroPadded);
+ assert.equal(zeroNorm.mimeType, 'image/png');
+ assert.equal(zeroNorm.trailingBytes, 1024);
+ assert.deepEqual(zeroNorm.bytes, clean);
+ assert.equal(zeroNorm.bytes.buffer.byteLength, clean.length);
+
+ const junkNorm = normalizeLocalImageBytes(junkPadded);
+ assert.equal(junkNorm.mimeType, 'image/png');
+ assert.equal(junkNorm.trailingBytes, 32);
+ assert.deepEqual(junkNorm.bytes, clean);
+ assert.equal(junkNorm.bytes.buffer.byteLength, clean.length);
+
+ // Corrupted IEND CRC, non-zero IEND length, missing IDAT, or non-ASCII chunk type must still be rejected.
+ const badCrc = Buffer.from(zeroPadded);
+ badCrc[clean.length - 1] ^= 0xff;
+ assert.throws(() => normalizeLocalImageBytes(badCrc), /Malformed PNG image ending/);
+
+ const badIendLen = Buffer.concat([
+  clean.subarray(0, clean.length - 12),
+  Buffer.from([0, 0, 0, 1, 0x49, 0x45, 0x4e, 0x44, 0x00, 0xae, 0x42, 0x60, 0x82]),
+  Buffer.alloc(16, 0),
+ ]);
+ assert.throws(() => normalizeLocalImageBytes(badIendLen), /Malformed PNG image ending/);
+
+ const noIdat = Buffer.concat([
+  clean.subarray(0, 33), // PNG signature (8) + IHDR chunk (25)
+  clean.subarray(clean.length - 12), // valid IEND chunk
+  Buffer.alloc(32, 0),
+ ]);
+ assert.throws(() => normalizeLocalImageBytes(noIdat), /Incomplete PNG image/);
+
+ const badChunkType = Buffer.concat([
+  clean.subarray(0, 33),
+  Buffer.from([0, 0, 0, 0, 0x00, 0x41, 0x42, 0x43, 0, 0, 0, 0]),
+  clean.subarray(33),
+  Buffer.alloc(16, 0),
+ ]);
+ assert.throws(() => normalizeLocalImageBytes(badChunkType), /Malformed PNG/);
 });

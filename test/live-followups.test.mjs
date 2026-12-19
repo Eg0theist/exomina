@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { LiveFollowups } from '../desktop/live-followups.mjs';
+import { ModelAssist, CONSULT_MAX_PER_REPLY } from '../desktop/model-assist.mjs';
+import { DELEGATE_MAX_PER_REPLY } from '../desktop/delegation.mjs';
 import { ConversationTools } from '../desktop/conversation-tools.mjs';
 import { recentConversation } from '../desktop/context.mjs';
 import { handoffContext } from '../desktop/model-preferences.mjs';
@@ -345,4 +348,82 @@ test('a fresh task resumes only saved restart-deferred cards in its own chat',as
   assert.equal(oldMessage.followups[1].taskStatus,'pending');
   assert.equal(resumed.events.filter(event=>event.followup?.id===sent.followup).every(event=>event.messageId===oldMessage.id),true);
   assert.equal(resumed.run.message.followups,undefined);
+});
+
+test('accepted live follow-ups and fresh continuation batches refresh worker and consult budgets, while failed sends and retries do not', async () => {
+  const ready = provider => ({ provider, fetchStatus: 'ready', updatedAt: new Date().toISOString(), windows: [{ id: 'primary', usedPercent: 20 }] });
+  let assist;
+  const eventsSeen = [];
+  const f = fixture({
+    onFollowup: (parent, run, info) => {
+      eventsSeen.push({ parent, phase: info.phase, count: info.items.length });
+      assist.refreshLimits(run);
+    },
+  });
+  assist = new ModelAssist({
+    getConnections: () => [{ id: 'codex', connected: true }],
+    getUsage: () => ({ codex: ready('codex') }),
+    refreshUsage: async () => {},
+    getPreferences: () => ({}),
+    getModels: () => ({ codex: [{ id: 'gpt-6.1-sol' }] }),
+    getRun: id => id === 'chat' ? f.run : null,
+    approve: async () => true,
+    save: async () => {},
+    execute: async () => ({ text: 'STATUS: done' }),
+  });
+
+  // Exhaust both worker and consult caps on the initial turn.
+  for (let i = 0; i < DELEGATE_MAX_PER_REPLY; i++) {
+    await assist.call('model_delegate', { task: 'Initial worker ' + i }, 'chat');
+  }
+  for (let i = 0; i < CONSULT_MAX_PER_REPLY; i++) {
+    await assist.call('model_consult', { provider: 'codex', task: 'Initial consult ' + i }, 'chat');
+  }
+  await assert.rejects(assist.call('model_delegate', { task: 'Blocked worker' }, 'chat'), /delegated tasks are allowed per reply/);
+  await assert.rejects(assist.call('model_consult', { provider: 'codex', task: 'Blocked consult' }, 'chat'), /helper requests are allowed per reply/);
+
+  // A failed follow-up send must NOT refresh the caps.
+  const origSave = f.agent.save;
+  f.agent.save = async () => { throw Error('Disk save error'); };
+  await assert.rejects(f.send('This fails to save'), /Disk save error/);
+  f.agent.save = origSave;
+  assert.equal(eventsSeen.length, 0);
+  await assert.rejects(assist.call('model_delegate', { task: 'Still blocked' }, 'chat'), /delegated tasks are allowed per reply/);
+
+  // A valid live follow-up refreshes both budgets immediately on acceptance.
+  await f.send('Keep going with the next batch.');
+  await settle(f);
+  assert.deepEqual(eventsSeen, [{ parent: 'chat', phase: 'accepted', count: 1 }]);
+  await assist.call('model_delegate', { task: 'Steered worker' }, 'chat');
+  await assist.call('model_consult', { provider: 'codex', task: 'Steered consult' }, 'chat');
+
+  // Exhaust caps again BEFORE the turn reaches beforeComplete(); attempt 1 refreshes once, retry attempt 2 does not.
+  for (let i = 1; i < DELEGATE_MAX_PER_REPLY; i++) {
+    await assist.call('model_delegate', { task: 'Pre-continue worker ' + i }, 'chat');
+  }
+  await assert.rejects(assist.call('model_delegate', { task: 'Exhausted before continue' }, 'chat'), /delegated tasks are allowed per reply/);
+
+  let resumeCalls = 0;
+  await f.agent.beforeComplete('chat', { text: 'Initial answer.' }, async () => {
+    resumeCalls++;
+    if (resumeCalls === 1) {
+      // Attempt 1 received a fresh budget; exhaust it completely without marking handled.
+      for (let i = 0; i < DELEGATE_MAX_PER_REPLY; i++) {
+        await assist.call('model_delegate', { task: 'Attempt 1 worker ' + i }, 'chat');
+      }
+      return { text: 'Forgot followup_update.' };
+    }
+    // Attempt 2 retry for the same unresolved follow-up must NOT get another refresh.
+    await assert.rejects(assist.call('model_delegate', { task: 'Attempt 2 retry worker' }, 'chat'), /delegated tasks are allowed per reply/);
+    return { text: 'Retry ended.' };
+  });
+  assert.equal(resumeCalls, 2);
+  assert.deepEqual(eventsSeen, [
+    { parent: 'chat', phase: 'accepted', count: 1 },
+    { parent: 'chat', phase: 'continue', count: 1 },
+  ]);
+
+  // Verify desktop/main.mjs wires LiveFollowups onFollowup to assist.refreshLimits.
+  const mainSource = readFileSync(new URL('../desktop/main.mjs', import.meta.url), 'utf8');
+  assert.match(mainSource, /onFollowup:\s*\([^)]*\)\s*=>\s*assist\?\.refreshLimits\(/);
 });

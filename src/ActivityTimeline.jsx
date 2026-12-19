@@ -14,6 +14,7 @@ import {isHelperStep} from '../desktop/helper-step.mjs';
 import { useStandardView, useDiagnosticsView } from './InterfaceView.jsx';
 import DiagnosticInspector from './DiagnosticInspector.jsx';
 import {activityProblem, activityVisibility, toolActivityState, toolActivityTitle} from '../desktop/activity-visibility.mjs';
+import { normalizeLocalFileLink } from '../desktop/chat-links.mjs';
 
 // Standard view describes the work in one plain sentence instead of a step log.
 const PLAIN = [['read', 'read', 'file', 'files'], ['write', 'changed', 'file', 'files'], ['web', 'checked', 'web page', 'web pages'], ['browser', 'checked', 'web page', 'web pages'], ['search', 'ran', 'search', 'searches'], ['execute', 'ran', 'command', 'commands'], ['desktop', 'took', 'desktop action', 'desktop actions'], ['image', 'worked with', 'image', 'images'], ['agent', 'asked', 'helper', 'helpers'], ['memory', 'used memory', '', '']];
@@ -170,21 +171,47 @@ function ReasoningTrail({ steps, now, running, open, onToggle }) {
 }
 
 /** A reply's work: thinking, narration, tool steps and permission decisions. */
-export default function ActivityTimeline({ message, streaming = false, providerName = 'The AI', onLink, onFollowupCancel,onQuestionAnswer,onQuestionContinue,onOpenBoard }) {
+export default function ActivityTimeline({ message, streaming = false, providerName = 'The AI', onLink, onFollowupCancel,onQuestionAnswer,onQuestionContinue,onOpenBoard,jumpTarget = null }) {
   const steps = Array.isArray(message?.activity) ? message.activity : [];
   const running = streaming && !message?.finishedAt;
   const now = useNow(running);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [standardOpen, setStandardOpen] = useState(false);
+  const [revealedStepId, setRevealedStepId] = useState(null);
   const [advancedCotOpen, setAdvancedCotOpen] = useState(true);
   const [standardCotOpen, setStandardCotOpen] = useState(false);
   const detailId = useId();
   const standard = useStandardView();
   const diagnostics = useDiagnosticsView();
-  if (!steps.length && !running) return diagnostics&&message.contextMetrics?<DiagnosticInspector message={message}/>:null;
   const quietLive = standard && running;
   const {updates, details, recovered, progress} = activityVisibility(message, {standard, running});
   const canReview = !standard || !running && details.length > 0;
+  useEffect(() => {
+    setRevealedStepId(null);
+  }, [message?.id]);
+  useEffect(() => {
+    if (!jumpTarget?.id) return;
+    if (jumpTarget.kind === 'step') {
+      const inDetails = details.some(step => step.id === jumpTarget.id);
+      if (inDetails) {
+        if (canReview) {
+          if (standard) setStandardOpen(true);
+          else setAdvancedOpen(true);
+        } else {
+          setRevealedStepId(jumpTarget.id);
+        }
+      }
+    }
+  }, [jumpTarget?.seq, jumpTarget?.id, jumpTarget?.kind, canReview, standard]);
+  if (!steps.length && !running) return diagnostics&&message.contextMetrics?<DiagnosticInspector message={message}/>:null;
+  const visibleUpdates = (!canReview && revealedStepId && !updates.some(step => step.id === revealedStepId))
+    ? (() => {
+        const extra = steps.find(step => step.id === revealedStepId);
+        if (!extra) return updates;
+        const included = new Set([...updates.map(s => s.id), extra.id]);
+        return steps.filter(step => included.has(step.id));
+      })()
+    : updates;
   const expanded = canReview && (standard ? standardOpen : advancedOpen);
   const toggleDetails = () => (standard ? setStandardOpen : setAdvancedOpen)(value => !value);
   const canShowThinking = !quietLive && steps.some(step => step.kind === 'thinking' && (step.text?.trim() || step.status === 'running'));
@@ -214,7 +241,7 @@ export default function ActivityTimeline({ message, streaming = false, providerN
   if (plain && !needsAttention) parts.unshift(`took ${formatDuration(total) || 'a moment'}`);
   const renderUpdate = step => step.kind === 'followup' ? <li key={step.id} data-followup-step-id={step.followupId} className="activity-step followup-step">{message.followups?.find(item => item.id === step.followupId) && <FollowupCard item={message.followups.find(item => item.id === step.followupId)} onLink={onLink} onCancel={onFollowupCancel}/>}</li>
     : step.kind==='question'?<li key={step.id} data-question-step-id={step.questionId} className="activity-step question-step">{message.questions?.find(item=>item.id===step.questionId)&&<QuestionCard group={message.questions.find(item=>item.id===step.questionId)} onAnswer={onQuestionAnswer} onContinue={onQuestionContinue}/>}</li>
-    : step.kind==='brief'?(()=>{const item=message.taskBrief?.highlights?.find(entry=>entry.id===step.highlightId);const title=item?.title||step.title||'Highlight';return <li key={step.id} data-brief-id={step.highlightId} className="activity-step brief-step"><span className="step-icon"><Eye size={13}/></span><div className="step-main"><div className="brief-callout"><div className="brief-callout-main"><strong>{title}</strong>{item?.detail&&<p>{item.detail}</p>}</div><div className="brief-callout-actions">{item?.path&&onLink&&<button type="button" className="tb-mini" title={item.path} onClick={()=>onLink(item.path)}><FolderOpen size={12}/><span>File</span></button>}{onOpenBoard&&<button type="button" className="tb-mini accent" onClick={onOpenBoard}>Open board</button>}</div></div></div></li>;})()
+    : step.kind==='brief'?(()=>{const item=message.taskBrief?.highlights?.find(entry=>entry.id===step.highlightId);const title=item?.title||step.title||'Highlight';const itemPath=item?.path?(normalizeLocalFileLink(item.path)||item.path):'';return <li key={step.id} data-brief-id={step.highlightId} className="activity-step brief-step"><span className="step-icon"><Eye size={13}/></span><div className="step-main"><div className="brief-callout"><div className="brief-callout-main"><strong>{title}</strong>{item?.detail&&<p>{item.detail}</p>}</div><div className="brief-callout-actions">{itemPath&&onLink&&<button type="button" className="tb-mini" title={itemPath} onClick={()=>onLink(itemPath)}><FolderOpen size={12}/><span>File</span></button>}{onOpenBoard&&<button type="button" className="tb-mini accent" onClick={onOpenBoard}>Open board</button>}</div></div></div></li>;})()
     : step.kind==='reroute'?<NativeActivity key={step.id} step={step}/>
     : step.kind === 'tool' ? <li key={step.id} className={`activity-step status status-${toolActivityState(step)}`}>
       <span className="step-icon"><CircleAlert size={14}/></span>
@@ -224,8 +251,8 @@ export default function ActivityTimeline({ message, streaming = false, providerN
       </div>
     </li>
     : step === progress?.step ? <li key={step.id} data-step-id={step.id} className="activity-step activity-progress"><p role="status">{progress.text}</p></li>
-    : step.kind === 'note' ? <li key={step.id} data-step-id={step.id} className="activity-step note"><span className="step-icon"><span className="note-dot" /></span><div className="step-main note-text"><AssistantText text={step.text} message={message} stepId={step.id} onLink={onLink} onAnswer={onQuestionAnswer} /></div></li>
-    : <li key={step.id} className={`activity-step status status-${step.status}`}><span className="step-icon"><ShieldCheck size={14} /></span><div className="step-main"><p className="step-permission">{step.text}</p></div></li>;
+    : step.kind === 'note' ? (typeof step.text === 'string' && step.text.trim() ? <li key={step.id} data-step-id={step.id} className="activity-step note"><span className="step-icon"><span className="note-dot" /></span><div className="step-main note-text"><AssistantText text={step.text} message={message} stepId={step.id} onLink={onLink} onAnswer={onQuestionAnswer} /></div></li> : null)
+    : (typeof step.text === 'string' && step.text.trim() ? <li key={step.id} className={`activity-step status status-${step.status}`}><span className="step-icon"><ShieldCheck size={14} /></span><div className="step-main"><p className="step-permission">{step.text}</p></div></li> : null);
   const header = <>
     {running ? <span className="activity-pulse" aria-hidden="true" /> : needsAttention ? <CircleAlert size={14} className="activity-warning" aria-label="Work has recorded problems" /> : <Check size={14} className="activity-done" />}
     <span className="activity-title">{head}</span>
@@ -241,8 +268,8 @@ export default function ActivityTimeline({ message, streaming = false, providerN
     </div>
     {!!nativeSummary.length && <div className="activity-native-summary" aria-label="Provider work summary">{nativeSummary.map((text,index)=><span key={index}>{text}</span>)}</div>}
     {showCotPanel && <ReasoningTrail steps={steps} now={now} running={running} open={cotOpen} onToggle={toggleCot} />}
-    {!!updates.length && <ol className="activity-steps activity-updates" aria-label="Progress updates">
-      {updates.map(renderUpdate)}
+    {!!visibleUpdates.length && <ol className="activity-steps activity-updates" aria-label="Progress updates">
+      {visibleUpdates.map(renderUpdate)}
     </ol>}
     {expanded && <ol id={detailId} className="activity-steps activity-work-details" aria-label="Commands, plans and provider details">
       {details.map(step => {

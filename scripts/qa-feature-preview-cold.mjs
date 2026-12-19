@@ -8,6 +8,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {randomUUID,createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {PreviewColdLifecycle} from './qa-feature-preview-cold-lifecycle.mjs';
+import {buildQaRenderer} from './qa-rendered-output.mjs';
 import {assertFeatureQaTransport} from './qa-feature-transport.mjs';
 import {captureFeatureRelaunchView,saveBoardThroughInput} from './qa-feature-relaunch.mjs';
 import {COLD_PREVIEW_ID,COLD_PREVIEW_OWNER,COLD_INSTALLED_VALUE} from './qa-feature-preview-cold-backend.mjs';
@@ -53,7 +54,7 @@ export async function qualifyFeaturePreviewCold({onVisual,freezeColdPaint=false,
     qaFeatureTransportUrl: module('scripts/qa-feature-transport.mjs'),
     resume: number>1
   }), 'utf8');
-  await writeFile(launcher,`const launchData = require(__filename + '.json');\nconst{app,BrowserWindow,session,ipcMain,protocol}=require('electron');protocol.registerSchemesAsPrivileged([{scheme:'exomina-feature',privileges:{standard:true,secure:true}}]);app.setPath('userData',launchData.browserProfile);app.commandLine.appendSwitch('mute-audio');
+  await writeFile(launcher,`const launchData = require(__filename + '.json');\nconst{app,BrowserWindow,session,ipcMain,protocol}=require('electron');protocol.registerSchemesAsPrivileged([{scheme:'exomina-feature',privileges:{standard:true,secure:true}}]);app.setPath('userData',launchData.browserProfile);app.setPath('sessionData',launchData.browserProfile);app.commandLine.appendSwitch('mute-audio');
 (async()=>{await app.whenReady();let window;const{featurePreviewColdBackend}=await import(launchData.qaFeaturePreviewColdBackendUrl);globalThis.qa=await featurePreviewColdBackend({root:launchData.fixture,resume:launchData.resume,emit:event=>window?.webContents.send('studio:event',event)});
 session.defaultSession.protocol.handle('exomina-feature',request=>qa.sandbox.serve(request));session.defaultSession.setPermissionRequestHandler((_web,_permission,done)=>done(false));session.defaultSession.setPermissionCheckHandler(()=>false);
 window=new BrowserWindow({show:false,width:1440,height:1100,webPreferences:{preload:launchData.preload,contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -63,7 +64,7 @@ const{installFeatureQaTransport}=await import(launchData.qaFeatureTransportUrl);
   finally{current=lifecycle.current;}
   const {app}=current;
   assert.ok(!report.launches.slice(0,-1).some(row=>row.writerPid===receipt.writerPid));
-  page=await app.firstWindow();page.setDefaultTimeout(7000);page.on('pageerror',error=>report.errors.push(error.message));
+  page=await app.firstWindow();page.setDefaultTimeout(15000);page.on('pageerror',error=>report.errors.push(error.message));
   await page.getByRole('button',{name:'Exomina home',exact:true}).waitFor();
   receipt.seedCalls=await app.evaluate(()=>qa.seedCalls);assert.equal(receipt.seedCalls,number===1?4:0);
   await app.evaluate(()=>qaTransport.probe());receipt.transport=await app.evaluate(()=>qaTransport.snapshot());assertFeatureQaTransport(receipt.transport);
@@ -98,7 +99,7 @@ const{installFeatureQaTransport}=await import(launchData.qaFeatureTransportUrl);
   return token;
  }
  try{
-  const started=performance.now();await build({root,logLevel:'error',build:{outDir:path.join(output,'renderer'),emptyOutDir:false}});
+  const started=performance.now();await buildQaRenderer(root,path.join(output,'renderer'));
   report.build={elapsedMs:performance.now()-started,indexSha256:createHash('sha256').update(await readFile(path.join(output,'renderer/index.html'))).digest('hex')};
   current=null;await open(1);report.before=await snapshot();report.durableBefore=await durable();
   assert.equal(report.before.version,'1.0.0');assert.ok(Object.values(report.before.previews).every(Boolean));

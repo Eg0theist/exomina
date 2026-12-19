@@ -71,6 +71,7 @@ export default function useChatScroll({ scrollRef, stickRef, viewKey, openEpoch,
   const trace = useRef(null);
   const reporter = useRef(report);
   const anchor = useRef(null);
+  const jumpGuard = useRef(0);
   searching.current = searchQuery;
   reporter.current = report;
   useLayoutEffect(() => {
@@ -135,7 +136,10 @@ export default function useChatScroll({ scrollRef, stickRef, viewKey, openEpoch,
     if (pendingHit.current || searching.current) { anchor.current = null; opening?.note('scroll-ignored', { pendingHit: !!pendingHit.current, searching: !!searching.current }); return; }
     if (el !== scrollRef.current) return;
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight, wasStuck = stickRef.current;
-    if (!stickRef.current || performance.now() < interaction.current) stickRef.current = gap <= 48;
+    if (!stickRef.current && performance.now() < jumpGuard.current && performance.now() >= interaction.current) {
+      // Keep an intentional programmatic jump unpinned even if it lands near the bottom.
+      stickRef.current = false;
+    } else if (!stickRef.current || performance.now() < interaction.current) stickRef.current = gap <= 48;
     // Native focus restoration and other programmatic scrolls can happen after
     // the opening layout has settled, without another resize or mutation.
     else if (gap > 1) el.scrollTop = el.scrollHeight;
@@ -144,7 +148,19 @@ export default function useChatScroll({ scrollRef, stickRef, viewKey, openEpoch,
   }, []);
   /** Lets the app record its own deliberate moves (search hits, Top/Bottom) in the opening trace. */
   const note = useCallback((kind, extra) => { if (trace.current?.active()) trace.current.note(kind, extra); }, []);
+  const scrollTo = useCallback((top, { stick = false, kind = 'jump' } = {}) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const clamped = Math.max(0, Math.min(top, Math.max(0, el.scrollHeight - el.clientHeight)));
+    if (trace.current?.active()) trace.current.user(kind);
+    stickRef.current = stick;
+    interaction.current = 0;
+    jumpGuard.current = stick ? 0 : performance.now() + 300;
+    el.scrollTop = clamped;
+    anchor.current = stick ? null : captureAnchor(el);
+  }, []);
   onScroll.note = note;
+  onScroll.scrollTo = scrollTo;
   onScroll.user = useCallback(kind => { if (trace.current?.active()) trace.current.user(kind); }, []);
   return onScroll;
 }

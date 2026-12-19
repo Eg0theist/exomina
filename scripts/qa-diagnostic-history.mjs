@@ -6,7 +6,7 @@ import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {buildQaRenderer, createRenderedQaOutput} from './qa-rendered-output.mjs';
+import {buildQaRenderer, createRenderedQaOutput, QA_HEADLESS_LAUNCHER_GUARD} from './qa-rendered-output.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 
 export async function qualifyDiagnosticHistory(){
@@ -14,7 +14,7 @@ export async function qualifyDiagnosticHistory(){
   'exomina-diagnostic-history-'
  );
  const report={output,checks:{},errors:[],screens:[],scope:'Production-built DiagnosticInspector and ActivityTimeline with production preload/windowMessage/stepDetails; isolated hidden Electron and synthetic IPC. No production main, accounts, providers, network or installed acceptance.'};
- let app,page;
+ let app,page,stderr='';
  const capture=async name=>{
   const file=path.join(output,name+'.jpg'),bytes=await page.screenshot({type:'jpeg',quality:55});
   await writeFile(file,bytes);report.screens.push({name,file,sha256:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length,text:await page.locator('main').innerText()});
@@ -64,8 +64,9 @@ export async function qualifyDiagnosticHistory(){
   await mkdir(profile);
   const launcher = path.join(scratch, 'launcher.cjs');
   const backend = pathToFileURL(path.join(root, 'scripts/qa-diagnostic-history-backend.mjs')).href;
-  await writeFile(launcher,`const {app,BrowserWindow,ipcMain,session}=require('electron');
+  await writeFile(launcher,`${QA_HEADLESS_LAUNCHER_GUARD}\nconst {app,BrowserWindow,ipcMain,session}=require('electron');
 app.setPath('userData',${JSON.stringify(profile)});
+app.setPath('sessionData',${JSON.stringify(profile)});
 app.commandLine.appendSwitch('mute-audio');
 app.whenReady().then(async () => {
  const {diagnosticHistoryBackend} = await import(${JSON.stringify(backend)});
@@ -101,6 +102,7 @@ app.whenReady().then(async () => {
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
   for(const key of Object.keys(env))if(/token|secret|password|api_?key|credential|authorization/i.test(key))delete env[key];
   app=await electron.launch({args:[launcher],cwd:root,env,timeout:20000});
+  app.process().stderr?.on('data',chunk=>{stderr=(stderr+chunk.toString()).slice(-8000);});
   page=await app.firstWindow();page.setDefaultTimeout(7000);page.on('pageerror',error=>report.errors.push(error.message));
   await page.getByRole('heading',{name:'Recorded history',exact:true}).waitFor();
   const diagnostic=page.getByRole('region',{name:'Diagnostics comparison',exact:true});
@@ -221,6 +223,7 @@ app.whenReady().then(async () => {
     report.closeError = error.stack;
    }
   }
+  if (stderr.trim()) report.stderr = stderr;
   await finish(report);
  }
  return report;

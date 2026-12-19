@@ -67,7 +67,8 @@ export async function dictationFixture(t, {outcomes = [], text = 'Existing typed
     window: {isVisible: () => !f.hidden, isMinimized: () => false},
     clientScoped: id => id === 'client-chat', clientScopes: {binding: (_kind, id) => id === 'client-project'},
     voice: {stop: () => ({stopped: false}), start: () => assert.fail('device speech not used')},
-    realtimeVoice: {stop: async () => {}}, localDictation: service,
+    realtimeVoice: {stop: async () => {}},
+    openAiLiveVoice: {stop: async () => {}}, geminiLiveVoice: {stop: async () => {}}, antigravityVoice: {stop: async () => {}}, localDictation: service,
   };
   vm.createContext(dispatch);
   vm.runInContext('async function invoke(method,payload={}){switch(method){' + main.slice(from, to) + main.slice(stopFrom, stopTo) + 'default:throw Error("Unexpected method: "+method);}}', dispatch);
@@ -122,7 +123,8 @@ export async function dictationFixture(t, {outcomes = [], text = 'Existing typed
 }
 
 export function recoveryToolbar(state) {
-  const toolbar = controls.slice(controls.indexOf('if (voice.active) return'), controls.indexOf('  return <div className="voice-controls"'));
+  const start = controls.indexOf('if (voice.active) return');
+  const toolbar = controls.slice(start, controls.indexOf('  return <div className="voice-controls"', start));
   const retry = toolbar.match(/\{([^{}]+)&&<button[^>]+onClick=\{voice.finishDictation\}>Retry transcription<\/button>/);
   const discard = toolbar.match(/aria-label=\{([^{}]+)\} onClick=\{voice.stop\}/);
   const label = toolbar.match(/<span>\{([^{}]+)\}<\/span>/);

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, FileText, Sparkles } from 'lucide-react';
 import './hud.css';
 
 const HUD_KEY = 'exomina.hudHidden';
@@ -34,6 +34,29 @@ export function HudToggle({ hidden, onToggle }) {
   const label = hidden ? 'Show HUD' : 'Hide HUD';
   const Icon = hidden ? Eye : EyeOff;
   return <button type="button" className="icon-button hud-toggle" aria-label={label} aria-pressed={hidden} title={`${label} (Ctrl+Shift+H)`} onClick={onToggle}><Icon size={16} /></button>;
+}
+
+export function HudActivityToggles({ showUpdates = false, showCot = false, onToggleUpdates, onToggleCot }) {
+  return <div className="hud-activity-toggles" role="group" aria-label="Show updates and reasoning while HUD is hidden">
+    <button
+      type="button"
+      className={`hud-pill ${showUpdates ? 'is-on' : ''}`}
+      aria-pressed={showUpdates}
+      title={showUpdates ? 'Hide progress updates in Hide HUD mode' : 'Show progress updates while HUD is hidden'}
+      onClick={onToggleUpdates}
+    >
+      <FileText size={13} aria-hidden="true" /><span>Updates</span>
+    </button>
+    <button
+      type="button"
+      className={`hud-pill ${showCot ? 'is-on' : ''}`}
+      aria-pressed={showCot}
+      title={showCot ? 'Hide chain-of-thought reasoning in Hide HUD mode' : 'Show chain-of-thought reasoning while HUD is hidden'}
+      onClick={onToggleCot}
+    >
+      <Sparkles size={13} aria-hidden="true" /><span>Reasoning</span>
+    </button>
+  </div>;
 }
 
 export function HudPulse({ label }) {

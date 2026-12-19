@@ -69,7 +69,7 @@ test('exact project budget keeps the complete boundary file and avoids later con
 
 for(const [name,bytes,reason] of [
  ['invalid.txt',Buffer.from([0x61,0xc3,0x28,0x62]),'invalid-utf8'],
- ['nul.txt',Buffer.from('PREFIX\0BINARY_PAYLOAD'),'binary-content'],
+ ['null-byte.txt',Buffer.from('PREFIX\0BINARY_PAYLOAD'),'binary-content'],
  ['utf16.txt',Buffer.from('SYNTHETIC_UTF16','utf16le'),'binary-content'],
 ])test('project '+name+' stays a reference with an explicit reason: '+reason,async t=>{
  const f=await fixture(t,{[name]:bytes,'valid.txt':'VALID_FACT'}),context=await f.read(),entries=records(context);

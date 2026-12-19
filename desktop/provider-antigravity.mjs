@@ -8,7 +8,13 @@ import { runtimeError } from './provider-acp.mjs';
 import { loginOutput, loginCode } from './provider-auth.mjs';
 import { usageExhausted } from './model-preferences.mjs';
 import { antigravityToolLease } from './antigravity-tools.mjs';
-import { runAntigravityAcp, resolveAcpModelSelection } from './antigravity-acp.mjs';
+import {
+  runAntigravityAcp,
+  resolveAcpModelSelection,
+  isAntigravityInlineMediaBudgetReply,
+  isAntigravityInlineMediaBudgetText,
+  createInlineMediaBudgetError,
+} from './antigravity-acp.mjs';
 export { resolveAcpModelSelection };
 import { prepareAntigravityProfile, acquireAntigravityTurn, acquireAntigravityStart, antigravityEnvironment, resetAntigravityProfile, antigravityLaneId, antigravityLaneSession, parseAntigravitySession, antigravityLaneExists, antigravityLaneBusy, removeAntigravityLane, markAntigravitySetupDone, antigravityTlsSwitchRefused } from './antigravity-profile.mjs';
 import {
@@ -33,6 +39,17 @@ export function parseAntigravityModels(text) {
   for (const line of String(text || '').split(/\r?\n/)) {
     const match = /^\s*([a-z0-9][a-z0-9._-]*)(?:\t\s*|\s{2,})(\S.*?)\s*$/i.exec(line);
     if (match && !models.some(model => model.id === match[1])) models.push({ id: match[1], label: match[2] });
+  }
+  return models;
+}
+
+export function parseAntigravityAcpModels(availableModels) {
+  const models = [];
+  for (const entry of Array.isArray(availableModels) ? availableModels : []) {
+    const id = typeof entry?.modelId === 'string' ? entry.modelId.trim() : '';
+    if (!id || models.some(model => model.id === id)) continue;
+    const label = typeof entry?.name === 'string' && entry.name.trim() ? entry.name.trim() : id;
+    models.push({ id, label });
   }
   return models;
 }
@@ -312,7 +329,7 @@ function antigravityMessageContent(options, tools) {
 export class AntigravityProvider {
   constructor(manager, { executablePath, spawnImpl, loginSpawnImpl, transport = 'stream-json', signInPollMs = SIGN_IN_POLL_MS, signInStartMs = SIGN_IN_START_MS, signInLimitMs = SIGN_IN_LIMIT_MS, signInCodeConfirmMs = SIGN_IN_CODE_CONFIRM_MS, signOutPollMs = SIGN_OUT_POLL_MS, signOutLimitMs = SIGN_OUT_LIMIT_MS, signOutSettleMs = SIGN_OUT_SETTLE_MS, signOutTypeByMs = SIGN_OUT_TYPE_BY_MS, signOutEnterMs = SIGN_OUT_ENTER_MS, updateEveryMs = ANTIGRAVITY_UPDATE_EVERY_MS, launchStallMs = ANTIGRAVITY_LAUNCH_STALL_MS, slowStartMs = ANTIGRAVITY_SLOW_START_MS, now = Date.now } = {}) {
     Object.assign(this, { manager, executablePath, spawnImpl: spawnImpl || manager.spawnImpl || spawn, loginSpawnImpl, transport, signInPollMs, signInStartMs, signInLimitMs, signInCodeConfirmMs, signOutPollMs, signOutLimitMs, signOutSettleMs, signOutTypeByMs, signOutEnterMs, updateEveryMs, launchStallMs, slowStartMs, now });
-    this.children = new Set(); this.closed = false; this.models = null; this.signIn = null;
+    this.children = new Set(); this.closed = false; this.models = null; this.catalogSignature = ''; this.signIn = null;
     this.updateCheckedAt = -Infinity; this.updating = null; this.lastUpdate = null;
     // Launches carry Go's classic-TLS switch until a CLI refuses it (see antigravityEnvironment).
     this.classicTls = true;
@@ -419,13 +436,40 @@ export class AntigravityProvider {
     this.updating = this.command(executable, ['update'], ANTIGRAVITY_UPDATE_TIMEOUT_MS)
       .then(result => ({ at, code: result.code, text: String(result.stdout || result.stderr || '').trim().slice(-500) }),
         error => ({ at, code: null, text: String(error?.message || error).slice(0, 500) }))
-      .then(outcome => { this.lastUpdate = outcome; this.updating = null; return outcome; });
+      .then(outcome => {
+        this.lastUpdate = outcome;
+        this.updating = null;
+        if (outcome.code === 0) {
+          this.models = null;
+          this.catalogSignature = '';
+          this.manager.modelCache?.delete('antigravity');
+          this.manager.emit?.({ type: 'models.changed', provider: 'antigravity' });
+        }
+        return outcome;
+      });
     return this.updating;
+  }
+  syncAcpModels(availableModels) {
+    const raw = parseAntigravityAcpModels(availableModels);
+    if (!raw.length) return null;
+    const grouped = groupAntigravityModels(raw).map(model => ({ ...model, supportsImages: false, supportsImageAttachments: true }));
+    const signature = JSON.stringify(grouped.map(m => [m.id, m.label, (m.efforts || []).map(e => e.id), m.defaultEffort]));
+    this.models = raw;
+    this.manager.modelCache?.set('antigravity', { time: this.now(), models: grouped });
+    if (signature !== this.catalogSignature) {
+      this.catalogSignature = signature;
+      this.manager.emit?.({ type: 'models.changed', provider: 'antigravity', models: grouped });
+    }
+    return grouped;
   }
   async modelOptions() {
     const { models } = await this.readModels();
     if (models.length) this.models = models;
-    return groupAntigravityModels(models).map(model => ({ ...model, supportsImages: false, supportsImageAttachments: true }));
+    const grouped = groupAntigravityModels(models).map(model => ({ ...model, supportsImages: false, supportsImageAttachments: true }));
+    if (grouped.length) {
+      this.catalogSignature = JSON.stringify(grouped.map(m => [m.id, m.label, (m.efforts || []).map(e => e.id), m.defaultEffort]));
+    }
+    return grouped;
   }
   async disconnect() {
     await this.manager.prepare();
@@ -803,11 +847,26 @@ export class AntigravityProvider {
       if (final?.status !== 'SUCCESS' || final?.error || (code != null && code !== 0) || exitSignal) {
         // A small message reads as delivered when a refusing runtime exits, so there is no retry; the next launch leaves the switch out.
         if (!final) { await lastWords(); this.tlsSwitchRefused(stderr, stray); }
+        const redactedError = final?.error ? redact(typeof final.error === 'string' ? final.error : final.error.message || JSON.stringify(final.error)) : '';
+        const redactedStderr = redact(stderr), redactedStray = redact(stray);
+        if (isAntigravityInlineMediaBudgetText(redactedError) || isAntigravityInlineMediaBudgetText(redactedStderr) || isAntigravityInlineMediaBudgetText(redactedStray)) {
+          throw createInlineMediaBudgetError(
+            [redactedError, redactedStderr, redactedStray].find(isAntigravityInlineMediaBudgetText),
+            { hadTool: Boolean(state.hadTool), hadSession: Boolean(resume) }
+          );
+        }
         if (final?.error) throw new Error(antigravityError(final.error));
-        const { known, said } = antigravityExplanation(redact(stderr), redact(stray));
+        const { known, said } = antigravityExplanation(redactedStderr, redactedStray);
         throw new Error(known || said || (exitSignal ? `Antigravity CLI stopped by signal ${exitSignal}.` : `Antigravity CLI exited with code ${code}.`));
       }
       const response = typeof final.response === 'string' ? final.response : '';
+      if (isAntigravityInlineMediaBudgetReply(state.replyText) || (!state.replyText && isAntigravityInlineMediaBudgetReply(response))) {
+        throw createInlineMediaBudgetError(state.replyText || response, {
+          hadTool: Boolean(state.hadTool),
+          hadSession: Boolean(resume),
+          streamedErrorText: state.replyText || '',
+        });
+      }
       let text = state.replyText || '';
       if (!state.text && response) {
         this.manager.delta(state, response);

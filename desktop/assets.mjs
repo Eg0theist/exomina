@@ -24,6 +24,34 @@ function bytesOf(value){
   if(value.byteLength>MAX_ASSET_BYTES)throw Error('Image exceeds the 20 MiB limit.');return Buffer.from(value);
 }
 function dimensions(width,height){if(!width||!height||width>32768||height>32768||width*height>100000000)throw Error('Image dimensions exceed the supported limit.');}
+const PNG_SIGNATURE=Buffer.from([137,80,78,71,13,10,26,10]);
+const PNG_IEND_CRC=0xae426082;
+const PNG_CHUNK_TYPE=/^[A-Za-z]{4}$/;
+function inspectPngBytes(bytes,{allowTrailingBytes=false}={}){
+  if(bytes.readUInt32BE(8)!==13||bytes.toString('ascii',12,16)!=='IHDR')throw Error('Malformed PNG image header.');
+  dimensions(bytes.readUInt32BE(16),bytes.readUInt32BE(20));
+  let offset=8,data=false,end=false;
+  while(offset+12<=bytes.length){
+    const length=bytes.readUInt32BE(offset),type=bytes.toString('ascii',offset+4,offset+8);
+    if(!PNG_CHUNK_TYPE.test(type))throw Error('Malformed PNG chunk type.');
+    if(length>bytes.length-offset-12)throw Error('Truncated PNG image.');
+    if(type==='IDAT')data=true;
+    const chunkEnd=offset+length+12;
+    if(type==='IEND'){
+      if(length)throw Error('Malformed PNG image ending.');
+      if(chunkEnd!==bytes.length&&(!allowTrailingBytes||bytes.readUInt32BE(offset+8)!==PNG_IEND_CRC)){
+        throw Error('Malformed PNG image ending.');
+      }
+      offset=chunkEnd;end=true;break;
+    }
+    offset=chunkEnd;
+  }
+  if(!data||!end)throw Error('Incomplete PNG image.');
+  const trailingBytes=bytes.length-offset;
+  let clean=bytes;
+  if(trailingBytes>0){clean=Buffer.allocUnsafeSlow(offset);bytes.copy(clean,0,0,offset);}
+  return {mimeType:'image/png',bytes:clean,trailingBytes};
+}
 /** Validate a supported media container in a Buffer. */
 export function assetMimeType(bytes) {
   if (!bytes.length || bytes.length > MAX_ASSET_BYTES) {
@@ -34,10 +62,8 @@ export function assetMimeType(bytes) {
     while(offset+8<=bytes.length){let size=bytes.readUInt32BE(offset),header=8;const type=bytes.toString('ascii',offset+4,offset+8);if(size===1){if(offset+16>bytes.length)throw Error('Truncated MP4 box.');const large=bytes.readBigUInt64BE(offset+8);if(large>BigInt(bytes.length))throw Error('Truncated MP4 box.');size=Number(large);header=16;}else if(size===0)size=bytes.length-offset;if(size<header||size>bytes.length-offset)throw Error('Truncated MP4 video.');if(type==='ftyp'){if(size<16)throw Error('Malformed MP4 header.');brand=true;}if(type==='moov')movie=true;if(type==='mdat'&&size>header)media=true;offset+=size;}
     if(offset!==bytes.length||!brand||!movie||!media)throw Error('Incomplete MP4 video.');return 'video/mp4';
   }
-  if(bytes.length>=33&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))){
-    if(bytes.readUInt32BE(8)!==13||bytes.toString('ascii',12,16)!=='IHDR')throw Error('Malformed PNG image header.');dimensions(bytes.readUInt32BE(16),bytes.readUInt32BE(20));
-    let offset=8,data=false,end=false;while(offset+12<=bytes.length){const length=bytes.readUInt32BE(offset),type=bytes.toString('ascii',offset+4,offset+8);if(length>bytes.length-offset-12)throw Error('Truncated PNG image.');if(type==='IDAT')data=true;offset+=length+12;if(type==='IEND'){if(length||offset!==bytes.length)throw Error('Malformed PNG image ending.');end=true;break;}}
-    if(!data||!end)throw Error('Incomplete PNG image.');return 'image/png';
+  if(bytes.length>=33&&bytes.subarray(0,8).equals(PNG_SIGNATURE)){
+    return inspectPngBytes(bytes,{allowTrailingBytes:false}).mimeType;
   }
   if(bytes.length>=12&&bytes.readUInt16BE(0)===0xffd8){
     if(bytes.readUInt16BE(bytes.length-2)!==0xffd9)throw Error('Truncated JPEG image.');let offset=2,frame=false,scan=false;
@@ -50,6 +76,19 @@ export function assetMimeType(bytes) {
     if(!image||offset!==bytes.length)throw Error('Unsupported or incomplete WebP image.');return 'image/webp';
   }
   throw Error('Only PNG, JPEG and WebP images or MP4 videos are supported.');
+}
+/** Validate a local image file buffer, safely trimming post-IEND padding on
+ * PNG files after verifying the zero-length IEND chunk and its canonical CRC. */
+export function normalizeLocalImageBytes(input) {
+  if(!Buffer.isBuffer(input)&&!(input instanceof Uint8Array))throw Error('Image data must be a byte buffer.');
+  const bytes=Buffer.isBuffer(input)?input:Buffer.from(input);
+  if(!bytes.length||bytes.length>MAX_ASSET_BYTES){
+    throw Error('Image must contain between 1 byte and 20 MiB of data.');
+  }
+  if(bytes.length>=33&&bytes.subarray(0,8).equals(PNG_SIGNATURE)){
+    return inspectPngBytes(bytes,{allowTrailingBytes:true});
+  }
+  return {mimeType:assetMimeType(bytes),bytes,trailingBytes:0};
 }
 function assetMetadata(bytes, {mimeType, id, sha256, bytes: expectedBytes} = {}) {
   const actualMime = assetMimeType(bytes);

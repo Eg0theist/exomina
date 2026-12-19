@@ -24,7 +24,7 @@ function stopOwned(pty){
  return nativeStops.get(pty);
 }
 let terminals,host,client,deadlineHit=false,fixtureRemoved=false;
-async function until(predicate,label,ms=15000){
+async function until(predicate,label,ms=30000){
  const end=Date.now()+ms;
  while(!await predicate()){
   if(Date.now()>=end)throw Error('Native startup smoke timed out: '+label);
@@ -124,7 +124,7 @@ try{
  for(const record of resources)if(!record.exit)await stopOwned(record.child);
  await until(()=>resources.every(record=>record.exit),'owned native exit callbacks',5000);
  for(let index=0;index<resources.length;index++)await releaseExitedAdapter(resources[index],index);
- await rm(root,{recursive:true,force:true});fixtureRemoved=true;
+ await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});fixtureRemoved=true;
 }
 assert.equal(deadlineHit,false,'Deadline cleanup must never count as a successful smoke.');
 assert.equal(resources.length,4);

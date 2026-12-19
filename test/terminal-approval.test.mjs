@@ -37,7 +37,7 @@ async function hostApprovalFixture(t, permissionMode = 'ask', { privatePathGuard
   assert.ok(start >= 0 && end > start, 'desktop approval coordinator remains discoverable');
   const settings = { permissionMode, permissionRules: [] }, approvals = new Map();
   const policy = new PermissionPolicy({ getSettings: () => settings });
-  const context = { settings, approvals, policy, normalizeRule, suggestRule,featureDisabled, approveRunWorkspace, approvalWindowMs, privatePathGuard, hub: null, createHash, randomUUID, setTimeout, clearTimeout,
+  const context = { settings, approvals, policy, normalizeRule, suggestRule,featureDisabled, approveRunWorkspace, approvalWindowMs, privatePathGuard, assist: null, hub: null, createHash, randomUUID, setTimeout, clearTimeout,
     toolContext: { getStore: () => undefined }, nativeScopeLive: () => true,
     active: new Map([['chat', {}]]), store: { state: { settings, conversations: [{ id: 'chat' }] }, save: async () => {} },
     emit: () => {}, getProvider: () => ({ name: 'Synthetic provider' }), explainAction: () => ({}),

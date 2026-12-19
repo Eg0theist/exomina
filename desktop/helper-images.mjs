@@ -1,4 +1,4 @@
-import { MAX_ASSET_BYTES, validateImageAsset } from './assets.mjs';
+import { MAX_ASSET_BYTES, normalizeLocalImageBytes, validateImageAsset } from './assets.mjs';
 import { readWorkspaceInput } from './workspace-file-input.mjs';
 
 /** Called only after the helper's task, context and image references are approved. */
@@ -16,7 +16,8 @@ export async function readHelperImages({ image_ids = [], image_paths = [] }, { a
     add(image);
   }
   for (const imagePath of image_paths) {
-    const {bytes:buffer} = await readWorkspaceInput(imagePath,{resolveTarget,maxBytes:MAX_ASSET_BYTES-total});
+    const {bytes:raw} = await readWorkspaceInput(imagePath,{resolveTarget,maxBytes:MAX_ASSET_BYTES-total});
+    const {bytes:buffer} = normalizeLocalImageBytes(raw);
     const { metadata } = validateImageAsset(buffer);
     add({ ...metadata, dataBase64: buffer.toString('base64') });
   }

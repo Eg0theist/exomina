@@ -237,13 +237,14 @@ function MessageImage({ attachment, index, itemKey, onAnnotate, onMediaReady, on
   </figure>;
 }
 
-export default function MessageImages({ attachments, onAnnotate, onLightboxChange }) {
+export default function MessageImages({ attachments, onAnnotate, onLightboxChange, layout = 'default' }) {
   const mediaItems = Array.isArray(attachments)
     ? attachments.filter(item => ['image', 'video'].includes(item?.kind)).map((attachment, index) => ({ attachment, index, key: `${attachment.id || 'idx'}-${index}` }))
     : [];
   const imageItems = mediaItems.filter(item => item.attachment.kind === 'image');
   const [mediaMap, setMediaMap] = useState({});
   const [activeKey, setActiveKey] = useState(null);
+  const [railCollapsed, setRailCollapsed] = useState(false);
   const activeIndex = activeKey ? imageItems.findIndex(item => item.key === activeKey) : -1;
   const lightboxOpen = activeIndex >= 0 && Boolean(mediaMap[activeKey]?.url);
 
@@ -274,8 +275,9 @@ export default function MessageImages({ attachments, onAnnotate, onLightboxChang
   }, [imageItems]);
 
   if (!mediaItems.length) return null;
-  return <>
-    <div className="message-images">
+  const isRail = layout === 'rail';
+  const gallery = (
+    <div className={`message-images${isRail ? ` is-rail${mediaItems.length >= 4 ? ' is-grid' : ''}` : ''}`}>
       {mediaItems.map(({ attachment, index, key }) => (
         <MessageImage
           key={attachment.id || index}
@@ -288,6 +290,27 @@ export default function MessageImages({ attachments, onAnnotate, onLightboxChang
         />
       ))}
     </div>
+  );
+  return <>
+    {isRail ? (
+      <aside className={`message-media-rail${railCollapsed ? ' is-collapsed' : ''}`} aria-label={`Task media (${mediaItems.length})`}>
+        <div className="message-media-rail-head">
+          <span className="message-media-rail-title">
+            <ImageIcon size={13} aria-hidden="true" />
+            <span>Media ({mediaItems.length})</span>
+          </span>
+          <button
+            type="button"
+            className="text-button message-media-rail-toggle"
+            aria-expanded={!railCollapsed}
+            onClick={() => setRailCollapsed(v => !v)}
+          >
+            {railCollapsed ? 'Show' : 'Hide'}
+          </button>
+        </div>
+        {!railCollapsed && gallery}
+      </aside>
+    ) : gallery}
     {lightboxOpen && (
       <ImageLightbox
         images={imageItems}

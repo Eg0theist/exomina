@@ -32,6 +32,8 @@ export function recoveredActivity(steps = []) {
   return recovered;
 }
 
+const hasVisibleText = step => typeof step?.text === 'string' && step.text.trim().length > 0;
+
 /** Keep controls and explicit blockers visible during work. Tool outcomes can
  * still change the picture until the reply settles. Preserve the recorded log.
  */
@@ -39,8 +41,12 @@ export function activityVisibility(message, {standard = false, running = false} 
   const steps = Array.isArray(message?.activity) ? message.activity : [];
   const recovered = recoveredActivity(steps);
   if (!standard) return {
-    updates: steps.filter(step => ['note', 'status', 'followup', 'question', 'reroute', 'brief'].includes(step.kind) || activityProblem(step)),
-    details: steps.filter(step => ['tool', 'thinking', 'native'].includes(step.kind)), recovered,
+    updates: steps.filter(step => {
+      if (!step) return false;
+      if (step.kind === 'note' || step.kind === 'status') return hasVisibleText(step);
+      return ['followup', 'question', 'reroute', 'brief'].includes(step.kind) || activityProblem(step);
+    }),
+    details: steps.filter(step => ['tool', 'thinking', 'native'].includes(step?.kind)), recovered,
   };
   const latestNote = running ? steps.findLast(step => step.kind === 'note' && step.text?.trim()) : null;
   let progress = null;
@@ -51,13 +57,14 @@ export function activityVisibility(message, {standard = false, running = false} 
       return !running || step.status === 'denied' && Boolean(step.permission);
     }
     if (step.kind === 'status') {
+      if (!hasVisibleText(step)) return false;
       if (step.notice === 'handoff') return !running;
       if (step.notice === 'retry') {
         return !running && Boolean(message.error || message.continuationError) && step.status === 'error';
       }
       return ['error', 'denied', 'stopped'].includes(step.status);
     }
-    if (step.kind !== 'note') return false;
+    if (step.kind !== 'note' || !hasVisibleText(step)) return false;
     // Keep questions embedded in narration answerable with their original text.
     if (findTextQuestions(step.text).some(question => needsAnswer(textQuestionGroup(message, step.id, question)))) return true;
     if (step !== latestNote) return false;
@@ -67,7 +74,11 @@ export function activityVisibility(message, {standard = false, running = false} 
     return true;
   });
   const visible = new Set(updates);
-  const details = steps.filter(step => ['tool', 'thinking', 'native', 'note', 'status', 'reroute'].includes(step.kind) &&
-    (!visible.has(step) || step.kind === 'tool'));
+  const details = steps.filter(step => {
+    if (!step) return false;
+    if ((step.kind === 'note' || step.kind === 'status') && !hasVisibleText(step)) return false;
+    return ['tool', 'thinking', 'native', 'note', 'status', 'reroute'].includes(step.kind) &&
+      (!visible.has(step) || step.kind === 'tool');
+  });
   return {updates, details, recovered, progress};
 }

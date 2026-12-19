@@ -107,4 +107,6 @@ export async function applyUpdateAroundBackground({guard,setYield,install,timeou
 export const VOICE_START_METHODS=new Set([
   'voice.listen','voice.speak','voice.local.install','voice.local.transcribe','voice.realtime.prepare','voice.realtime.start',
   'voice.realtime.preview.prepare','voice.realtime.preview.start','voice.realtime.preview.sample',
+  'voice.live.prepare','voice.live.start','voice.geminiLive.prepare','voice.geminiLive.start','voice.geminiLive.reconnect',
+  'voice.antigravityVoice.start',
 ]);

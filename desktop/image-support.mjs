@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {lstat,mkdir,open,writeFile} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
-import {MAX_ASSET_BYTES} from './assets.mjs';
+import {normalizeLocalImageBytes,MAX_ASSET_BYTES} from './assets.mjs';
 import {inspectImageBytes} from './image-inspection.mjs';
 import {assertDiskSpace,WRITE_RESERVE_BYTES} from './disk-guard.mjs';
 import {withWorkspaceWrite,prepareWorkspaceWrite,workspaceWriteFailure} from './workspace-file-write.mjs';
@@ -16,6 +16,11 @@ const EXPORT_EXTENSIONS = Object.freeze({
 export const imageInstructions = 'Use native image_gen in a ChatGPT/Codex chat when available. In Grok chats, use the native Imagine image, edit or video tools when the current user requests media. Other connections can use image_generate with the connected ChatGPT subscription after approval of the exact prompt. Its receipt identifies the exact saved images. Inspect the pixels with image_read before evaluating how a saved image looks or fits the brief. A receipt or local file reference does not establish visual access. Use approved visual review when this connection cannot deliver pixels and distinguish that review from what you saw directly. Never silently switch connections, use an API fallback, or invent a media URL.\n';
 
 const SAVE_FAILURE = 'The media was generated, but Exomina could not safely save it.';
+function safeMediaFailure(error) {
+  if (typeof error?.publicMessage === 'string' && error.publicMessage.trim()) return error.publicMessage.trim();
+  if (error?.expose === true && typeof error?.message === 'string' && error.message.trim()) return error.message.trim();
+  return SAVE_FAILURE;
+}
 async function drain(pending) {
   // Work is registered synchronously on receipt; include events accepted while waiting.
   while (pending.size) await Promise.all([...pending]);
@@ -24,23 +29,23 @@ async function drain(pending) {
 /** Bridges provider image events into the private asset store. Only metadata is
  * sent to the renderer. Delegated image jobs receive the approved prompt only. */
 export class ImageSupport {
-  constructor({assets,getProviders,getRun,getWorkspace,getWorkspaceTools=()=>null,getCurrentAttachments=()=>[],getChatImages=()=>[],isConnected,canReadAsset=()=>false,checkUsage=async()=>true,approve,publish,emit=()=>{}}) {
-    Object.assign(this,{assets,getProviders,getRun,getWorkspace,getWorkspaceTools,getCurrentAttachments,getChatImages,isConnected,canReadAsset,checkUsage,approve,publish,emit});
+  constructor({assets,getProviders,getFlushIds=null,getDelegateScope=null,getRun,getWorkspace,getWorkspaceTools=()=>null,getCurrentAttachments=()=>[],getChatImages=()=>[],isConnected,canReadAsset=()=>false,checkUsage=async()=>true,approve,publish,emit=()=>{},fitLocalImage=null}) {
+    Object.assign(this,{assets,getProviders,getFlushIds,getDelegateScope,getRun,getWorkspace,getWorkspaceTools,getCurrentAttachments,getChatImages,isConnected,canReadAsset,checkUsage,approve,publish,emit,fitLocalImage});
     this.routes = new Map();
     this.parents = new Map();
   }
   get definitions(){
     return [
       {name:'image_generate',description:'Create an image through the connected ChatGPT subscription after the user approves the exact prompt sent to OpenAI. Returns the IDs of the images saved in the current reply. ChatGPT/Codex chats should use native image_gen directly. Never uses an API key.',inputSchema:{type:'object',properties:{prompt:{type:'string',minLength:1,maxLength:20000}},required:['prompt'],additionalProperties:false}},
-      {name:'image_read',description:'See a saved chat image by ID from image_generate or conversation_read. Shared memory is required for cross-chat reads. Returns pixels on connections that support inline image results.',inputSchema:{type:'object',properties:{id:{type:'string',pattern:'^[a-f0-9]{64}$'}},required:['id'],additionalProperties:false}},
-      {name:'image_inspect',description:'Inspect a saved chat image (by id, or latest:true for images generated in the current reply) or a local workspace image (by path): format, dimensions, color type, alpha transparency statistics, DPI and bounded metadata chunks. Flushes newly generated images from the active reply and returns their asset IDs for image_read.',inputSchema:{type:'object',properties:{id:{type:'string',pattern:'^[a-f0-9]{64}$',description:'Saved chat image ID.'},path:{type:'string',description:'Path to a PNG, JPEG, or WebP image in the approved workspace.'},latest:{type:'boolean',description:'Inspect the newest image generated in the current reply (or most recent chat image). Default when neither id nor path is provided.'},index:{type:'integer',minimum:0,maximum:19,description:'Optional 0-based index among images when using latest.'}},additionalProperties:false}},
-      {name:'image_export',description:'Export a saved chat image (by id, or latest:true for images generated in the current reply) to a PNG, JPEG, or WebP file inside the approved workspace after approval. Flushes newly generated images from the active reply first. Destination extension must match the image format, Private folders and symlinks are blocked, and existing files are only replaced when overwrite:true (with an automatic backup).',inputSchema:{type:'object',properties:{id:{type:'string',pattern:'^[a-f0-9]{64}$',description:'Saved chat image ID to export.'},path:{type:'string',minLength:1,maxLength:4000,description:'Destination workspace path with matching image extension (.png, .jpg, .jpeg, or .webp).'},latest:{type:'boolean',description:'Export the newest image generated in the current reply (or most recent chat image) when id is omitted.'},index:{type:'integer',minimum:0,maximum:19,description:'Optional 0-based index among images when using latest.'},overwrite:{type:'boolean',description:'Allow replacing an existing workspace file (backed up automatically). Default false.'}},required:['path'],additionalProperties:false}},
+      {name:'image_read',description:'See a saved chat image (by id from image_generate or conversation_read) or a local image file (by path: PNG, JPEG, or WebP up to 20 MiB, inside the workspace or at an explicit absolute local path under chat permissions). Shared memory is required for cross-chat ID reads. Returns pixels on connections that support inline image results.',inputSchema:{type:'object',properties:{id:{type:'string',pattern:'^[a-f0-9]{64}$',description:'Saved chat image ID.'},path:{type:'string',minLength:1,maxLength:4000,description:'Path to a local PNG, JPEG, or WebP image file.'}},additionalProperties:false}},
+      {name:'image_inspect',description:'Inspect a saved chat image (by id, or latest:true for images generated in the current reply) or a local image file (by path, inside the workspace or at an explicit absolute local path under chat permissions): format, dimensions, color type, alpha transparency statistics, DPI and bounded metadata chunks. Flushes newly generated images from the active reply and returns their asset IDs for image_read.',inputSchema:{type:'object',properties:{id:{type:'string',pattern:'^[a-f0-9]{64}$',description:'Saved chat image ID.'},path:{type:'string',description:'Path to a local PNG, JPEG, or WebP image file.'},latest:{type:'boolean',description:'Inspect the newest image generated in the current reply (or most recent chat image). Default when neither id nor path is provided.'},index:{type:'integer',minimum:0,maximum:255,description:'Optional 0-based index among images when using latest.'}},additionalProperties:false}},
+      {name:'image_export',description:'Export a saved chat image (by id, or latest:true for images generated in the current reply) to a PNG, JPEG, or WebP file inside the approved workspace after approval. Flushes newly generated images from the active reply first. Destination extension must match the image format, Private folders and symlinks are blocked, and existing files are only replaced when overwrite:true (with an automatic backup).',inputSchema:{type:'object',properties:{id:{type:'string',pattern:'^[a-f0-9]{64}$',description:'Saved chat image ID to export.'},path:{type:'string',minLength:1,maxLength:4000,description:'Destination workspace path with matching image extension (.png, .jpg, .jpeg, or .webp).'},latest:{type:'boolean',description:'Export the newest image generated in the current reply (or most recent chat image) when id is omitted.'},index:{type:'integer',minimum:0,maximum:255,description:'Optional 0-based index among images when using latest.'},overwrite:{type:'boolean',description:'Allow replacing an existing workspace file (backed up automatically). Default false.'}},required:['path'],additionalProperties:false}},
     ];
   }
   parent(id, ownerRun) {
     let state = this.parents.get(id);
     if (!state || state.ownerRun !== ownerRun) {
-      state = {id, ownerRun, pending:new Set(), requests:new Set(), tail:Promise.resolve(), failure:null, flushing:null, finished:false, cancelled:false};
+      state = {id, ownerRun, pending:new Set(), requests:new Set(), delegateFailures:new Map(), delegateLastFailure:new Map(), tail:Promise.resolve(), failure:null, flushing:null, finished:false, cancelled:false};
       this.parents.set(id, state);
     }
     return state;
@@ -51,23 +56,52 @@ export class ImageSupport {
     if (!state.finished || state.pending.size || state.requests.size) return;
     if (this.parents.get(state.id) === state) this.parents.delete(state.id);
   }
-  handle(event) {
+  delegateLastFailure(id, delegateId) {
+    if (!delegateId) return null;
+    const state = this.parents.get(id);
+    if (!state || !this.live(state)) return null;
+    return state.delegateLastFailure.get(delegateId) || null;
+  }
+  handle(event, options = {}) {
     const request = this.routes.get(event.conversationId), id = request?.parent.id || event.conversationId;
     if (event.type === 'chat.image.generated' || event.type === 'chat.media.generated') {
       const ownerRun = this.getRun(id);
       if (!ownerRun) return true;
       const state = request?.parent || this.parent(id, ownerRun);
       if (!this.live(state)) return true;
+      const delegateId = !request && typeof options.delegateId === 'string' && options.delegateId ? options.delegateId : null;
       state.finished = false;
       // Publication order belongs to the chat. Its completion result belongs only
-      // to this request (or the native parent), never a sibling's drain.
+      // to this request (or its delegated worker / native parent), never a sibling's drain.
       const job = state.tail.then(async () => {
         if (!this.live(state)) return;
         const asset = await this.assets.put(event.dataBase64, {mimeType:event.mimeType});
         const attachment = {...asset,kind:asset.mimeType === 'video/mp4' ? 'video' : 'image'};
-        if (!this.live(state) || await this.publish(id, attachment) === false) return;
+        if (!this.live(state)) return;
+        const published = await this.publish(id, attachment);
+        if (!this.live(state) || published === false) return;
+        if (request && published && typeof published === 'object' && published.shelfFull) {
+          request.shelfFull = true;
+          if (Number.isInteger(published.limit)) request.shelfLimit = published.limit;
+        }
         if (request && attachment.kind === 'image' && this.live(state)) request.imageIds.add(attachment.id);
-      }).catch(() => { (request || state).failure = SAVE_FAILURE; });
+        if (delegateId) {
+          state.delegateFailures.delete(delegateId);
+          state.delegateLastFailure.delete(delegateId);
+        }
+        if (typeof options.onSaved === 'function' && this.live(state)) {
+          try { options.onSaved(attachment); } catch {}
+        }
+      }).catch(error => {
+        const message = safeMediaFailure(error);
+        if (request) request.failure = message;
+        else if (delegateId) {
+          state.delegateFailures.set(delegateId, message);
+          state.delegateLastFailure.set(delegateId, message);
+        } else {
+          state.failure = message;
+        }
+      });
       state.tail = job;
       state.pending.add(job);
       request?.pending.add(job);
@@ -85,8 +119,18 @@ export class ImageSupport {
     }
     return false;
   }
-  flushState(state) {
+  flushState(state, {delegateId = null} = {}) {
     if (!state) return Promise.resolve();
+    if (delegateId) {
+      return (async () => {
+        await drain(state.pending);
+        const failure = state.delegateFailures.get(delegateId);
+        if (failure) {
+          state.delegateFailures.delete(delegateId);
+          throw Error(failure);
+        }
+      })();
+    }
     if (state.flushing) return state.flushing;
     const work = (async () => {
       await drain(state.pending);
@@ -99,12 +143,55 @@ export class ImageSupport {
     work.then(clear, clear);
     return work;
   }
-  flush(id) { return this.flushState(this.parents.get(id)); }
+  flush(id, options) { return this.flushState(this.parents.get(id), options); }
   async call(name,args,id) {
     const ownerRun = this.getRun(id);
     if (!ownerRun) throw Error('This chat is no longer running.');
     if(name==='image_read'){
-      const assetId=args?.id;
+      const input=args&&typeof args==='object'?args:{};
+      if(Object.keys(input).some(key=>!['id','path'].includes(key)))throw Error('Supply only id or path to image_read.');
+      const hasId=typeof input.id==='string'&&input.id.trim().length>0;
+      const hasPath=typeof input.path==='string'&&input.path.trim().length>0;
+      if(hasId&&hasPath)throw Error('Provide either id or path to image_read, not both.');
+      if(!hasId&&!hasPath)throw Error('Provide a saved image id or a local image path to image_read.');
+      if(hasPath){
+        const workspaceTools=this.getWorkspaceTools?.();
+        if(!workspaceTools)throw Error('Local image reading is unavailable.');
+        const target=await workspaceTools.fileTarget(input.path,false,{conversationId:id});
+        const info=await lstat(target.actual);
+        if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1)throw Error('Select a regular image file without symbolic or hard links.');
+        if(info.size<1||info.size>MAX_ASSET_BYTES)throw Error('Image reading is limited to non-empty files up to 20 MiB.');
+        if(this.getRun(id)!==ownerRun)throw Error('This chat has stopped.');
+        const approved=await this.approve({
+          title:target.outsideWorkspace?'Allow viewing image outside workspace?':'Allow viewing local image?',
+          detail:`View ${target.file}\n\nReads the local image so the AI can see its pixels under this chat's permissions.`,
+          conversationId:id,
+          action:{kind:'read',tool:'image_read',target:target.file},
+          input:{path:target.file},
+          ...(target.requireConfirmation?{requireConfirmation:true}:{}),
+        });
+        if(!approved)throw Error('Image viewing was declined.');
+        if(this.getRun(id)!==ownerRun)throw Error('This chat has stopped.');
+        await workspaceTools.assertFileTarget(input.path,false,target,{conversationId:id});
+        const handle=await open(target.actual,constants.O_RDONLY|(constants.O_NOFOLLOW||0));
+        try{
+          const check=await handle.stat();
+          if(!check.isFile()||check.ino!==info.ino||check.size!==info.size||check.nlink!==1)throw Error('The image file changed during reading.');
+          const bytes=Buffer.alloc(check.size);let offset=0;
+          while(offset<bytes.length){const {bytesRead}=await handle.read(bytes,offset,bytes.length-offset,offset);if(!bytesRead)throw Error('Truncated image file.');offset+=bytesRead;}
+          const {mimeType,bytes:cleanBytes}=normalizeLocalImageBytes(bytes);
+          if(!mimeType.startsWith('image/'))throw Error('image_read supports PNG, JPEG and WebP images only.');
+          let outBytes=cleanBytes,outMime=mimeType;
+          if(cleanBytes.length>3.5*1024*1024&&typeof this.fitLocalImage==='function'){
+            const fitted=await this.fitLocalImage(cleanBytes,mimeType);
+            if(fitted?.bytes?.length&&fitted.bytes.length<cleanBytes.length&&typeof fitted.mimeType==='string'&&fitted.mimeType.startsWith('image/')){
+              outBytes=fitted.bytes;outMime=fitted.mimeType;
+            }
+          }
+          return {content:[{type:'image',data:outBytes.toString('base64'),mimeType:outMime}]};
+        }finally{await handle.close();}
+      }
+      const assetId=input.id;
       if(!this.canReadAsset(id,assetId))throw Error('This image is not available to the current chat.');
       const asset=await this.assets.get(assetId);
       if(this.getRun(id)!==ownerRun||!this.canReadAsset(id,assetId))throw Error('This image is no longer available to the current chat.');
@@ -119,27 +206,29 @@ export class ImageSupport {
       if(typeof input.path==='string'&&input.path.trim()){
         const workspaceTools=this.getWorkspaceTools?.();
         if(!workspaceTools)throw Error('Workspace image inspection is unavailable.');
-        const target=await workspaceTools.fileTarget(input.path,false);
+        const target=await workspaceTools.fileTarget(input.path,false,{conversationId:id});
         const info=await lstat(target.actual);
         if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1)throw Error('Select a regular image file without symbolic or hard links.');
         if(info.size<1||info.size>MAX_ASSET_BYTES)throw Error('Image inspection is limited to non-empty files up to 20 MiB.');
         if(this.getRun(id)!==ownerRun)throw Error('This chat has stopped.');
-        const approved=await this.approve({title:'Inspect local image?',detail:`Inspect ${target.file}\n\nReads the image locally to check format, dimensions, alpha transparency, DPI and metadata. No upload or model is used.`,conversationId:id,action:{kind:'read',tool:'image_inspect',target:target.file},input});
+        const approved=await this.approve({title:target.outsideWorkspace?'Inspect image outside workspace?':'Inspect local image?',detail:`Inspect ${target.file}\n\nReads the image locally to check format, dimensions, alpha transparency, DPI and metadata. No upload or model is used.`,conversationId:id,action:{kind:'read',tool:'image_inspect',target:target.file},input:{path:target.file},...(target.requireConfirmation?{requireConfirmation:true}:{})});
         if(!approved)throw Error('Image inspection was declined.');
         if(this.getRun(id)!==ownerRun)throw Error('This chat has stopped.');
-        await workspaceTools.assertFileTarget(input.path,false,target);
+        await workspaceTools.assertFileTarget(input.path,false,target,{conversationId:id});
         const handle=await open(target.actual,constants.O_RDONLY|(constants.O_NOFOLLOW||0));
         try{
           const check=await handle.stat();
           if(!check.isFile()||check.ino!==info.ino||check.size!==info.size||check.nlink!==1)throw Error('The image file changed during inspection.');
           const bytes=Buffer.alloc(check.size);let offset=0;
           while(offset<bytes.length){const {bytesRead}=await handle.read(bytes,offset,bytes.length-offset,offset);if(!bytesRead)throw Error('Truncated image file.');offset+=bytesRead;}
-          const inspected=inspectImageBytes(bytes);
+          const inspected=inspectImageBytes(bytes,{allowTrailingPngBytes:true});
           return {content:[{type:'text',text:JSON.stringify({source:'workspace',path:input.path,...inspected})}]};
         }finally{await handle.close();}
       }
-      await this.getProviders()?.flushGeneratedMedia?.(id,{force:true});
-      await this.flush(id);
+      const delegateScope = typeof this.getDelegateScope === 'function' ? this.getDelegateScope(id) : null;
+      const flushIds = typeof this.getFlushIds === 'function' ? this.getFlushIds(id) : [id];
+      for (const targetId of flushIds) await this.getProviders()?.flushGeneratedMedia?.(targetId,{force:true});
+      await this.flush(id, delegateScope ? {delegateId: delegateScope.delegateId} : undefined);
       if(this.getRun(id)!==ownerRun)throw Error('This chat has stopped.');
       if(typeof input.id==='string'&&input.id){
         if(!/^[a-f0-9]{64}$/.test(input.id))throw Error('Provide a valid 64-character image ID.');
@@ -151,9 +240,17 @@ export class ImageSupport {
         const inspected=inspectImageBytes(Buffer.from(asset.dataBase64,'base64'));
         return {content:[{type:'text',text:JSON.stringify({source:'chat',id:input.id,...inspected})}]};
       }
-      const current=(this.getCurrentAttachments(id)||[]).filter(item=>item?.kind==='image'&&typeof item.id==='string');
-      const pool=current.length?current:(this.getChatImages(id)||[]).filter(item=>item?.kind==='image'&&typeof item.id==='string');
-      if(!pool.length)throw Error('No generated or attached image is available in this chat yet.');
+      const current = (delegateScope ? (delegateScope.attachments || []) : (this.getCurrentAttachments(id) || []))
+        .filter(item => item?.kind === 'image' && typeof item.id === 'string');
+      if (delegateScope && !current.length) {
+        const lastFailure = this.delegateLastFailure(id, delegateScope.delegateId);
+        if (lastFailure) {
+          throw Error(`This delegated worker’s generated image could not be saved: ${lastFailure}`);
+        }
+        throw Error('This delegated worker has not generated any captured image yet. Wait for image generation to finish (or call image_generate), then retry image_inspect or image_export.');
+      }
+      const pool = current.length ? current : (this.getChatImages(id) || []).filter(item => item?.kind === 'image' && typeof item.id === 'string');
+      if (!pool.length) throw Error('No generated or attached image is available in this chat yet.');
       const chosen=Number.isInteger(input.index)?pool[input.index]:pool.at(-1);
       if(!chosen)throw Error(`Image index ${input.index} is out of range (available: ${pool.length}).`);
       if(!this.canReadAsset(id,chosen.id))throw Error('This image is not available to the current chat.');
@@ -172,17 +269,27 @@ export class ImageSupport {
       const overwrite=input.overwrite===true;
       const workspaceTools=this.getWorkspaceTools?.();
       if(!workspaceTools)throw Error('Workspace image export is unavailable.');
-      await this.getProviders()?.flushGeneratedMedia?.(id,{force:true});
-      await this.flush(id);
+      const delegateScope = typeof this.getDelegateScope === 'function' ? this.getDelegateScope(id) : null;
+      const flushIds = typeof this.getFlushIds === 'function' ? this.getFlushIds(id) : [id];
+      for (const targetId of flushIds) await this.getProviders()?.flushGeneratedMedia?.(targetId,{force:true});
+      await this.flush(id, delegateScope ? {delegateId: delegateScope.delegateId} : undefined);
       if(this.getRun(id)!==ownerRun)throw Error('This chat has stopped.');
       let chosenId,sourceKind='chat',generatedIds;
       if(typeof input.id==='string'&&input.id){
         if(!/^[a-f0-9]{64}$/.test(input.id))throw Error('Provide a valid 64-character image ID.');
         chosenId=input.id;
       }else{
-        const current=(this.getCurrentAttachments(id)||[]).filter(item=>item?.kind==='image'&&typeof item.id==='string');
-        const pool=current.length?current:(this.getChatImages(id)||[]).filter(item=>item?.kind==='image'&&typeof item.id==='string');
-        if(!pool.length)throw Error('No generated or attached image is available in this chat yet.');
+        const current = (delegateScope ? (delegateScope.attachments || []) : (this.getCurrentAttachments(id) || []))
+          .filter(item => item?.kind === 'image' && typeof item.id === 'string');
+        if (delegateScope && !current.length) {
+          const lastFailure = this.delegateLastFailure(id, delegateScope.delegateId);
+          if (lastFailure) {
+            throw Error(`This delegated worker’s generated image could not be saved: ${lastFailure}`);
+          }
+          throw Error('This delegated worker has not generated any captured image yet. Wait for image generation to finish (or call image_generate), then retry image_inspect or image_export.');
+        }
+        const pool = current.length ? current : (this.getChatImages(id) || []).filter(item => item?.kind === 'image' && typeof item.id === 'string');
+        if (!pool.length) throw Error('No generated or attached image is available in this chat yet.');
         const chosen=Number.isInteger(input.index)?pool[input.index]:pool.at(-1);
         if(!chosen)throw Error(`Image index ${input.index} is out of range (available: ${pool.length}).`);
         chosenId=chosen.id;
@@ -278,7 +385,10 @@ export class ImageSupport {
       if (request.failure) throw Error(request.failure);
       if (!request.imageIds.size) throw Error('ChatGPT did not return an image. The subscription or selected model may not expose image generation.');
       const imageIds = [...request.imageIds];
-      return {content:[{type:'text',text:JSON.stringify({imageIds,message:'Image saved in this chat. The user can see it inline or choose Save image. Use the IDs for a visual check.'})}]};
+      const message = request.shelfFull
+        ? `Image saved for inspection and export in this reply (the reply inline image shelf reached its ${request.shelfLimit || 'attachment'} image limit). Use the IDs with image_read, image_inspect, or image_export.`
+        : 'Image saved in this chat. The user can see it inline or choose Save image. Use the IDs for a visual check.';
+      return {content:[{type:'text',text:JSON.stringify({imageIds,...(request.shelfFull?{attached:false,shelfFull:true}:{}),message})}]};
     } finally {
       this.routes.delete(child);
       state.requests.delete(request);

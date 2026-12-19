@@ -31,33 +31,19 @@ test('rendered Task Board, sticky strip, inline follow-ups and lossless chat-swi
 
     const launcher = path.join(temp, 'launcher.cjs');
     await writeFile(
-      launcher + '.json',
-      JSON.stringify({
-        profile: path.join(temp, 'browser'),
-        taskBriefUrl: pathToFileURL(path.join(root, 'desktop/task-brief.mjs')).href,
-        libraryViewUrl: pathToFileURL(path.join(root, 'desktop/library-view.mjs')).href,
-        previewFile,
-        workspace: temp,
-        preload,
-        rendererFile: path.join(renderer, 'index.html'),
-      }),
-      'utf8',
-    );
-    await writeFile(
       launcher,
-      `const launchData = require(__filename + '.json');
-const{app,BrowserWindow,ipcMain,session,nativeImage}=require('electron');
-app.setPath('userData', launchData.profile);
+      `const{app,BrowserWindow,ipcMain,session,nativeImage}=require('electron');
+app.setPath('userData',${JSON.stringify(path.join(temp, 'browser'))});
 (async()=>{
   await app.whenReady();
   session.defaultSession.webRequest.onBeforeRequest((d,cb)=>cb({cancel:/^https?:/.test(d.url)}));
-  const { readPreviewImage } = await import(launchData.taskBriefUrl);
-  const { conversationSummary } = await import(launchData.libraryViewUrl);
+  const { readPreviewImage } = await import(${JSON.stringify(pathToFileURL(path.join(root, 'desktop/task-brief.mjs')).href)});
+  const { conversationSummary } = await import(${JSON.stringify(pathToFileURL(path.join(root, 'desktop/library-view.mjs')).href)});
   let win;
   let seq = 10;
   let delayGet = false;
   let releaseDelayedGet = null;
-  const previewPath = launchData.previewFile;
+  const previewPath = ${JSON.stringify(previewFile)};
   const chatA = {
     id: 'chat-a',
     title: 'Long Build Project',
@@ -74,6 +60,14 @@ app.setPath('userData', launchData.profile);
         activity: [
           { id: 'th-1', kind: 'thinking', text: '**Evaluating lighting pass**\\n\\nChecking reflection sharpness across marble floors.', status: 'done', startedAt: '2026-12-13T18:00:02Z', endedAt: '2026-12-13T18:00:08Z' },
           { id: 'n-1', kind: 'note', text: 'First preview ready: ' + previewPath, status: 'done', startedAt: '2026-12-13T18:01:00Z', endedAt: '2026-12-13T18:01:00Z' },
+          ...Array.from({ length: 14 }, (_, idx) => ({
+            id: 'n-pad-' + idx,
+            kind: 'note',
+            text: 'Checkpoint pass ' + (idx + 1) + ': verified geometry alignment, shadow cascades, foliage roughness, reflection captures, and shader compilation across the main courtyard and portico corridors.',
+            status: 'done',
+            startedAt: '2026-12-13T18:01:' + String(10 + idx).padStart(2, '0') + 'Z',
+            endedAt: '2026-12-13T18:01:' + String(10 + idx).padStart(2, '0') + 'Z',
+          })),
           { id: 'followup:f1', kind: 'followup', followupId: 'f1', status: 'running', startedAt: '2026-12-13T18:02:00Z' },
           { id: 'n-2', kind: 'note', text: 'Refining lighting contrast after your follow-up.', status: 'done', startedAt: '2026-12-13T18:03:00Z', endedAt: '2026-12-13T18:03:00Z' },
           { id: 'brief:h1', kind: 'brief', highlightId: 'h1', title: 'Updated opening shot', status: 'done', startedAt: '2026-12-13T18:04:00Z', endedAt: '2026-12-13T18:04:00Z' },
@@ -115,6 +109,13 @@ app.setPath('userData', launchData.profile);
   };
   globalThis.armDelayedGet = () => { delayGet = true; };
   globalThis.releaseGet = () => { if (releaseDelayedGet) { const fn = releaseDelayedGet; releaseDelayedGet = null; fn(); } };
+  let savedSettings = {
+    workspace: ${JSON.stringify(temp)},
+    provider: 'codex',
+    permissionMode: 'full',
+    appearance: { theme: 'skynet', chatLayout: 'margin-script', motion: 'reduced', companionEnabled: false, hudShowUpdates: false, hudShowCot: false },
+    sounds: { enabled: false },
+  };
   ipcMain.handle('qa', async (_e, method, payload = {}) => {
     if (method === 'security.status') {
       return { ready: true, mode: 'standard', protected: false, supported: true, needsRecovery: false };
@@ -123,13 +124,7 @@ app.setPath('userData', launchData.profile);
       return {
         version: '0.8.0',
         libraryCompact: true,
-        settings: {
-          workspace: launchData.workspace,
-          provider: 'codex',
-          permissionMode: 'full',
-          appearance: { theme: 'obsidian', chatLayout: 'margin-script', motion: 'reduced', companionEnabled: false },
-          sounds: { enabled: false },
-        },
+        settings: structuredClone(savedSettings),
         providers: [{ id: 'codex', name: 'ChatGPT / Codex', mode: 'subscription' }],
         connections: [{ id: 'codex', connected: true, available: true }],
         providerModels: { codex: [{ id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', isDefault: true }] },
@@ -158,19 +153,22 @@ app.setPath('userData', launchData.profile);
       return { ...structuredClone(chat), _seq: snapSeq };
     }
     if (method === 'chat.previewImage') {
-      return readPreviewImage(payload.path, { workspace: launchData.workspace, excludePrivate: async () => {}, nativeImage, full: payload.full === true, maxDimension: payload.maxDimension || 480 });
+      return readPreviewImage(payload.path, { workspace: ${JSON.stringify(temp)}, excludePrivate: async () => {}, nativeImage, full: payload.full === true, maxDimension: payload.maxDimension || 480 });
     }
     if (method === 'features.view') return { packages: [], previews: [], warning: '' };
     if (method === 'update.status') return { supported: false };
     if (['themes.live', 'themes.list', 'memory.list', 'memory.search'].includes(method)) return [];
     if (method === 'scratchpad.status') return { notes: [], total: 0 };
-    if (method === 'window.state') return { maximized: false, frameless: false };
+    if (method === 'settings.save') {
+      if (payload?.appearance) savedSettings = { ...savedSettings, appearance: { ...savedSettings.appearance, ...payload.appearance } };
+      return structuredClone(savedSettings);
+    }
+    if (method === 'window.state') return { maximized: false, frameless: false, borderless: true };
     return {};
   });
-  win = new BrowserWindow({ show: false, width: 1440, height: 960, webPreferences: { preload: launchData.preload, contextIsolation: true } });
-  await win.loadFile(launchData.rendererFile);
+  win = new BrowserWindow({ show: false, width: 1440, height: 960, webPreferences: { preload: ${JSON.stringify(preload)}, contextIsolation: true } });
+  await win.loadFile(${JSON.stringify(path.join(renderer, 'index.html'))});
 })();`,
-      'utf8',
     );
 
     const env = { ...process.env };
@@ -228,8 +226,95 @@ app.setPath('userData', launchData.profile);
     // Switch tabs in the Task Board: Updates and Reasoning.
     await page.locator('.tb-tabs').getByRole('tab', { name: /Updates/ }).click();
     await page.locator('.task-board').getByText('Refining lighting contrast after your follow-up.').waitFor();
+
+    // Verify "Jump in chat" actually scrolls UP from the pinned bottom to n-1 and does not snap back!
+    const beforeJump = await page.evaluate(() => {
+      const scroller = document.querySelector('.chat-scroll');
+      return { scrollTop: scroller.scrollTop, scrollHeight: scroller.scrollHeight, clientHeight: scroller.clientHeight };
+    });
+    assert.ok(beforeJump.scrollHeight > beforeJump.clientHeight + 200, 'chat must overflow so Jump scrolling is genuinely tested');
+    assert.ok(beforeJump.scrollTop > 100, 'chat starts pinned near bottom before Jump');
+
+    await page.locator('.tb-update-card').first().getByRole('button', { name: 'Jump in chat' }).click();
+    await page.waitForTimeout(320);
+    const afterJump = await page.evaluate(() => {
+      const scroller = document.querySelector('.chat-scroll');
+      const node = scroller.querySelector('[data-step-id="n-1"]');
+      const sRect = scroller.getBoundingClientRect();
+      const nRect = node?.getBoundingClientRect();
+      return {
+        scrollTop: scroller.scrollTop,
+        found: !!node,
+        landed: node?.hasAttribute('data-board-landed') || false,
+        inView: Boolean(nRect && nRect.bottom > sRect.top && nRect.top < sRect.bottom),
+      };
+    });
+    assert.equal(afterJump.found, true, 'n-1 node found in chat');
+    assert.ok(afterJump.scrollTop < beforeJump.scrollTop - 80, `Jump in chat must move scrollTop up (was ${beforeJump.scrollTop}, now ${afterJump.scrollTop})`);
+    assert.equal(afterJump.inView, true, 'n-1 must be visible inside .chat-scroll after Jump');
+    assert.equal(afterJump.landed, true, 'n-1 must show data-board-landed highlight');
+
+    // Verify Jump also works in Standard view (where older notes are hidden during running tasks).
+    await page.getByRole('combobox', { name: 'Interface view', exact: true }).first().selectOption('standard');
+    await page.waitForTimeout(60);
+    await page.locator('.tb-update-card').first().getByRole('button', { name: 'Jump in chat' }).click();
+    await page.waitForTimeout(200);
+    const stdJump = await page.evaluate(() => {
+      const scroller = document.querySelector('.chat-scroll');
+      const node = scroller.querySelector('[data-step-id="n-1"]');
+      const sRect = scroller.getBoundingClientRect();
+      const nRect = node?.getBoundingClientRect();
+      return { found: !!node, inView: Boolean(nRect && nRect.bottom > sRect.top && nRect.top < sRect.bottom) };
+    });
+    assert.equal(stdJump.found, true, 'Standard view Jump reveals the target note in DOM');
+    assert.equal(stdJump.inView, true, 'Standard view Jump scrolls the revealed note into view');
+    await page.getByRole('combobox', { name: 'Interface view', exact: true }).first().selectOption('advanced');
+
+    // Verify Overview tab highlight "Jump" and follow-up jump.
+    await page.locator('.tb-tabs').getByRole('tab', { name: /Overview/ }).click();
+    await page.locator('.task-board .tb-followup-jump').first().click();
+    await page.waitForTimeout(220);
+    const followupInView = await page.evaluate(() => {
+      const scroller = document.querySelector('.chat-scroll');
+      const node = scroller.querySelector('[data-followup-step-id="f1"]');
+      const sRect = scroller.getBoundingClientRect();
+      const nRect = node?.getBoundingClientRect();
+      return Boolean(nRect && nRect.bottom > sRect.top && nRect.top < sRect.bottom);
+    });
+    assert.equal(followupInView, true, 'Follow-up jump scrolls f1 into view');
+
     await page.locator('.tb-tabs').getByRole('tab', { name: /Reasoning/ }).click();
     await page.locator('.task-board').getByText('Evaluating lighting pass').waitFor();
+
+    // Verify Hide HUD (non-HUD) options for showing progress updates and CoT.
+    await page.locator('button[aria-label="Hide HUD"]').click();
+    await page.locator('.app-frame[data-hud="hidden"]').waitFor();
+    // In Skynet theme, switch Hide HUD view from Core to Chat so messages render.
+    const chatBtn = page.locator('.skynet-switch button', { hasText: 'Chat' });
+    if (await chatBtn.isVisible()) await chatBtn.click();
+    assert.equal(await page.locator('.hud-updates').count(), 0, 'Hide HUD hides updates by default');
+    assert.equal(await page.locator('.hud-cot').count(), 0, 'Hide HUD hides CoT by default');
+
+    // Hover top edge to peek header, then enable Updates & Reasoning in Hide HUD.
+    await page.mouse.move(400, 10);
+    await page.locator('.hud-activity-toggles button', { hasText: 'Updates' }).click();
+    await page.locator('.hud-updates').getByText('Refining lighting contrast after your follow-up.').waitFor();
+    assert.equal(await page.locator('.hud-updates .live-followup').count(), 2, 'follow-ups render inline in Hide HUD updates without duplication');
+    assert.equal(await page.locator('.live-followups .live-followup').count(), 0, 'no duplicate follow-ups outside hud-updates');
+
+    await page.locator('.hud-activity-toggles button', { hasText: 'Reasoning' }).click();
+    await page.locator('.hud-cot').getByText('Evaluating lighting pass').waitFor();
+
+    // Turning Updates off leaves CoT visible and restores standalone FollowupReplies cleanly.
+    await page.locator('.hud-activity-toggles button', { hasText: 'Updates' }).click();
+    await page.waitForTimeout(80);
+    assert.equal(await page.locator('.hud-updates').count(), 0, 'turning Updates off hides hud-updates');
+    assert.equal(await page.locator('.hud-cot').count(), 1, 'CoT remains visible when only Reasoning is on');
+    assert.equal(await page.locator('.live-followups .live-followup').count(), 2, 'follow-ups remain available when hud-updates is off');
+
+    // Return to normal HUD before chat-switch CoT check.
+    await page.locator('button[aria-label="Show HUD"]').click();
+    await page.locator('.app-frame:not([data-hud="hidden"])').waitFor();
 
     // Swap away to Chat B (compacts Chat A via libraryCompact), then swap BACK to Chat A
     // WHILE conversations.get is delayed and a live thinking event arrives mid-flight!
@@ -257,6 +342,6 @@ app.setPath('userData', launchData.profile);
     assert.deepEqual(errors, []);
   } finally {
     if (app) await app.close();
-    await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await rm(temp, { recursive: true, force: true });
   }
 });

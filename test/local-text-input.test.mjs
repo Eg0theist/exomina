@@ -64,7 +64,7 @@ for(const encoding of ['utf16le-bom','utf16be-bom']){
   await assert.rejects(f.read(name, {offset: 2, limit: 1}), /offset splits/);
  });
  test('decoded NUL is still binary and does not consume project budget: '+encoding,async t=>{
-  const name='nul.txt',bytes=encodedText('before\0after',encoding),f=await fixture(t,{[name]:bytes,'valid.txt':'V'.repeat(90000)});
+  const name='null-byte.txt',bytes=encodedText('before\0after',encoding),f=await fixture(t,{[name]:bytes,'valid.txt':'V'.repeat(90000)});
   await assert.rejects(f.read(name),/binary/);
   const result=entries(await f.context());assert.equal(result[0].textOmitted,'binary-content');assert.equal(result[1].text.length,90000);
  });

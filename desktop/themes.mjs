@@ -16,7 +16,7 @@ export {paletteContrastReport} from './palette-contrast.mjs';
 export { THEMES, THEME_PROFILE } from './theme-catalog.mjs';
 
 export const DEFAULT_THEME = 'verdigris';
-export const DEFAULT_APPEARANCE = { theme: DEFAULT_THEME, lightTheme: 'paper', darkTheme: DEFAULT_THEME, readingFont: 'sans', textSize: 'default', uiScale: 1, chatWidth: 'default', chatLayout: 'margin-script', glow: false, motion: 'system', textColor: '', customPalette: null, hiddenThemes: [], borderless: true, companionEnabled: false, companionAvatar: 'fox', companionColor: '#b2c9bb', companionLabel: '', companionAnimate: true,companionExpressive:true,companionDesign:DEFAULT_COMPANION_DESIGN,companionArtwork:null };
+export const DEFAULT_APPEARANCE = { theme: DEFAULT_THEME, lightTheme: 'paper', darkTheme: DEFAULT_THEME, readingFont: 'sans', textSize: 'default', uiScale: 1, chatWidth: 'default', chatLayout: 'margin-script', glow: false, motion: 'system', textColor: '', customPalette: null, hiddenThemes: [], borderless: true, hudShowUpdates: false, hudShowCot: false, companionEnabled: false, companionAvatar: 'fox', companionColor: '#b2c9bb', companionLabel: '', companionAnimate: true,companionExpressive:true,companionDesign:DEFAULT_COMPANION_DESIGN,companionArtwork:null };
 
 export const READING_FONTS = [
   { id: 'sans', name: 'Sans', stack: "'IBM Plex Sans','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif" },
@@ -80,6 +80,8 @@ export function normalizeAppearance(value = {}) {
     // Themes removed from the picker. The ones in use can never be hidden.
     hiddenThemes: Array.isArray(input.hiddenThemes) ? [...new Set(input.hiddenThemes)].filter(id => themeIds.has(id) && ![theme, light, dark].includes(id)).sort() : [],
     borderless: typeof input.borderless === 'boolean' ? input.borderless : DEFAULT_APPEARANCE.borderless,
+    hudShowUpdates: input.hudShowUpdates === true,
+    hudShowCot: input.hudShowCot === true,
     companionEnabled: input.companionEnabled === true,
     companionAvatar: ['fox', 'cat', 'star','sigil','custom','artwork'].includes(input.companionAvatar)&&!(input.companionAvatar==='artwork'&&!normalizeCompanionArtwork(input.companionArtwork)) ? input.companionAvatar : DEFAULT_APPEARANCE.companionAvatar,
     companionColor: typeof input.companionColor === 'string' && /^#[0-9a-f]{6}$/.test(input.companionColor) ? input.companionColor : DEFAULT_APPEARANCE.companionColor,

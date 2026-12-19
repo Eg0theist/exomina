@@ -46,6 +46,8 @@ const HOST = {
   conversation_set_title: ['app', 'Naming this chat', 'Named this chat', input => input.title],
   followup_update: ['app', 'Updating follow-up progress', 'Updated follow-up progress'],
   task_brief: ['app', 'Updating the task board', 'Updated the task board', input => input.phase || input.highlights?.[0]?.title],
+  report_exomina_issue: ['app', 'Filing an Exomina issue report', 'Filed an Exomina issue report', input => input.summary || input.category],
+  issue_inbox: ['app', 'Checking the Issue Inbox', 'Updated the Issue Inbox', input => input.id || input.action],
   notes_list: ['read', 'Listing approved notes', 'Listed approved notes'],
   notes_read: ['read', 'Reading an approved note', 'Read an approved note'],
   notes_remove_completed: ['write', 'Removing completed note items', 'Removed completed note items'],
@@ -67,15 +69,42 @@ const HOST = {
   desktop_click: ['desktop', 'Clicking on your screen', 'Clicked on your screen'],
   desktop_type: ['desktop', 'Typing on your computer', 'Typed on your computer'],
   desktop_key: ['desktop', 'Pressing a key on your computer', 'Pressed a key on your computer', input => input.key],
+  desktop_live_start: ['desktop', 'Starting Live Desktop', 'Started Live Desktop', input => input.appName || input.mode],
+  desktop_live_annotate: ['desktop', 'Drawing screen annotations', 'Updated screen annotations', input => input.statusDetail || (input.clear ? 'cleared' : '')],
+  desktop_live_observe: ['desktop', 'Observing your screen', 'Observed your screen'],
+  desktop_live_batch: ['desktop', 'Running Live Desktop steps', 'Ran Live Desktop steps', input => Array.isArray(input.steps) ? `${input.steps.length} steps` : ''],
+  desktop_live_stop: ['desktop', 'Stopping Live Desktop', 'Stopped Live Desktop'],
   workspace_list: ['read', 'Listing project files', 'Listed project files', input => input.path],
   workspace_read: ['read', 'Reading a file', 'Read a file', input => fileName(input.path)],
   workspace_write: ['write', 'Writing a file', 'Wrote a file', input => fileName(input.path)],
   workspace_edit: ['write', 'Editing a file', 'Edited a file', input => fileName(input.path)],
   workspace_shell: ['execute', 'Running a command', 'Ran a command', input => input.command],
+  terminal_open: ['execute', 'Opening a terminal', 'Opened a terminal', input => first(input, 'title', 'cwd') || 'PowerShell'],
+  terminal_input: ['execute', 'Running in a terminal', 'Ran in a terminal', input => first(input, 'text') || (Array.isArray(input.keys) ? input.keys.join(' ') : first(input, 'id'))],
+  terminal_read: ['execute', 'Reading terminal output', 'Read terminal output', input => first(input, 'id')],
+  terminal_resize: ['execute', 'Resizing a terminal', 'Resized a terminal', input => first(input, 'id')],
+  terminal_close: ['execute', 'Closing a terminal', 'Closed a terminal', input => first(input, 'id')],
   image_generate: ['image', 'Creating an image', 'Created an image', input => input.prompt],
-  image_read: ['image', 'Looking at an image', 'Looked at an image'],
+  image_read: ['image', 'Looking at an image', 'Looked at an image', input => input.path ? fileName(input.path) : (input.id ? String(input.id).slice(0, 12) : '')],
   image_inspect: ['image', 'Inspecting an image', 'Inspected an image', input => input.path ? fileName(input.path) : (input.id ? input.id.slice(0, 12) : 'generated image')],
   image_export: ['write', 'Exporting an image', 'Exported an image', input => fileName(input.path) || (input.id ? input.id.slice(0, 12) : 'generated image')],
+  app_inspect: ['app', 'Inspecting Exomina state', 'Inspected Exomina state', input => input.section || 'overview'],
+  app_control: ['app', 'Changing an Exomina setting', 'Changed an Exomina setting', input => input.operation || input.action],
+  tool_discover: ['app', 'Looking up tools', 'Looked up tools', input => input.query],
+  tool_details: ['app', 'Checking a tool schema', 'Checked a tool schema', input => input.ref],
+  tool_pack: ['app', 'Loading a tool pack', 'Loaded a tool pack', input => input.pack || (Array.isArray(input.packs) ? input.packs.join(', ') : '')],
+  model_delegate: ['agent', 'Handing a task to a worker', 'A worker completed a task', input => input.provider || input.goal],
+  model_delegate_wait: ['agent', 'Waiting for a running worker', 'Checked on a running worker', input => input.task_id],
+  ask_user_question: ['app', 'Asking you a question', 'Asked you a question'],
+  ask_user_question_async: ['app', 'Asking you a question', 'Asked you a question'],
+  question_update: ['app', 'Updating a question', 'Updated a question', input => input.reason || input.status],
+  handoff_save: ['app', 'Saving a handoff briefing', 'Saved a handoff briefing'],
+  task_refine: ['app', 'Comparing a working approach', 'Compared a working approach', input => input.action],
+  feature_package: ['app', 'Working on an Exomina feature', 'Worked on an Exomina feature', input => input.id || input.action],
+  skill_library: ['app', 'Using the skill library', 'Used the skill library', input => input.id || input.action],
+  worker_run: ['agent', 'Running an isolated worker', 'Ran an isolated worker', input => input.id || input.action],
+  task_workspace: ['app', 'Checking the task workspace', 'Checked the task workspace', input => input.action],
+  discord_message: ['app', 'Checking Discord messages', 'Checked Discord messages', input => input.recipient || input.action],
   personalization_update: ['app', 'Adjusting how it responds', 'Adjusted how it responds', input => input.instruction || input.tone],
   soul_reflect: ['app', 'Reflecting on how to meet you', 'Reflected on how to meet you', input => input.text || input.id],
   app_update_status: ['app', 'Checking for an Exomina update', 'Checked for an Exomina update'],
@@ -120,22 +149,75 @@ const CODEX = {
   collabAgentToolCall: ['agent', 'Working with a helper agent', 'Worked with a helper agent'],
   subAgentActivity: ['agent', 'Working with a helper agent', 'Helper activity'],
 };
+const ANTIGRAVITY = {
+  read_file: ['read', 'Reading a file', 'Read a file', input => fileName(first(input, 'Path', 'path', 'file_path'))],
+  write_file: ['write', 'Creating a file', 'Created a file', input => fileName(first(input, 'Path', 'path', 'file_path'))],
+  edit_file: ['write', 'Editing a file', 'Edited a file', input => fileName(first(input, 'Path', 'path', 'file_path'))],
+  run_command: ['execute', 'Running a command', 'Ran a command', input => command(first(input, 'CommandLine', 'command'))],
+  search_web: ['web', 'Searching the web', 'Searched the web', input => first(input, 'query', 'Query')],
+  update_steps: ['app', 'Updating its plan', 'Updated its plan'],
+  ask_question: ['app', 'Asking you a question', 'Asked you a question'],
+  invoke_subagent: ['agent', 'Handing a task to a helper agent', 'A helper agent worked on a task', input => first(input, 'Role', 'TypeName')],
+  define_subagent: ['agent', 'Setting up a helper agent', 'Set up a helper agent', input => first(input, 'Name')],
+  manage_subagents: ['agent', 'Managing helper agents', 'Managed helper agents', input => first(input, 'Action')],
+  send_message: ['agent', 'Messaging a helper agent', 'Messaged a helper agent', input => first(input, 'Recipient')],
+  manage_task: ['execute', 'Checking a background task', 'Checked a background task', input => first(input, 'Action', 'TaskId')],
+  schedule: ['app', 'Scheduling a check-in', 'Scheduled a check-in', input => first(input, 'CronExpression') || (input.DurationSeconds ? `${input.DurationSeconds}s` : '')],
+  run_workflow: ['agent', 'Running a workflow', 'Ran a workflow', input => first(input, 'Description') || fileName(first(input, 'ScriptPath'))],
+  list_resources: ['read', 'Listing server resources', 'Listed server resources', input => first(input, 'ServerName')],
+  read_resource: ['read', 'Reading a server resource', 'Read a server resource', input => first(input, 'Uri', 'ServerName')],
+};
 
 const ALIAS = { command: 'commandExecution', shell: 'commandExecution', execute: 'commandExecution', edit: 'fileChange', write: 'fileChange', delete: 'fileChange', move: 'fileChange', read: 'Read', search: 'Grep', fetch: 'WebFetch', url: 'WebFetch', network: 'WebFetch' };
 const humanize = name => short(String(name || 'a tool').replace(/^mcp__[^_]+__/, '').replace(/^external_([a-z0-9-]+)_/i, '$1 ').replace(/_[0-9a-f]{6,}$/i, '').replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(), 60);
+const asObject = value => {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  if (typeof value === 'string' && value.trim().startsWith('{')) {
+    try { const parsed = JSON.parse(value); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed; } catch {}
+  }
+  return {};
+};
+
+/** Unwrap host/provider tool wrappers (call_mcp_tool, exomina_call, dynamicToolCall, mcpToolCall). */
+export function unwrapToolCall(name, input = {}, depth = 0) {
+  const raw = String(name || '');
+  const args = asObject(input);
+  // Permission actions are named provider.kind (codex.command, gemini.execute, copilot.shell).
+  const bare = raw.replace(/^mcp__?exomina__?/, '').replace(/^[a-z]+\.(?=\w)/, '');
+  if (depth >= 4) return { bare, args };
+  if (bare === 'dynamicToolCall' && typeof args.tool === 'string' && args.tool) {
+    return unwrapToolCall(args.tool, asObject(args.arguments), depth + 1);
+  }
+  if (bare === 'exomina_call' && typeof args.name === 'string' && args.name && args.name !== 'exomina_call') {
+    return unwrapToolCall(args.name, asObject(args.arguments), depth + 1);
+  }
+  if (bare === 'call_mcp_tool') {
+    const server = String(first(args, 'ServerName', 'serverName', 'server') || '');
+    const innerTool = String(first(args, 'ToolName', 'toolName', 'tool') || '');
+    const innerArgs = asObject(args.Arguments ?? args.arguments);
+    if (innerTool && server.toLowerCase() === 'exomina') {
+      return unwrapToolCall(innerTool, innerArgs, depth + 1);
+    }
+    return { bare, args, externalServer: server, externalTool: innerTool };
+  }
+  if (bare.startsWith('mcpToolCall') && String(args.server || '').toLowerCase() === 'exomina' && typeof args.tool === 'string' && args.tool) {
+    return unwrapToolCall(args.tool, args.arguments !== undefined ? asObject(args.arguments) : args, depth + 1);
+  }
+  return { bare, args };
+}
 
 /** @returns {{kind:string, active:string, done:string, target:string}} */
 export function describeTool(name, input = {}) {
-  const raw = String(name || '');
-  const args = input && typeof input === 'object' ? input : {};
-  // Permission actions are named provider.kind (codex.command, gemini.execute, copilot.shell).
-  const bare = raw.replace(/^mcp__exomina__/, '').replace(/^[a-z]+\.(?=\w)/, '');
-  const entry = HOST[bare] || CLAUDE[bare] || CODEX[bare] || CODEX[ALIAS[bare]] || CLAUDE[ALIAS[bare]];
+  const { bare, args, externalServer, externalTool } = unwrapToolCall(name, input);
+  if (externalTool) {
+    if (/^cua$/i.test(externalServer)) return { kind: 'desktop', active: `Using computer control (${humanize(externalTool)})`, done: `Used computer control (${humanize(externalTool)})`, target: '' };
+    return { kind: 'tool', active: `Using ${humanize(externalTool)}`, done: `Used ${humanize(externalTool)}`, target: short(externalServer || '') };
+  }
+  const entry = HOST[bare] || CLAUDE[bare] || CODEX[bare] || ANTIGRAVITY[bare] || CODEX[ALIAS[bare]] || CLAUDE[ALIAS[bare]];
   if (entry) { const [kind, active, done, target] = entry; return { kind, active, done, target: short(target ? target(args) : '') }; }
   if (/^external_cua_|^mcp__cua/i.test(bare)) return { kind: 'desktop', active: `Using computer control (${humanize(bare.replace(/^external_cua_/i, ''))})`, done: `Used computer control (${humanize(bare.replace(/^external_cua_/i, ''))})`, target: '' };
   if (bare.startsWith('mcpToolCall') || args.server) return { kind: 'tool', active: `Using ${humanize(args.tool || bare)}`, done: `Used ${humanize(args.tool || bare)}`, target: short(args.server || '') };
-  if (bare === 'dynamicToolCall') return describeTool(args.tool, args.arguments || {});
-  return { kind: 'tool', active: `Using ${humanize(bare)}`, done: `Used ${humanize(bare)}`, target: short(first(args, 'command', 'path', 'file_path', 'url', 'query', 'pattern')) };
+  return { kind: 'tool', active: `Using ${humanize(bare)}`, done: `Used ${humanize(bare)}`, target: short(first(args, 'command', 'CommandLine', 'path', 'Path', 'file_path', 'url', 'query', 'pattern')) };
 }
 
 const WHY = {

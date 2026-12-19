@@ -12,6 +12,7 @@ function dispatch(){
     clientScoped:id=>id==='client-chat',clientScopes:{binding:(_kind,id)=>id==='client-project'},
     voice:{stop:()=>calls.push('stop-device'),start:()=>calls.push('start-device')},
     realtimeVoice:{stop:async()=>{}},
+    openAiLiveVoice:{stop:async()=>{}},geminiLiveVoice:{stop:async()=>{}},antigravityVoice:{stop:async()=>{}},
     localDictation:{start:async value=>calls.push({start:value}),stop:()=>{},transcribe:async value=>{calls.push({transcribe:value});return 'recognized';}}};
   const from=source.indexOf("    case 'voice.local.transcribe':"),to=source.indexOf("    case 'voice.speak':",from);
   assert.ok(from>0&&to>from);
