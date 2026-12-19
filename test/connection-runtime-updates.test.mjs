@@ -29,7 +29,7 @@ async function fixture(t,options={}){
   const fetcher = async (url, {signal}) => {
     requests.push(url);
     await options.onFetch?.({url, signal, settings, setIdle: value => { idle = value; }});
-    if (!url.includes('registry.npmjs.org')) {
+    if (new URL(url).hostname !== 'registry.npmjs.org') {
       return new Response('[]');
     }
     const id = url.includes('anthropic') ? 'claude' : 'codex';

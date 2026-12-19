@@ -71,7 +71,7 @@ export async function createGateway({definitions,callTool,isActive,getRun,keepAl
       }
       if (res.headersSent) {
         if (!res.writableEnded) {
-          res.end(JSON.stringify({ok: false, error: String(error?.message || error)}));
+          res.end(JSON.stringify({ok: false, error: error instanceof Error ? error.message : String(error ?? 'Tool call failed.')}));
         }
         return;
       }
