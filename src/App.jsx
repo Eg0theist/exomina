@@ -9,6 +9,8 @@ import SelectableText from './SelectableText.jsx';
 import MessageImages from './MessageImages.jsx';
 import FollowupReplies, { guardLabel } from './FollowupReplies.jsx';
 import HudQuestions from './HudQuestions.jsx';
+import HudActivity from './HudActivity.jsx';
+import { ChatErrorBoundary } from './ErrorBoundary.jsx';
 import { QuestionDraftContext, needsQuestionAnswer } from './QuestionCards.jsx';
 import { timelineFlowMessage } from './question-flow.js';
 import { questionAnswerDisplayMessages } from '../desktop/question-answer-display.mjs';
@@ -21,6 +23,7 @@ import DraftRecovery, {DraftRecoverySettings} from './DraftRecovery.jsx';
 import {returnQueuedFollowup,queuedFollowupStatus} from './queued-followups.js';
 import { appendDictationText, recoverDictationText } from '../desktop/dictation.mjs';
 import {quotePaste} from './quote-paste.js';
+import { createLargePasteAttachment, largePasteNotice } from './large-paste.js';
 import { isComposingKey } from './keyboard-input.js';
 import { createPortal } from 'react-dom';
 import BrandMark from './BrandMark.jsx';
@@ -60,6 +63,7 @@ import GithubConnection from './GithubConnection.jsx';
 import ChatFind from './ChatFind.jsx';
 import ChatOutline from './ChatOutline.jsx';
 import TaskBoardPanel, { TaskBriefStrip } from './TaskBoard.jsx';
+import IssueInboxStrip from './IssueInboxStrip.jsx';
 import ChatSearchExcerpt, { useChatSearchReveal } from './ChatSearchExcerpt.jsx';
 import { findTextMatches } from './chat-search.js';
 import {requestLibrarySearch} from './library-search-request.js';
@@ -151,7 +155,7 @@ import ClientScopes from './ClientScopes.jsx';
 import WorkerSettings from './WorkerSettings.jsx';
 import LocalAISettings from './LocalAISettings.jsx';
 import MarketingSettings from './MarketingSettings.jsx';
-import { useHud, useHudChrome, isHudShortcut, HudToggle, HudPulse } from './HudMode.jsx';
+import { useHud, useHudChrome, isHudShortcut, HudToggle, HudActivityToggles, HudPulse } from './HudMode.jsx';
 import InterfaceView, { useStandardView, useInterfaceView, AdvancedViewHint, InterfaceViewContext, StandardHome, effortTierLabel } from './InterfaceView.jsx';
 import { InlineTextAnnotator, InlineAnnotationTray, InlineReplyCompare } from './InlineAnnotate.jsx';
 import ContextMeter from './ContextMeter.jsx';
@@ -196,7 +200,7 @@ function MessageContent({ content, query = '', activeHit, onLink, message, onQue
     }
     output.push(value.slice(cursor)); return output;
   }
-  return <SelectableText as="div" className="message-content markdown">{message ? <AssistantText text={text} message={message} mark={marked} onLink={onLink} onAnswer={onQuestionAnswer} /> : <Markdown text={text} mark={marked} onLink={onLink} />}</SelectableText>;
+  return <SelectableText as="div" className="message-content markdown">{message ? <AssistantText text={text} message={message} mark={marked} onLink={onLink} onAnswer={onQuestionAnswer} streaming={streaming} /> : <Markdown text={text} mark={marked} onLink={onLink} />}</SelectableText>;
 }
 
 // Leaf toolbar and scene components re-render only when their props change (callbacks are made stable in App).
@@ -212,11 +216,11 @@ function useLatestCallback(callback) {
 
 /** Completed messages retain their rendered Markdown while another reply streams. */
 const ChatMessage = memo(function ChatMessage(props) {
-  const {message, index, streaming, activeHit, eager} = props;
+  const {message, index, streaming, activeHit, boardJump, eager} = props;
   const quietLive = useStandardView() && streaming;
   const [annotatingQuote, setAnnotatingQuote] = useState(null);
   const [compareOpen, setCompareOpen] = useState(false);
-  const row = useMessageWindow({eager, active: streaming || !!activeHit,
+  const row = useMessageWindow({eager, active: streaming || !!activeHit || !!boardJump,
     estimate: message.role === 'user' ? 100 : 360});
   useChatSearchReveal(row.ref, activeHit);
   if (!row.visible) return <article ref={row.ref} className={`message ${message.role} message-placeholder`} data-message-index={index} aria-hidden="true" style={{height:row.height,boxSizing:'border-box',contain:'size layout'}} />;
@@ -234,7 +238,7 @@ function formatMessageTime(message) {
   catch { return ''; }
 }
 
-function renderChatMessage({ quietLive, message, index, defaultProvider, info, assistantName = '', catalog, connections, streaming, query, activeHit, onLink, onAsk, onEdit, onBranch, onSpeak, onFollowupCancel, onQuestionAnswer, onQuestionContinue, onOpenBoard, onFurther, onAnnotate, onLightboxChange, previousAssistantText = '', annotatingQuote = null, setAnnotatingQuote, compareOpen = false, setCompareOpen, hud = false, temporary = false }) {
+function renderChatMessage({ quietLive, message, index, defaultProvider, info, assistantName = '', catalog, connections, streaming, query, activeHit, boardJump = null, onLink, onAsk, onEdit, onBranch, onSpeak, onFollowupCancel, onQuestionAnswer, onQuestionContinue, onOpenBoard, onFurther, onAnnotate, onLightboxChange, previousAssistantText = '', annotatingQuote = null, setAnnotatingQuote, compareOpen = false, setCompareOpen, hud = false, hudShowUpdates = false, hudShowCot = false, temporary = false }) {
   const time = formatMessageTime(message);
   if (message.role === 'user') return <article className="message user" data-message-index={index}><div className="message-gutter"><strong>You</strong>{time && <time dateTime={message.createdAt || message.startedAt}>{time}</time>}</div><div className="user-bubble">{message.scheduled ? <details className="scheduled-turn"><summary>Scheduled task · {message.scheduled.name || 'Untitled task'}</summary><MessageContent content={message.content} query={query} activeHit={activeHit} onLink={onLink} /></details> : <MessageContent content={message.content} query={query} activeHit={activeHit} onLink={onLink} />}<MessageImages attachments={message.attachments} onAnnotate={!temporary ? onAnnotate : undefined} onLightboxChange={onLightboxChange} /><MessageFiles attachments={message.attachments} /></div><div className="message-actions"><CopyButton text={String(message.content || '')} label="Copy message" />{!temporary && <button type="button" className="copy-button" onClick={() => onEdit(message, index)}>Edit &amp; branch</button>}{api && !temporary && <AskAnother text={String(message.content || '')} current={message.provider || defaultProvider} catalog={catalog} connections={connections} onAsk={onAsk} />}</div></article>;
   const openTextAnnotate = () => {
@@ -244,13 +248,24 @@ function renderChatMessage({ quietLive, message, index, defaultProvider, info, a
   };
   const gutterName = assistantName || info?.name || 'Assistant';
   const gutterTitle = info?.engine ? `${info.name} via ${info.engine}` : (info?.name || gutterName);
-  return <article className={`message assistant ${message.error ? 'has-error' : ''} ${streaming ? 'is-streaming' : ''}`} data-message-index={index}><div className="message-gutter" title={gutterTitle}><strong>{gutterName}</strong>{time && <time dateTime={message.createdAt || message.startedAt}>{time}</time>}</div><div className="message-meta"><ProviderMark provider={message.provider || defaultProvider} info={info} small /><strong>{info?.name || 'Assistant'}</strong><span>{info?.engine ? `via ${info.engine}` : ''}</span>{message.lane === 'chat' && <span className="lane-tag" title="Answered in chat mode: memory and chat history, without file, code or browser tools">Chat</span>}{message.lane === 'tools' && <span className="lane-tag tools" title={message.escalated ? 'Started in chat mode, then switched to the full tool suite' : 'Answered with file, code and browser tools available'}>Tools</span>}{message.smartRouted && <span className="lane-tag" title={message.smartRouted.reason || 'Smart routed to a lighter model'}>Smart route</span>}</div><div className="message-body">{!quietLive && message.helpersOmitted > 0 && <p className="helper-history-note">{message.helpersOmitted} earlier helper cards were omitted to keep this task's saved history bounded.</p>}{!quietLive && (message.helpers || []).map(helper => <HelperContribution key={helper.id} helper={helper} live={streaming} onLink={onLink} />)}{!hud && <ActivityTimeline message={timelineFlowMessage(message)} streaming={streaming} providerName={info?.name} onLink={onLink} onFollowupCancel={onFollowupCancel} onQuestionAnswer={onQuestionAnswer} onQuestionContinue={onQuestionContinue} onOpenBoard={onOpenBoard} />}{hud && <HudQuestions message={message} onAnswer={onQuestionAnswer} onContinue={onQuestionContinue} />}<FollowupReplies items={hud ? message.followups || [] : []} onLink={onLink} onCancel={onFollowupCancel} />{message.content ? <MessageContent content={message.content} query={query} activeHit={activeHit} onLink={onLink} message={message} onQuestionAnswer={onQuestionAnswer} streaming={streaming} /> : null}{message.continuationError && <div className="continuation-error" role="alert"><strong>Could not continue this task</strong><p>{message.continuationError}</p><p>Your completed reply is preserved above. Follow-ups needing attention remain in the work timeline.</p></div>}<MessageImages attachments={message.attachments} onAnnotate={!streaming && !temporary ? onAnnotate : undefined} onLightboxChange={onLightboxChange} /><MessageFiles attachments={message.attachments} />{!streaming && message.content && <div className="message-actions"><CopyButton text={String(message.content)} label="Copy reply" className="labelled" />{isDesktop && !temporary && !message.error && <ReplyExport text={String(message.content)}/>}{isDesktop && !temporary && <button className="copy-button" type="button" onClick={() => onSpeak(message.content)}>Read aloud</button>}{!temporary && !message.error && onAnnotate && <button className="copy-button" type="button" onClick={openTextAnnotate} title="Select text or click to attach an inline revision note">Annotate</button>}{!temporary && !message.error && previousAssistantText && <button className="copy-button" type="button" onClick={() => setCompareOpen?.(v => !v)}>{compareOpen ? 'Hide compare' : 'Compare changes'}</button>}{!temporary && <button className="copy-button" type="button" onClick={() => onBranch(message, index)}>Branch from here</button>}</div>}{annotatingQuote !== null && <InlineTextAnnotator quote={annotatingQuote} onAdd={note => { onAnnotate?.(note); setAnnotatingQuote?.(null); }} onClose={() => setAnnotatingQuote?.(null)} />}{compareOpen && previousAssistantText && <InlineReplyCompare beforeText={previousAssistantText} afterText={String(message.content || '')} onClose={() => setCompareOpen?.(false)} />}{!streaming && message.content && !message.error && onFurther && <FurtherActions onPick={onFurther} />}</div></article>;
+  const hasMedia = Array.isArray(message.attachments) && message.attachments.some(item => ['image', 'video'].includes(item?.kind));
+  const hasTaskActivity = Boolean(streaming || (message.helpers?.length > 0) || (message.activity?.length > 0) || message.taskBrief);
+  const imagesAlongsideTask = hasMedia && hasTaskActivity;
+  const taskActivityContent = <>
+    {!quietLive && message.helpersOmitted > 0 && <p className="helper-history-note">{message.helpersOmitted} earlier helper cards were omitted to keep this task's saved history bounded.</p>}
+    {!quietLive && (message.helpers || []).map(helper => <HelperContribution key={helper.id} helper={helper} live={streaming} onLink={onLink} />)}
+    {!hud && <ActivityTimeline message={timelineFlowMessage(message)} streaming={streaming} providerName={info?.name} onLink={onLink} onFollowupCancel={onFollowupCancel} onQuestionAnswer={onQuestionAnswer} onQuestionContinue={onQuestionContinue} onOpenBoard={onOpenBoard} jumpTarget={boardJump} />}
+    {hud && (hudShowUpdates || hudShowCot) && <HudActivity message={message} streaming={streaming} showUpdates={hudShowUpdates} showCot={hudShowCot} onLink={onLink} onFollowupCancel={onFollowupCancel} onQuestionAnswer={onQuestionAnswer} onQuestionContinue={onQuestionContinue} />}
+    {hud && !hudShowUpdates && <HudQuestions message={message} onAnswer={onQuestionAnswer} onContinue={onQuestionContinue} />}
+    <FollowupReplies items={hud && !hudShowUpdates ? message.followups || [] : []} onLink={onLink} onCancel={onFollowupCancel} />
+  </>;
+  return <article className={`message assistant ${message.error ? 'has-error' : ''} ${streaming ? 'is-streaming' : ''}`} data-message-index={index}><div className="message-gutter" title={gutterTitle}><strong>{gutterName}</strong>{time && <time dateTime={message.createdAt || message.startedAt}>{time}</time>}</div><div className="message-meta"><ProviderMark provider={message.provider || defaultProvider} info={info} small /><strong>{info?.name || 'Assistant'}</strong><span>{info?.engine ? `via ${info.engine}` : ''}</span>{message.lane === 'chat' && <span className="lane-tag" title="Answered in chat mode: memory and chat history, without file, code or browser tools">Chat</span>}{message.lane === 'tools' && <span className="lane-tag tools" title={message.escalated ? 'Started in chat mode, then switched to the full tool suite' : 'Answered with file, code and browser tools available'}>Tools</span>}{message.smartRouted && <span className="lane-tag" title={message.smartRouted.reason || 'Smart routed to a lighter model'}>Smart route</span>}</div><div className="message-body">{imagesAlongsideTask ? <div className="message-task-stage has-media"><div className="message-task-main">{taskActivityContent}</div><MessageImages attachments={message.attachments} layout="rail" onAnnotate={!streaming && !temporary ? onAnnotate : undefined} onLightboxChange={onLightboxChange} /></div> : taskActivityContent}{message.content ? <MessageContent content={message.content} query={query} activeHit={activeHit} onLink={onLink} message={message} onQuestionAnswer={onQuestionAnswer} streaming={streaming} /> : null}{message.continuationError && <div className="continuation-error" role="alert"><strong>Could not continue this task</strong><p>{message.continuationError}</p><p>Your completed reply is preserved above. Follow-ups needing attention remain in the work timeline.</p></div>}{!imagesAlongsideTask && <MessageImages attachments={message.attachments} onAnnotate={!streaming && !temporary ? onAnnotate : undefined} onLightboxChange={onLightboxChange} />}<MessageFiles attachments={message.attachments} />{!streaming && message.content && <div className="message-actions"><CopyButton text={String(message.content)} label="Copy reply" className="labelled" />{isDesktop && !temporary && !message.error && <ReplyExport text={String(message.content)}/>}{isDesktop && !temporary && <button className="copy-button" type="button" onClick={() => onSpeak(message.content)}>Read aloud</button>}{!temporary && !message.error && onAnnotate && <button className="copy-button" type="button" onClick={openTextAnnotate} title="Select text or click to attach an inline revision note">Annotate</button>}{!temporary && !message.error && previousAssistantText && <button className="copy-button" type="button" onClick={() => setCompareOpen?.(v => !v)}>{compareOpen ? 'Hide compare' : 'Compare changes'}</button>}{!temporary && <button className="copy-button" type="button" onClick={() => onBranch(message, index)}>Branch from here</button>}</div>}{annotatingQuote !== null && <InlineTextAnnotator quote={annotatingQuote} onAdd={note => { onAnnotate?.(note); setAnnotatingQuote?.(null); }} onClose={() => setAnnotatingQuote?.(null)} />}{compareOpen && previousAssistantText && <InlineReplyCompare beforeText={previousAssistantText} afterText={String(message.content || '')} onClose={() => setCompareOpen?.(false)} />}{!streaming && message.content && !message.error && onFurther && <FurtherActions onPick={onFurther} />}</div></article>;
 }
 
 // Composer edits must not rebuild the element tree for the whole conversation.
 const CHAT_TAIL_WINDOW = 80;
 const CHAT_WINDOW_THRESHOLD = 100;
-const ChatMessageList = memo(function ChatMessageList({messages, startIndex = 0, onShowEarlier, onShowAll, defaultProvider, providers, running, hit, onFurther, ...props}) {
+const ChatMessageList = memo(function ChatMessageList({messages, startIndex = 0, onShowEarlier, onShowAll, defaultProvider, providers, running, hit, boardJump = null, onFurther, ...props}) {
   const from = Math.max(0, Math.min(startIndex, messages.length));
   let reviewRequest = '';
   let previousAssistantText = '';
@@ -276,6 +291,7 @@ const ChatMessageList = memo(function ChatMessageList({messages, startIndex = 0,
         message={message} index={index} defaultProvider={defaultProvider} info={providers[message.provider || defaultProvider]}
         eager={index >= messages.length - 8} streaming={running && index === messages.length - 1}
         activeHit={hit?.messageIndex === index ? hit : null}
+        boardJump={boardJump?.messageIndex === index ? boardJump : null}
         onFurther={!props.temporary && !running && index === messages.length - 1 ? onFurther : undefined} />;
     })}
   </>;
@@ -409,6 +425,10 @@ export default function App({ session = {} }) {
   const [boardOpen, setBoardOpenState] = useState(() => { try { return localStorage.getItem('exomina.taskBoard.open') === '1'; } catch { return false; } });
   const setBoardOpen = value => { setBoardOpenState(value); try { localStorage.setItem('exomina.taskBoard.open', value ? '1' : '0'); } catch {} };
   const [boardTab, setBoardTab] = useState('overview');
+  const [boardJump, setBoardJump] = useState(null);
+  const boardJumpSeq = useRef(0);
+  const boardJumpTimers = useRef([]);
+  const boardLanding = useRef(0);
   const loadingReadRef = useRef({ id: null, token: 0, events: [], overflowed: false });
   const loadingReadSeqRef = useRef(0);
   const appliedSeqRef = useRef(new Map());
@@ -419,7 +439,17 @@ export default function App({ session = {} }) {
   const [chatFindHit, setChatFindHit] = useState(null);
   const [messageRevealLimit, setMessageRevealLimit] = useState(CHAT_TAIL_WINDOW);
   const [messageRevealTarget, setMessageRevealTarget] = useState(null);
-  useEffect(() => { setMessageRevealLimit(CHAT_TAIL_WINDOW); setMessageRevealTarget(null); }, [selectedId]);
+  useEffect(() => {
+    setMessageRevealLimit(CHAT_TAIL_WINDOW);
+    setMessageRevealTarget(null);
+    setBoardJump(null);
+    for (const timer of boardJumpTimers.current) clearTimeout(timer);
+    boardJumpTimers.current = [];
+  }, [selectedId]);
+  useEffect(() => () => {
+    for (const timer of boardJumpTimers.current) clearTimeout(timer);
+    clearTimeout(boardLanding.current);
+  }, []);
   const chatFindButton = useRef(null);
   const pendingChatHit = useRef(null);
   const [questionPopupId, setQuestionPopupId] = useState(null);
@@ -883,6 +913,7 @@ export default function App({ session = {} }) {
       else if (event.type === 'browser.reveal') { const id = selectedRef.current && !selectedRef.current.startsWith('pending-') ? selectedRef.current : null; if (event.conversationId === undefined || event.conversationId === id) revealBrowser(); }
       else if(event.type==='browser.feedback'){if((event.conversationId||null)===(selectedRef.current||null))setElementFeedback({...event.capture,conversationId:event.conversationId||null});}
       else if (event.type === 'browser.state') { const next = event.state || event, id = selectedRef.current && !selectedRef.current.startsWith('pending-') ? selectedRef.current : null; if (event.conversationId !== undefined && event.conversationId !== id) return; setBrowserInfo(previous => ({ ...previous, ...next })); if (!browserAddressFocused.current && next.url !== undefined) setBrowserAddress(next.url === 'about:blank' ? '' : next.url); }
+      else if (event.type === 'issueInbox.changed') setData(previous => ({ ...previous, issueInbox: event.inbox }));
       else if (event.type === 'state.changed' || event.type === 'security.changed') refresh();
       else if (event.type === 'disk.changed') setNotice(event.message);
       else if (event.type === 'sync.status') setData(previous => ({ ...previous, sync: event.sync || event.status }));
@@ -910,14 +941,11 @@ export default function App({ session = {} }) {
   const onChatScroll = useChatScroll({ scrollRef, stickRef, viewKey: `${selectedId || 'new'}:${page}`, openEpoch, enabled: page === 'chat' && !loading, pendingHit: pendingChatHit, searchQuery: chatFindQuery, report: trace => api?.invoke('diagnostics.chatScroll', { conversationId: selectedRef.current, ...trace }).catch(() => {}) });
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 5500); return () => clearTimeout(timer); }, [notice]);
   useEffect(() => {
-    const keydown = event => {
-      // Disabling a pending dialog's submitter can drop focus to the body.
-      if (document.querySelector('dialog:modal')) return;
-      if ((event.ctrlKey || event.metaKey) && event.key === 'n') { event.preventDefault(); newChat(); } if ((event.ctrlKey || event.metaKey) && event.key === ',') { event.preventDefault(); navigate('settings'); } if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'b') { event.preventDefault(); toggleSidebar(); } if (event.key === 'Escape') setSidebarOpen(false); };
+    const keydown = event => { if ((event.ctrlKey || event.metaKey) && event.key === 'n') { event.preventDefault(); newChat(); } if ((event.ctrlKey || event.metaKey) && event.key === ',') { event.preventDefault(); navigate('settings'); } if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'b') { event.preventDefault(); toggleSidebar(); } if (event.key === 'Escape') setSidebarOpen(false); };
     window.addEventListener('keydown', keydown); return () => window.removeEventListener('keydown', keydown);
   }, []);
   useEffect(() => {
-    const findShortcut = event => { if (document.querySelector('dialog:modal')) return; if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && page === 'chat' && conversation) { event.preventDefault(); setChatFindOpen(true); } };
+    const findShortcut = event => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && page === 'chat' && conversation) { event.preventDefault(); setChatFindOpen(true); } };
     window.addEventListener('keydown', findShortcut); return () => window.removeEventListener('keydown', findShortcut);
   }, [page, conversation?.id]);
   const floatingApproval = page !== 'chat' && approvals.length > 0;
@@ -1108,31 +1136,40 @@ export default function App({ session = {} }) {
   }
   async function chooseWorkspace() { await act('workspace', async () => { const result = await api.invoke('workspace.choose'); const path = typeof result === 'string' ? result : result?.path; if (path) setData(previous => ({ ...previous, settings: { ...previous.settings, workspace: path } })); }); }
   async function addAttachments(files) {
-    if (!isDesktop || privateChat) return;
+    if (!isDesktop || privateChat) return [];
     const picked = Array.from(files || []);
-    if (!picked.length) return;
+    if (!picked.length) return [];
     if (uploadLock.current || uploading) {
       attachmentFeedback.report(attachmentKey, picked.length);
-      return;
+      return [];
     }
     attachmentFeedback.clear(attachmentKey);
     const key = attachmentKey, existing = draftAttachments;
-    if (existing.length + picked.length > 10 || picked.some(file => !file.size || file.size > 20 * 1024 * 1024) || existing.reduce((sum, item) => sum + item.bytes, 0) + picked.reduce((sum, file) => sum + file.size, 0) > 20 * 1024 * 1024) { setError('Attach up to 10 files, with at most 20 MiB in total. Empty files cannot be attached.'); return; }
+    if (existing.length + picked.length > 10 || picked.some(file => !file.size || file.size > 20 * 1024 * 1024) || existing.reduce((sum, item) => sum + item.bytes, 0) + picked.reduce((sum, file) => sum + file.size, 0) > 20 * 1024 * 1024) { setError('Attach up to 10 files, with at most 20 MiB in total. Empty files cannot be attached.'); return []; }
     // Keep this batch's destination through a pending chat's ID handoff.
     const upload = { key };
     uploadLock.current = upload; setUploading(true); setError('');
+    const added = [];
     try {
       for (const file of picked) {
         const attachment = await api.invoke('attachment.put', { name: file.name || 'Screenshot.png', mimeType: file.type, dataBase64: await fileBase64(file) });
+        added.push(attachment);
         // Appends queued before the handoff must stay before its migration.
         const destination = upload.key;
         setAttachmentDrafts(previous => ({ ...previous, [destination]: [...(previous[destination] || []), attachment] }));
       }
-    } catch (err) { setError(displayError(err)); }
+      return added;
+    } catch (err) { setError(displayError(err)); return added; }
     finally { uploadLock.current = false; setUploading(false); }
   }
   function pasteAttachments(event) {
     const element=event.currentTarget,files=isDesktop?Array.from(event.clipboardData.files||[]):[],text=event.clipboardData.getData('text/plain'),start=element.selectionStart,end=element.selectionEnd;
+    const largePaste=isDesktop&&!privateChat&&settings?.workspace?createLargePasteAttachment(element.value,start,end,text,draftAttachments):null;
+    if(largePaste){
+      event.preventDefault();
+      Promise.resolve(addAttachments([...files,largePaste.file])).then(added=>{if(Array.isArray(added)&&added.length>files.length)setNotice?.(largePasteNotice(largePaste));});
+      return;
+    }
     const quoted=quotePaste(element.value,start,end,text);
     if(!files.length&&!quoted)return;
     event.preventDefault();
@@ -1360,7 +1397,8 @@ export default function App({ session = {} }) {
   // Task Board, Topics and a feature panel share the right edge without colliding.
   const boardShown = boardOpen && page === 'chat' && !!conversation && !hudHidden && !(dockPanel && isDesktop && !privateChat);
   const outlineShown = outlineOpen && !boardShown && page === 'chat' && !!conversation && !hudHidden && !(dockPanel && isDesktop && !privateChat);
-  const latestAssistantReply = useMemo(() => visibleMessages.findLast(item => item.role === 'assistant') || null, [visibleMessages]);
+  const latestAssistantIndex = useMemo(() => visibleMessages.findLastIndex(item => item.role === 'assistant'), [visibleMessages]);
+  const latestAssistantReply = latestAssistantIndex >= 0 ? visibleMessages[latestAssistantIndex] : null;
   const openTaskBoard = useLatestCallback((nextTab = 'overview') => {
     setBoardTab(nextTab);
     if (dockPanel) setFeaturePanel(null);
@@ -1377,19 +1415,74 @@ export default function App({ session = {} }) {
   const jumpToBoardTarget = useLatestCallback(target => {
     const root = scrollRef.current;
     if (!root || !target?.id) return;
+    cancelChatHitScroll();
+    pendingChatHit.current = null;
+    for (const timer of boardJumpTimers.current) clearTimeout(timer);
+    boardJumpTimers.current = [];
+    const targetMessageIndex = latestAssistantIndex;
+    if (targetMessageIndex >= 0) {
+      setMessageRevealTarget(prev => prev === null ? targetMessageIndex : Math.min(prev, targetMessageIndex));
+    }
+    const seq = ++boardJumpSeq.current;
+    setBoardJump({ messageIndex: targetMessageIndex, kind: target.kind, id: target.id, seq });
     const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(target.id) : String(target.id).replace(/["\\]/g, '\\$&');
-    const selector = target.kind === 'followup' ? `[data-followup-step-id="${escaped}"]`
-      : target.kind === 'brief' ? `[data-brief-id="${escaped}"]`
-      : `[data-step-id="${escaped}"]`;
-    const node = root.querySelector(selector);
-    if (!node) return;
-    onChatScroll.user?.('board-jump');
-    stickRef.current = false;
-    node.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    node.removeAttribute('data-board-landed');
-    void node.offsetWidth;
-    node.setAttribute('data-board-landed', '');
-    setTimeout(() => node.removeAttribute('data-board-landed'), 1700);
+    const selector = target.kind === 'followup'
+      ? `[data-followup-step-id="${escaped}"], [data-followup-id="${escaped}"]`
+      : target.kind === 'brief'
+        ? `[data-brief-id="${escaped}"]`
+        : `[data-step-id="${escaped}"]`;
+    const findExact = () => {
+      const container = scrollRef.current;
+      if (!container) return null;
+      const article = targetMessageIndex >= 0 ? container.querySelector(`[data-message-index="${targetMessageIndex}"]`) : null;
+      return article?.querySelector(selector) || container.querySelector(selector);
+    };
+    const findTarget = () => {
+      const container = scrollRef.current;
+      if (!container) return null;
+      const article = targetMessageIndex >= 0 ? container.querySelector(`[data-message-index="${targetMessageIndex}"]`) : null;
+      return article?.querySelector(selector) || container.querySelector(selector) || article;
+    };
+    const scrollToNode = node => {
+      const container = scrollRef.current;
+      if (!container || !node) return;
+      const rootRect = container.getBoundingClientRect();
+      const nodeRect = node.getBoundingClientRect();
+      const offset = nodeRect.height >= container.clientHeight - 48
+        ? 24
+        : Math.max(24, (container.clientHeight - nodeRect.height) / 2);
+      const targetTop = container.scrollTop + (nodeRect.top - rootRect.top) - offset;
+      if (onChatScroll.scrollTo) {
+        onChatScroll.scrollTo(targetTop, { stick: false, kind: 'board-jump' });
+      } else {
+        onChatScroll.user?.('board-jump');
+        stickRef.current = false;
+        container.scrollTop = Math.max(0, Math.min(targetTop, Math.max(0, container.scrollHeight - container.clientHeight)));
+      }
+    };
+    const pulseNode = node => {
+      if (!node) return;
+      node.removeAttribute('data-board-landed');
+      void node.offsetWidth;
+      node.setAttribute('data-board-landed', '');
+      clearTimeout(boardLanding.current);
+      boardLanding.current = setTimeout(() => node.removeAttribute('data-board-landed'), 1700);
+    };
+    const immediate = findExact();
+    if (immediate) scrollToNode(immediate);
+    const t1 = setTimeout(() => {
+      if (boardJumpSeq.current !== seq) return;
+      const node = findTarget();
+      if (!node) return;
+      scrollToNode(node);
+      pulseNode(node);
+    }, 24);
+    const t2 = setTimeout(() => {
+      if (boardJumpSeq.current !== seq) return;
+      const node = findTarget();
+      if (node) scrollToNode(node);
+    }, 110);
+    boardJumpTimers.current = [t1, t2];
   });
   const replyToHighlight = useLatestCallback(item => {
     if (!item) return;
@@ -1426,6 +1519,20 @@ export default function App({ session = {} }) {
   const messageFurther = useLatestCallback(insertTaskRequest);
   const messageCancelFollowup = useLatestCallback(id => act('followup-cancel', () => api.invoke('chat.followup.cancel', { conversationId: conversation.id, id })));
   const liftGuard = useLatestCallback(id => act('guard-remove', async () => { const conversationId = conversation.id; const result = await api.invoke('chat.guard.remove', { conversationId, id }); patchChat(conversationId, chat => ({ ...chat, guards: result.guards })); }));
+  const configureIssueInbox = useLatestCallback(patch => act('issue-inbox-config', async () => {
+    const inbox = await api.invoke('issueInbox.configure', patch);
+    setData(previous => ({ ...previous, issueInbox: inbox }));
+  }));
+  const triageIssueInbox = useLatestCallback(ids => act('issue-inbox-triage', async () => {
+    await api.invoke('issueInbox.triageNow', ids ? { ids } : {});
+  }));
+  const updateIssueInboxItem = useLatestCallback(patch => act('issue-inbox-update', async () => {
+    await api.invoke('issueInbox.update', patch);
+  }));
+  const clearClosedIssueInbox = useLatestCallback(() => act('issue-inbox-clear', async () => {
+    const inbox = await api.invoke('issueInbox.clearClosed', {});
+    setData(previous => ({ ...previous, issueInbox: inbox }));
+  }));
   const messageAnswer = useLatestCallback(answerQuestion);
   const messageContinue = useLatestCallback(continueQuestion);
   function navigateBrowserAddress(event) {
@@ -1444,7 +1551,7 @@ export default function App({ session = {} }) {
 
   const windowToolbar = hasWindowHeader(data.window);
   const toolbarTitle = <div className="topbar-title"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button><span className={`topbar-heading ${page === 'chat' && conversation && titlesPending.includes(conversation.id) ? 'is-naming' : ''}`} title={page === 'chat' && conversation ? conversation.title : undefined}>{page === 'chat' && privateChat ? 'Temporary chat' : page === 'chat' && conversation ? conversation.title : pageTitles[page]}</span>{page === 'chat' && conversation && <span className="topbar-provider">{providers[activeProvider]?.name}</span>}</div>;
-  const toolbarActions = <div className="topbar-actions">{page==='chat'&&isDesktop&&!privateChat&&(featureSurfaces.panels.length>0||!!dockPanel)&&<FeaturePanelButton panels={featureSurfaces.panels} active={dockPanel} onPick={setFeaturePanel}/>}{page==='chat'&&<HudToggle hidden={hudHidden} onToggle={()=>{setHudHidden(value=>!value);setTimeout(()=>composerRef.current?.focus({preventScroll:true}),0);}}/>}<InterfaceView compact view={interfaceView} onChange={chooseInterfaceView}/>{isDesktop&&<UpdateButton onOpen={()=>openSettings('updates')}/>}{page==='chat'&&conversation&&pendingQuestionGroups.length>0&&<button type="button" className="secondary-button question-popup-trigger" aria-label="Answer questions" onClick={()=>questionSession.open(pendingQuestionGroups[0].id)}><MessageSquare size={14}/>Your input ({pendingQuestionGroups.length})</button>}{page==='chat'&&conversation&&<div className="chat-jump-buttons"><button aria-label="Scroll to top of chat" onClick={()=>jumpChat(false)}><ArrowUp size={12}/><span>Top</span></button><button aria-label="Scroll to bottom of chat" onClick={()=>jumpChat(true)}><ArrowDown size={12}/><span>Bottom</span></button></div>}{isWeb && <span className="local-indicator"><span className="status-dot" />{runtime.executor?.label || 'Private server'}</span>}{isDesktop && !privateChat && page === 'chat' && effectivePermission === 'full' && <button className="elevated-pill" onClick={() => openSettings('permissions')} title={chatPermission ? 'This chat can act without asking. Change it from the shield in the message box.' : 'Agents can act without asking by default. Click to review.'}><ShieldAlert size={14} />Full access</button>}{isDesktop && !privateChat && page === 'chat' && effectivePermission === 'read-only' && <button className="readonly-pill" onClick={() => openSettings('permissions')} title={chatPermission ? 'This chat can only read. Change it from the shield in the message box.' : 'Agents can only read by default. Click to change.'}><Eye size={14} />Read only</button>}{data.sync?.enabled && <button className={`topbar-sync ${data.sync.state || 'disconnected'}`} onClick={() => navigate('settings')} title={data.sync.error || syncLabel(data.sync)}>{syncLabel(data.sync)}</button>}{isDesktop && (()=>{const shown=workflow.active?workflow.hasPanel('notes'):notesOpen;return <button type="button" className={`notes-toggle ${shown?'active':''}`} aria-label="Notes" aria-expanded={shown} disabled={privateChat} title={privateChat?'Notes are unavailable in temporary chats':'Keep ideas and prepare messages without sending'} onClick={()=>{if(workflow.active){navigate('chat');if(shown)workflow.hide('notes');else workflow.show('notes');}else if(shown)setNotesCloseRequest(value=>value+1);else{navigate('chat');setNotesOpenRequest(true);}}}><StickyNote size={15} /><span>Notes</span></button>;})()}{capabilities.nativeBrowser && !privateChat && <button className={`browser-toggle ${browserPanelOpen ? 'active' : ''}`} onClick={() => chooseBrowserVisibility(!browserPanelOpen)} aria-pressed={browserPanelOpen} aria-label="Browser" title="Open embedded browser"><Globe2 size={15} /><span>Browser</span></button>}{page === 'chat' && conversation && !hudHidden && <button type="button" className={`icon-button task-board-trigger${boardShown ? ' active' : ''}`} aria-label="Task Board" title="Live Task Board (highlights, plan, follow-ups & reasoning)" aria-expanded={boardShown} onClick={toggleTaskBoard}><LayoutList size={17} /></button>}{page === 'chat' && conversation && !hudHidden && <button type="button" className={`icon-button chat-outline-trigger${outlineShown ? ' active' : ''}`} aria-label="Topics" title="Topics in this chat" aria-expanded={outlineShown} onClick={() => { if (outlineShown) setOutlineOpen(false); else { if (dockPanel) setFeaturePanel(null); if (boardOpen) setBoardOpen(false); setOutlineOpen(true); } }}><ListTree size={17} /></button>}{page === 'chat' && conversation && <button ref={chatFindButton} className="icon-button chat-find-trigger" aria-label="Find in this chat" title="Find in this chat (Ctrl+F)" aria-expanded={chatFindOpen} onClick={() => chatFindOpen ? closeChatFind() : setChatFindOpen(true)}><Search size={17} /></button>}{page === 'chat' && conversation && !privateChat && <DataExport compact conversationId={conversation.id} onModalChange={setProviderModalVisible} onNotice={setNotice} />}</div>;
+  const toolbarActions = <div className="topbar-actions">{page==='chat'&&isDesktop&&!privateChat&&(featureSurfaces.panels.length>0||!!dockPanel)&&<FeaturePanelButton panels={featureSurfaces.panels} active={dockPanel} onPick={setFeaturePanel}/>}{page==='chat'&&hudActive&&<HudActivityToggles showUpdates={appearance.hudShowUpdates} showCot={appearance.hudShowCot} onToggleUpdates={()=>saveAppearance({hudShowUpdates:!appearance.hudShowUpdates})} onToggleCot={()=>saveAppearance({hudShowCot:!appearance.hudShowCot})}/>}{page==='chat'&&<HudToggle hidden={hudHidden} onToggle={()=>{setHudHidden(value=>!value);setTimeout(()=>composerRef.current?.focus({preventScroll:true}),0);}}/>}<InterfaceView compact view={interfaceView} onChange={chooseInterfaceView}/>{isDesktop&&<UpdateButton onOpen={()=>openSettings('updates')}/>}{page==='chat'&&conversation&&pendingQuestionGroups.length>0&&<button type="button" className="secondary-button question-popup-trigger" aria-label="Answer questions" onClick={()=>questionSession.open(pendingQuestionGroups[0].id)}><MessageSquare size={14}/>Your input ({pendingQuestionGroups.length})</button>}{page==='chat'&&conversation&&<div className="chat-jump-buttons"><button aria-label="Scroll to top of chat" onClick={()=>jumpChat(false)}><ArrowUp size={12}/><span>Top</span></button><button aria-label="Scroll to bottom of chat" onClick={()=>jumpChat(true)}><ArrowDown size={12}/><span>Bottom</span></button></div>}{isWeb && <span className="local-indicator"><span className="status-dot" />{runtime.executor?.label || 'Private server'}</span>}{isDesktop && !privateChat && page === 'chat' && effectivePermission === 'full' && <button className="elevated-pill" onClick={() => openSettings('permissions')} title={chatPermission ? 'This chat can act without asking. Change it from the shield in the message box.' : 'Agents can act without asking by default. Click to review.'}><ShieldAlert size={14} />Full access</button>}{isDesktop && !privateChat && page === 'chat' && effectivePermission === 'read-only' && <button className="readonly-pill" onClick={() => openSettings('permissions')} title={chatPermission ? 'This chat can only read. Change it from the shield in the message box.' : 'Agents can only read by default. Click to change.'}><Eye size={14} />Read only</button>}{data.sync?.enabled && <button className={`topbar-sync ${data.sync.state || 'disconnected'}`} onClick={() => navigate('settings')} title={data.sync.error || syncLabel(data.sync)}>{syncLabel(data.sync)}</button>}{isDesktop && (()=>{const shown=workflow.active?workflow.hasPanel('notes'):notesOpen;return <button type="button" className={`notes-toggle ${shown?'active':''}`} aria-label="Notes" aria-expanded={shown} disabled={privateChat} title={privateChat?'Notes are unavailable in temporary chats':'Keep ideas and prepare messages without sending'} onClick={()=>{if(workflow.active){navigate('chat');if(shown)workflow.hide('notes');else workflow.show('notes');}else if(shown)setNotesCloseRequest(value=>value+1);else{navigate('chat');setNotesOpenRequest(true);}}}><StickyNote size={15} /><span>Notes</span></button>;})()}{capabilities.nativeBrowser && !privateChat && <button className={`browser-toggle ${browserPanelOpen ? 'active' : ''}`} onClick={() => chooseBrowserVisibility(!browserPanelOpen)} aria-pressed={browserPanelOpen} aria-label="Browser" title="Open embedded browser"><Globe2 size={15} /><span>Browser</span></button>}{page === 'chat' && conversation && !hudHidden && <button type="button" className={`icon-button task-board-trigger${boardShown ? ' active' : ''}`} aria-label="Task Board" title="Live Task Board (highlights, plan, follow-ups & reasoning)" aria-expanded={boardShown} onClick={toggleTaskBoard}><LayoutList size={17} /></button>}{page === 'chat' && conversation && !hudHidden && <button type="button" className={`icon-button chat-outline-trigger${outlineShown ? ' active' : ''}`} aria-label="Topics" title="Topics in this chat" aria-expanded={outlineShown} onClick={() => { if (outlineShown) setOutlineOpen(false); else { if (dockPanel) setFeaturePanel(null); if (boardOpen) setBoardOpen(false); setOutlineOpen(true); } }}><ListTree size={17} /></button>}{page === 'chat' && conversation && <button ref={chatFindButton} className="icon-button chat-find-trigger" aria-label="Find in this chat" title="Find in this chat (Ctrl+F)" aria-expanded={chatFindOpen} onClick={() => chatFindOpen ? closeChatFind() : setChatFindOpen(true)}><Search size={17} /></button>}{page === 'chat' && conversation && !privateChat && <DataExport compact conversationId={conversation.id} onModalChange={setProviderModalVisible} onNotice={setNotice} />}</div>;
   const workflowBrowserPanel=<aside id="browser-panel" className="browser-panel" aria-label="Embedded browser"><div className="browser-panel-heading"><span><Globe2 size={15} /><strong>{browserInfo.external ? 'My browser' : 'Browser'}</strong></span><div><span className="browser-shared-tag">This chat</span><button className="icon-button" title="Open in default browser" aria-label="Open page in default browser" disabled={!browserInfo.url || browserInfo.url === 'about:blank'} onClick={() => openExternal(browserInfo.url)}><ExternalLink size={14} /></button><button className="icon-button" aria-label="Close embedded browser" onClick={() => chooseBrowserVisibility(false)}><X size={17} /></button></div></div>{!browserInfo.external && <BrowserTabs info={browserInfo} onNew={() => act('browser-tab', () => api.invoke('browser.tab.new', { conversationId: browserConversationId }))} onSelect={tabId => act('browser-tab', () => api.invoke('browser.tab.select', { tabId, conversationId: browserConversationId }))} onClose={tabId => act('browser-tab', () => api.invoke('browser.tab.close', { tabId, conversationId: browserConversationId }))} />}<form className="browser-toolbar" onSubmit={navigateBrowserAddress}><button type="button" className="icon-button" aria-label="Go back" disabled={!browserInfo.canGoBack} onClick={() => act('browser-back', () => api.invoke('browser.back', { conversationId: browserConversationId }))}><ArrowLeft size={15} /></button><button type="button" className="icon-button" aria-label="Go forward" disabled={!browserInfo.canGoForward} onClick={() => act('browser-forward', () => api.invoke('browser.forward', { conversationId: browserConversationId }))}><ArrowRight size={15} /></button><button type="button" className="icon-button" aria-label={browserInfo.loading ? 'Stop loading page' : 'Reload page'} title={browserInfo.loading ? 'Stop loading page' : 'Reload page'} onClick={() => act('browser-load-control', () => api.invoke(browserInfo.loading ? 'browser.stop' : 'browser.reload', { conversationId: browserConversationId }))}>{browserInfo.loading ? <Square size={13} /> : <RefreshCw size={14} />}</button><div className="browser-address"><Globe2 size={12} /><input aria-label="Browser address" placeholder="Search Google or enter an address" value={browserAddress} onChange={event => setBrowserAddress(event.target.value)} onFocus={event => { browserAddressFocused.current = true; event.target.select(); }} onBlur={() => { browserAddressFocused.current = false; }} /><button type="submit" aria-label="Search or navigate"><ArrowRight size={13} /></button></div></form><div className="browser-host" ref={browserHostRef}>{browserLayout.resizing && !browserInfo.external && <div className="browser-resize-preview">Resizing browser...</div>}{browserInfo.external && <div className="connected-browser-info"><strong>{browserInfo.connected ? 'Working in your browser' : 'Browser disconnected'}</strong><p>{browserInfo.connected ? 'This chat uses its own tab in your connected Chrome or Edge profile. Continue sign-ins there. Website actions and page reads still use Exomina’s permissions.' : 'Open the Exomina extension in your browser to reconnect, or choose the built-in browser in Tools.'}</p><button className="text-button" onClick={() => navigate('tools')}>Browser connection settings</button></div>}{!api && <EmptyState icon={Globe2} title="Open the desktop app to browse">The embedded browser runs in the desktop app. Enable browser tools to let your selected provider use it.</EmptyState>}</div><div className="browser-footer"><span className="status-dot" /><span>{browserInfo.error || (browserInfo.loading ? (browserInfo.pageReady ? 'Page ready; loading extras…' : 'Loading…') : browserInfo.title && browserInfo.title !== 'Browser' ? browserInfo.title : 'Browser for this chat')}</span><button onClick={() => navigate('tools')}>Tool controls <Settings2 size={11} /></button></div></aside>;
   const workflowPanels={
     browser:workflowBrowserPanel,
@@ -1459,7 +1566,7 @@ export default function App({ session = {} }) {
       <button className="brand" onClick={newChat} aria-label="Exomina home"><Logo /><span>Exomina</span></button>
       <div className="new-chat-actions"><button className="new-chat-button" onClick={newChat}><Plus size={17} /><span>New chat</span><kbd>Ctrl N</kbd></button>{isDesktop&&<button type="button" className="temporary-chat-start" title="Start a temporary text-only chat" aria-label="Start temporary chat" aria-pressed={privateChat} onClick={()=>newChat('',true)}><Eye size={16}/></button>}</div>
       <SidebarNav items={[...navigation.filter(item=>isDesktop||!['workbench','notes'].includes(item.id))].map(item=>({...item,disabled:item.id==='notes'&&privateChat,expanded:item.id==='notes'?(workflow.active?workflow.hasPanel('notes'):notesOpen):undefined}))} featureItems={isDesktop?featureSurfaces.pages.map(item=>({id:'feature:'+item.id,label:item.title,icon:Blocks})):[]} page={page} onNavigate={next=>{if(next==='notes'){navigate('chat');if(workflow.active)workflow.show('notes');else setNotesOpenRequest(true);}else navigate(next);}} newMemoryCount={newMemoryCount} needsConnection={data.connections.length>0&&!data.connections.some(providerReady)} />
-      <ChatSidebar desktop={isDesktop} featurePages={isDesktop?featureSurfaces.pages:undefined} onNavigate={next=>{setSidebarOpen(false);navigate(next);}} onSettings={section=>{setSidebarOpen(false);openSettings(section);}} focusRequest={searchFocusRequest} onSearch={data.libraryCompact?searchLibrary:undefined} titlesPending={titlesPending} onRetitle={item => updateConversation('conversations.retitle', { id: item.id })} conversations={sidebarConversations} selectedId={page === 'chat' ? selectedId : null} activeIds={runningIds} unreadIds={unread} onSelect={selectConversation} onUpdate={updateConversation} onModalChange={setChatModalVisible} onDelete={confirmChatDelete} />
+      <ChatSidebar desktop={isDesktop} featurePages={isDesktop?featureSurfaces.pages:undefined} onNavigate={next=>{setSidebarOpen(false);navigate(next);}} onSettings={section=>{setSidebarOpen(false);openSettings(section);}} focusRequest={searchFocusRequest} onSearch={data.libraryCompact?searchLibrary:undefined} titlesPending={titlesPending} onRetitle={item => updateConversation('conversations.retitle', { id: item.id })} conversations={sidebarConversations} selectedId={page === 'chat' ? selectedId : null} activeIds={runningIds} unreadIds={unread} onSelect={selectConversation} onUpdate={updateConversation} onModalChange={setChatModalVisible} onDelete={confirmChatDelete} issueInbox={data.issueInbox} onSetIssueInbox={isDesktop ? id => configureIssueInbox({ targetConversationId: id }) : undefined} />
       <div className="sidebar-notebook-host">{isDesktop&&!workflow.active&&<Scratchpad returnFocusSelector='button[aria-label="Notes"]:not(.notes-trigger)' disabled={privateChat} openRequest={notesOpenRequest} closeRequest={notesCloseRequest} onOpenHandled={()=>setNotesOpenRequest(false)} onOpenChange={setNotesOpen} portalTarget={browserPanelOpen?notesPortalTarget:null} relocationRef={notesRelocationRef} connections={data.connections} providers={data.providers||[]} projects={data.workbench?.projects||[]} workspace={settings.workspace} onOpenChat={async id=>{await refresh();await selectConversation({id});}} onInsert={text=>{setDraft(current=>current.trim()?current+'\n\n'+text:text);setTimeout(()=>composerRef.current?.focus({preventScroll:true}),0);}}/>}</div>
       <DraftPresence store={draftStore} draftKey={draftKey}>{hasDraft => <Companion appearance={appearance} name={settings.personalization?.soul?.name || 'Vesper'} working={runningIds.length > 0} needsInput={approvals.length > 0 || pendingQuestionGroups.length > 0} voice={voice} voiceSettings={settings.voice} reply={visibleMessages.filter(m=>m.role==='assistant').at(-1)?.content||''} canTalk={isDesktop&&page==='chat'&&!privateChat&&!running&&!hasDraft&&!draftAttachments.length&&!uploading&&transportOnline&&canUseConnection(connection)&&!selectedId?.startsWith('pending-')} canRealtime={isDesktop&&page==='chat'&&!privateChat&&!running&&!hasDraft&&!draftAttachments.length&&!uploading&&transportOnline&&canUseConnection(data.connections?.find(item=>item.id==='codex'))&&!selectedId?.startsWith('pending-')} onVoiceSettings={()=>openSettings('voice')} onTalk={isDesktop?mode=>voice.active?voice.stop():voice.start(mode):undefined} onNeedsInput={()=>{navigate('chat');if(pendingQuestionGroups.length)questionSession.open(pendingQuestionGroups[0].id);else if(approvals[0]?.conversationId)selectConversation({id:approvals[0].conversationId});}} onCustomize={() => openSettings('personalization')} onHide={() => saveAppearance({ companionEnabled: false })} />}</DraftPresence>
       {isDesktop && !standardView && conversation && !privateChat && <button type="button" className="nav-item" aria-pressed={workflow.active?workflow.hasPanel('terminal'):terminalOpen} onClick={() => { if(page!=='chat')navigationRevision.current++;setPage('chat'); if(workflow.active){if(workflow.hasPanel('terminal'))workflow.hide('terminal');else workflow.show('terminal');}else setTerminalOpen(value => !value); }}><Terminal size={17} /><span>Terminal</span></button>}
@@ -1486,12 +1593,13 @@ export default function App({ session = {} }) {
       {notice && <div className="toast" role="status"><Check size={17} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => setNotice('')}><X size={15} /></button></div>}
       {loading ? <div className="loading-page"><Logo /><Spinner size={20} /><span>Opening your workspace…</span></div> : <>
 
-      {page === 'chat' && <div className={`chat-page ${conversation ? 'has-conversation' : 'is-home'} ${privateChat ? 'is-private' : ''} ${taskSetup ? 'is-task-setup' : ''} ${dockPanel&&isDesktop&&!privateChat ? 'has-feature-panel' : ''}${outlineShown ? ' has-outline' : ''}${boardShown ? ' has-task-board' : ''}`}>
+      {page === 'chat' && <ChatErrorBoundary resetKey={selectedId || 'new'} onNewChat={newChat}><div className={`chat-page ${conversation ? 'has-conversation' : 'is-home'} ${privateChat ? 'is-private' : ''} ${taskSetup ? 'is-task-setup' : ''} ${dockPanel&&isDesktop&&!privateChat ? 'has-feature-panel' : ''}${outlineShown ? ' has-outline' : ''}${boardShown ? ' has-task-board' : ''}`}>
         {outlineShown && <ChatOutline chatId={conversation.id} title={conversation.title || ''} messages={visibleMessages} scrollRef={scrollRef} replying={running} onJump={jumpToChapter} onClose={() => setOutlineOpen(false)} />}
         {boardShown && <TaskBoardPanel conversationId={conversation.id} message={latestAssistantReply} running={running} tab={boardTab} onTabChange={setBoardTab} onJump={jumpToBoardTarget} onLink={messageLink} onReplyHighlight={replyToHighlight} onOpenQuestion={openBoardQuestion} onClose={closeTaskBoard} />}
           {dockPanel&&isDesktop&&!privateChat&&<FeatureDock panel={dockPanel} onClose={()=>setFeaturePanel(null)} onDraftRequest={()=>prepareFeatureDraft(false)}/>}
         {privateChat && <div className="temporary-chat-banner" role="status"><Eye size={16}/><div><strong>Temporary chat · text only</strong><p>Exomina saves no chat history or memories. Leaving this chat discards it. Tools, uploads and voice are off.</p><p>Messages still go to {providers[activeProvider]?.name || 'your provider'}. Training and retention follow its own settings.</p>{!temporarySupported(activeProvider)&&<p>Choose ChatGPT, Claude or an API connection. Temporary mode is unavailable for this client.</p>}</div><button type="button" className="text-button" onClick={()=>newChat()}>End temporary chat</button></div>}
         {conversation && chatFindOpen && <ChatFind key={conversation.id} messages={visibleMessages} query={chatFindQuery} onQuery={value => { cancelChatHitScroll(); pendingChatHit.current = null; setChatFindQuery(value); setChatFindHit(null); }} onHit={showChatHit} onClose={closeChatFind} />}
+        {conversation && !hudHidden && !privateChat && data.issueInbox?.targetConversationId === conversation.id && <IssueInboxStrip inbox={data.issueInbox} running={running} onConfigure={configureIssueInbox} onTriageNow={triageIssueInbox} onUpdateItem={updateIssueInboxItem} onClearClosed={clearClosedIssueInbox} onOpenChat={selectConversation} />}
         {conversation && !hudHidden && !privateChat && <TaskBriefStrip conversationId={conversation.id} message={latestAssistantReply} running={running} boardOpen={boardShown} onToggleBoard={toggleTaskBoard} onOpenBoardTab={openTaskBoard} onOpenQuestion={openBoardQuestion} onLink={messageLink} onReplyHighlight={replyToHighlight} />}
         <div className="chat-scroll" key={`scroll:${selectedId || 'new'}`} ref={scrollRef} onScroll={onChatScroll}>
           {(() => {
@@ -1505,7 +1613,7 @@ export default function App({ session = {} }) {
                   Math.max(0, visibleMessages.length - messageRevealLimit),
                   Number.isFinite(minRequired) ? Math.max(0, minRequired - 6) : Infinity,
                 );
-            return taskSetup && !conversation && !privateChat ? <TaskStart initial={draftTask || taskSetupDraft || {projectId:draftProject}} onSetupChange={setTaskSetupDraft} attachments={draftAttachments} onAddFiles={addAttachments} onRemoveFile={id=>setAttachmentDrafts(previous=>({...previous,[attachmentKey]:draftAttachments.filter(item=>item.uploadId!==id)}))} uploading={uploading} projects={data.workbench?.projects} onChooseFolder={chooseTaskFolder} catalog={pickerCatalog} provider={activeProvider} model={activeModel} usage={data.usage} permissionLabel={modeInfo(data.permissionModes,effectivePermission).label} providerName={providers[activeProvider]?.name || 'AI'} ready={canUseConnection(connection)} canUseConnection={canUseConnection} connections={data.connections} onPickProvider={pickProvider} settings={settings} capabilities={capabilities} onControls={()=>navigate('tools')} onConnections={()=>navigate('connections')} onCancel={()=>{setTaskSetup(false);setTaskSetupDraft(null);}} onReview={reviewTask}/> : !conversation ? !privateChat && !draftTask && <StandardHome onTutorials={()=>navigate('tutorials')} connections={data.connections} conversations={savedConversations} onConnections={()=>navigate('connections')} onControls={()=>navigate('tools')} Logo={Logo} live={savedConversations.filter(chat => runningIds.includes(chat.id))} onStart={openTaskSetup} onOpen={selectConversation} onImport={capabilities.localFiles ? importChats : undefined} onIdea={insertPrompt} importing={busyAction === 'archive-import'} workspace={settings.workspace} onChooseFolder={capabilities.localFiles ? chooseWorkspace : undefined} onOpenLibrary={isDesktop ? () => navigate('workbench') : undefined} onSettings={openSettings} onNavigate={navigate} onLibraryTab={tab => { setLibraryCommand({ id: Date.now(), kind: 'tab', tab }); navigate('workbench'); }} onReviewApproval={() => { const card = document.querySelector('.approval-card'); card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); card?.querySelector('button')?.focus(); }} morningStrip={morningStrip} firstRunDismissed={firstRunDismissed || settings.tutorialProgress?.['first-run-done'] === true || settings.tutorialProgress?.firstRunDone === true} onDismissFirstRun={() => { setFirstRunDismissed(true); try { localStorage.setItem('exomina.firstRunDone', '1'); } catch {} saveSettings({ tutorialProgress: { ...settings.tutorialProgress, 'first-run-done': true } }).catch(() => {}); }}/> : <div className="messages" aria-live="polite" aria-relevant="additions text"><ChatMessageList messages={visibleMessages} startIndex={messageStartIndex} onShowEarlier={() => setMessageRevealLimit(n => n + 100)} onShowAll={() => setMessageRevealLimit(visibleMessages.length)} defaultProvider={conversation.provider} providers={providers} assistantName={settings.personalization?.soul?.name || ''} running={running} hit={chatFindHit} hud={hudActive} temporary={privateChat} catalog={pickerCatalog} connections={data.connections} query={chatFindOpen ? chatFindQuery : ''} onLink={messageLink} onAsk={messageAsk} onEdit={messageEdit} onBranch={messageBranch} onSpeak={messageSpeak} onFollowupCancel={messageCancelFollowup} onQuestionAnswer={messageAnswer} onQuestionContinue={messageContinue} onOpenBoard={openBoardOverview} onFurther={messageFurther} onAnnotate={!privateChat ? addAnnotation : undefined} onLightboxChange={setImageLightboxOpen} />{running && visibleMessages.at(-1)?.role === 'user' && <div className="stream-status"><span className="thinking-dots"><i /><i /><i /></span><span>Starting {providers[activeProvider]?.name || 'the AI'}…</span></div>}
+            return taskSetup && !conversation && !privateChat ? <TaskStart initial={draftTask || taskSetupDraft || {projectId:draftProject}} onSetupChange={setTaskSetupDraft} attachments={draftAttachments} onAddFiles={addAttachments} onRemoveFile={id=>setAttachmentDrafts(previous=>({...previous,[attachmentKey]:draftAttachments.filter(item=>item.uploadId!==id)}))} uploading={uploading} projects={data.workbench?.projects} onChooseFolder={chooseTaskFolder} catalog={pickerCatalog} provider={activeProvider} model={activeModel} usage={data.usage} permissionLabel={modeInfo(data.permissionModes,effectivePermission).label} providerName={providers[activeProvider]?.name || 'AI'} ready={canUseConnection(connection)} canUseConnection={canUseConnection} connections={data.connections} onPickProvider={pickProvider} settings={settings} capabilities={capabilities} onControls={()=>navigate('tools')} onConnections={()=>navigate('connections')} onCancel={()=>{setTaskSetup(false);setTaskSetupDraft(null);}} onReview={reviewTask}/> : !conversation ? !privateChat && !draftTask && <StandardHome onTutorials={()=>navigate('tutorials')} connections={data.connections} conversations={savedConversations} onConnections={()=>navigate('connections')} onControls={()=>navigate('tools')} Logo={Logo} live={savedConversations.filter(chat => runningIds.includes(chat.id))} onStart={openTaskSetup} onOpen={selectConversation} onImport={capabilities.localFiles ? importChats : undefined} onIdea={insertPrompt} importing={busyAction === 'archive-import'} workspace={settings.workspace} onChooseFolder={capabilities.localFiles ? chooseWorkspace : undefined} onOpenLibrary={isDesktop ? () => navigate('workbench') : undefined} onSettings={openSettings} onNavigate={navigate} onLibraryTab={tab => { setLibraryCommand({ id: Date.now(), kind: 'tab', tab }); navigate('workbench'); }} onReviewApproval={() => { const card = document.querySelector('.approval-card'); card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); card?.querySelector('button')?.focus(); }} morningStrip={morningStrip} firstRunDismissed={firstRunDismissed || settings.tutorialProgress?.['first-run-done'] === true || settings.tutorialProgress?.firstRunDone === true} onDismissFirstRun={() => { setFirstRunDismissed(true); try { localStorage.setItem('exomina.firstRunDone', '1'); } catch {} saveSettings({ tutorialProgress: { ...settings.tutorialProgress, 'first-run-done': true } }).catch(() => {}); }}/> : <div className="messages" aria-live="polite" aria-relevant="additions text"><ChatMessageList messages={visibleMessages} startIndex={messageStartIndex} onShowEarlier={() => setMessageRevealLimit(n => n + 100)} onShowAll={() => setMessageRevealLimit(visibleMessages.length)} defaultProvider={conversation.provider} providers={providers} assistantName={settings.personalization?.soul?.name || ''} running={running} hit={chatFindHit} boardJump={boardJump} hud={hudActive} hudShowUpdates={appearance.hudShowUpdates} hudShowCot={appearance.hudShowCot} temporary={privateChat} catalog={pickerCatalog} connections={data.connections} query={chatFindOpen ? chatFindQuery : ''} onLink={messageLink} onAsk={messageAsk} onEdit={messageEdit} onBranch={messageBranch} onSpeak={messageSpeak} onFollowupCancel={messageCancelFollowup} onQuestionAnswer={messageAnswer} onQuestionContinue={messageContinue} onOpenBoard={openBoardOverview} onFurther={messageFurther} onAnnotate={!privateChat ? addAnnotation : undefined} onLightboxChange={setImageLightboxOpen} />{running && visibleMessages.at(-1)?.role === 'user' && <div className="stream-status"><span className="thinking-dots"><i /><i /><i /></span><span>Starting {providers[activeProvider]?.name || 'the AI'}…</span></div>}
             {queues[selectedId]?.length > 0 && <div className="queued-list" aria-label="Queued and recovered follow-ups">{queues[selectedId].map(item => <div className="queued-item" key={item.id}>
               <div><p>{item.text}</p><MessageFiles attachments={item.attachments} />
                 {item.attachments?.some(file => file.kind === 'image') && <small>{item.attachments.filter(file => file.kind === 'image').length} image(s) attached</small>}
@@ -1541,8 +1649,8 @@ export default function App({ session = {} }) {
             {suggestion && <div className="next-prompt-hint"><button type="button" className="next-prompt-use" title="Use this suggestion (Tab)" onMouseDown={event => event.preventDefault()} onClick={() => { setDraft(suggestion); composerRef.current?.focus(); }}><kbd>Tab</kbd><span>Use</span></button><button type="button" className="next-prompt-dismiss" aria-label="Dismiss suggestion" title="Dismiss (Esc)" onMouseDown={event => event.preventDefault()} onClick={() => setDismissedPrompt(lastReply.id)}><X size={12} /></button></div>}
             <div className="composer-toolbar">
 
-              {isDesktop && !privateChat && <VoiceControls api={api} voice={voice} settings={settings.voice} onVoiceChange={changeVoice} onSampleSoundChange={changeSampleSound} canDictate={!uploading && !selectedId?.startsWith('pending-')} canRealtime={!running&&!draft.trim()&&!draftAttachments.length&&!uploading&&transportOnline&&canUseConnection(data.connections?.find(item=>item.id==='codex'))&&!selectedId?.startsWith('pending-')} canTalk={!running && !draft.trim() && !draftAttachments.length && !uploading && transportOnline && canUseConnection(connection) && !selectedId?.startsWith('pending-')} openSettings={openOwnSettings} openConnections={openOwnConnections} />}
-              {isDesktop && !privateChat && <button type="button" className="composer-chip attach-button" aria-label="Attach files" title="Attach files (up to 10, 20 MiB total), or paste a screenshot" disabled={uploading || !settings.workspace} onClick={() => fileInput.current?.click()}><Paperclip size={15} /><span className="standard-chip-label">Files</span></button>}
+              {isDesktop && !privateChat && <VoiceControls api={api} voice={voice} settings={settings.voice} onVoiceChange={changeVoice} onSampleSoundChange={changeSampleSound} canDictate={!uploading && !selectedId?.startsWith('pending-')} canRealtime={!running&&!draft.trim()&&!draftAttachments.length&&!uploading&&transportOnline&&canUseConnection(data.connections?.find(item=>item.id==='codex'))&&!selectedId?.startsWith('pending-')} canAntigravityVoice={!running&&!draft.trim()&&!draftAttachments.length&&!uploading&&transportOnline&&canUseConnection(data.connections?.find(item=>item.id==='antigravity'))&&!selectedId?.startsWith('pending-')} canLiveApi={!running&&!draft.trim()&&!draftAttachments.length&&!uploading&&transportOnline&&canUseConnection(data.connections?.find(item=>item.id==='openai-api'))&&!selectedId?.startsWith('pending-')} canGeminiLive={!running&&!draft.trim()&&!draftAttachments.length&&!uploading&&transportOnline&&canUseConnection(data.connections?.find(item=>item.id==='gemini'))&&!selectedId?.startsWith('pending-')} canTalk={!running && !draft.trim() && !draftAttachments.length && !uploading && transportOnline && canUseConnection(connection) && !selectedId?.startsWith('pending-')} openSettings={openOwnSettings} openConnections={openOwnConnections} />}
+              {isDesktop && !privateChat && <button type="button" className="composer-chip attach-button" aria-label="Attach files" title="Attach files (up to 10, 20 MiB total), or paste a screenshot or large text" disabled={uploading || !settings.workspace} onClick={() => fileInput.current?.click()}><Paperclip size={15} /><span className="standard-chip-label">Files</span></button>}
               <ComposerOptions memoryEnabled={settings.memoryEnabled} privateChat={privateChat} openSignal={composerCue?.control === 'context' ? composerCue.id : 0}>
               {isDesktop&&!privateChat&&!!data.workbench?.projects?.length&&<label className="composer-chip project-selector"><Folder size={13}/><select aria-label="Chat project" value={conversation?.projectId||draftProject} disabled={running} onChange={e=>conversation?act('project',async()=>{await api.invoke('projects.assign',{id:conversation.id,projectId:e.target.value});await refresh();}):setDraftProject(e.target.value)}><option value="">No project</option>{data.workbench.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
               {capabilities.localFiles && !privateChat && <button type="button" className={`composer-chip workspace-chip ${settings.workspace ? 'has-workspace' : ''}`} aria-label="Workspace" title={currentProject ? (currentProject.folder ? `Project folder (${currentProject.name}): ${displayWorkspace}` : `Choose folder for project ${currentProject.name}`) : (displayWorkspace ? `Default folder (all chats without a project): ${displayWorkspace}` : 'Choose default folder for chats without a project')} disabled={anyRunning || busyAction === 'workspace'} onClick={currentProject?()=>act('workspace',async()=>{await api.invoke('projects.folder',{id:currentProject.id});await refresh();}):chooseWorkspace}><Folder size={14} /><span>{currentProject?.folder ? 'Project folder' : currentProject ? 'Set project folder' : 'Default folder'}{displayWorkspace && (!currentProject || currentProject.folder) ? ' · ' + folderLabel(displayWorkspace) : ''}</span></button>}
@@ -1563,7 +1671,7 @@ export default function App({ session = {} }) {
               </>}
 
               {providers[activeProvider]?.mode !== 'subscription' && <span className={`provider-mode-indicator ${providers[activeProvider]?.mode || ''}`}>{providers[activeProvider]?.mode === 'api' ? 'API' : 'Local'}</span>}
-              <div className="model-selector" ref={modelArea}><button type="button" className="composer-chip model-chip" aria-label={standardView ? "Choose AI" : "Choose AI, model and effort"} onClick={() => setModelOpen(!modelOpen)} aria-expanded={modelOpen} aria-haspopup="dialog" title={`${providers[activeProvider]?.name} · ${modelText(availableModels, activeModel)}${activeEffort ? ` · ${effortText(selectedModel?.efforts, activeEffort)}` : ''}`}><ProviderMark provider={activeProvider} info={providers[activeProvider]} small />{standardView ? <><span>{providers[activeProvider]?.name || 'AI'}{!['auto', 'default'].includes(activeModel) ? ` · ${modelText(availableModels, activeModel)}` : ''}</span>{activeEffort && effortTierLabel(selectedModel?.efforts, activeEffort) && <span className="chip-sub">{effortTierLabel(selectedModel?.efforts, activeEffort)}</span>}</> : <><span>{activeModel === 'auto' ? `${providers[activeProvider]?.name} · Default` : modelText(availableModels, activeModel)}</span>{activeEffort && <span className="chip-sub">{effortText(selectedModel?.efforts, activeEffort)}</span>}</>}{activeSpeedOption && <span className={`chip-speed ${activeSpeedOption.paid ? 'paid' : ''}`} title={activeSpeedOption.description || activeSpeedOption.label}><Zap size={11} />{activeSpeedOption.label}</span>}<ChevronDown size={12} className="chip-caret" /></button>{modelOpen && <ModelPicker standard={standardView} onAdvanced={()=>chooseInterfaceView("advanced")} native={providers[activeProvider]?.mode === 'subscription'} models={availableModels} model={activeModel} effort={activeEffort} onModel={saveModel} onEffort={saveEffort} speed={activeSpeed} onSpeed={saveSpeed} isDefault={defaultMatchesActive} onSaveDefault={saveModelDefault} paidSpeedConfirmed={!!settings.claudeFastConfirmed} onConfirmPaidSpeed={() => saveSettings({ claudeFastConfirmed: true })} routing={settings.routing || 'auto'} onRouting={!privateChat && ['codex', 'claude'].includes(activeProvider) ? routing => saveSettings({ routing }) : undefined} smartRouting={settings.smartRouting === true} onSmartRouting={!privateChat ? value => saveSettings({ smartRouting: value }) : undefined} onClose={closeModelPicker} catalog={privateChat ? pickerCatalog.filter(item => temporarySupported(item.id)) : conversation && !pickerCatalog.some(item => item.id === activeProvider) ? [...pickerCatalog, providers[activeProvider]].filter(Boolean) : pickerCatalog} preferences={modelPreferences} onOptions={() => { closeModelPicker(); openSettings('models'); }} connections={data.connections} provider={activeProvider} onProvider={pickProvider} onManage={() => openConnections()} />}</div>
+              <div className="model-selector" ref={modelArea}><button type="button" className="composer-chip model-chip" aria-label={standardView ? "Choose AI" : "Choose AI, model and effort"} onClick={() => { const opening = !modelOpen; setModelOpen(opening); if (opening && isDesktop) api.invoke('models.refresh', { maxAgeMs: 10 * 60_000 }).catch(() => {}); }} aria-expanded={modelOpen} aria-haspopup="dialog" title={`${providers[activeProvider]?.name} · ${modelText(availableModels, activeModel)}${activeEffort ? ` · ${effortText(selectedModel?.efforts, activeEffort)}` : ''}`}><ProviderMark provider={activeProvider} info={providers[activeProvider]} small />{standardView ? <><span>{providers[activeProvider]?.name || 'AI'}{!['auto', 'default'].includes(activeModel) ? ` · ${modelText(availableModels, activeModel)}` : ''}</span>{activeEffort && effortTierLabel(selectedModel?.efforts, activeEffort) && <span className="chip-sub">{effortTierLabel(selectedModel?.efforts, activeEffort)}</span>}</> : <><span>{activeModel === 'auto' ? `${providers[activeProvider]?.name} · Default` : modelText(availableModels, activeModel)}</span>{activeEffort && <span className="chip-sub">{effortText(selectedModel?.efforts, activeEffort)}</span>}</>}{activeSpeedOption && <span className={`chip-speed ${activeSpeedOption.paid ? 'paid' : ''}`} title={activeSpeedOption.description || activeSpeedOption.label}><Zap size={11} />{activeSpeedOption.label}</span>}<ChevronDown size={12} className="chip-caret" /></button>{modelOpen && <ModelPicker standard={standardView} onAdvanced={()=>chooseInterfaceView("advanced")} native={providers[activeProvider]?.mode === 'subscription'} models={availableModels} model={activeModel} effort={activeEffort} onModel={saveModel} onEffort={saveEffort} speed={activeSpeed} onSpeed={saveSpeed} isDefault={defaultMatchesActive} onSaveDefault={saveModelDefault} paidSpeedConfirmed={!!settings.claudeFastConfirmed} onConfirmPaidSpeed={() => saveSettings({ claudeFastConfirmed: true })} routing={settings.routing || 'auto'} onRouting={!privateChat && ['codex', 'claude'].includes(activeProvider) ? routing => saveSettings({ routing }) : undefined} smartRouting={settings.smartRouting === true} onSmartRouting={!privateChat ? value => saveSettings({ smartRouting: value }) : undefined} onClose={closeModelPicker} catalog={privateChat ? pickerCatalog.filter(item => temporarySupported(item.id)) : conversation && !pickerCatalog.some(item => item.id === activeProvider) ? [...pickerCatalog, providers[activeProvider]].filter(Boolean) : pickerCatalog} preferences={modelPreferences} onOptions={() => { closeModelPicker(); openSettings('models'); }} connections={data.connections} provider={activeProvider} onProvider={pickProvider} onManage={() => openConnections()} />}</div>
               {running && <button className="send-button stop" type="button" title="Stop this reply" aria-label="Stop this reply" onClick={cancel} disabled={busyAction === 'cancel'}><Square size={12} fill="currentColor" /></button>}{(!running || draft.trim() || draftAttachments.length > 0) && <button className={`send-button ${running ? 'queue' : ''}`} type="submit" title={running ? (isDesktop ? 'Send follow-up now (Enter)' : 'Queue follow-up (Enter)') : 'Send (Enter)'} aria-label={running ? (isDesktop ? 'Send follow-up' : 'Queue follow-up') : 'Send message'} disabled={(!draft.trim() && !draftAttachments.length) || uploading || !transportOnline || !canUseConnection(connection) || (privateChat && !temporarySupported(activeProvider)) || (!conversation && !pickerCatalog.length) || !!selectedId?.startsWith('pending-')}>{running ? <MessageSquare size={16} strokeWidth={2.2} /> : <ArrowUp size={18} strokeWidth={2.2} />}</button>}
             </div>
           </form>; }}</ComposerDraft>
@@ -1571,7 +1679,7 @@ export default function App({ session = {} }) {
           {isDesktop && !privateChat && <VoiceStatus voice={voice} />}
           <div className="composer-caption"><details className="chat-data-disclosure"><summary><ShieldCheck size={12}/>Data &amp; privacy{!privateChat&&<span> · Memory {settings.memoryEnabled?'on':'off'}</span>}</summary><p>{privateChat ? `Temporary on this device. Messages go to ${providers[activeProvider]?.name || 'your provider'}; its training and retention settings apply.` : `Messages${settings.memoryEnabled ? ' and recalled memories' : ''} are sent to ${providers[activeProvider]?.name || 'your provider'}. ${privacy?.summary || 'Its training and retention policy applies.'}`}</p></details><span><kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line</span></div>
         </div>}
-      </div>}
+      </div></ChatErrorBoundary>}
 
       {page === 'memory' && <div className="content-page memory-page">
         <button className="text-button" onClick={() => openSettings('memory')}><ArrowLeft size={14} />Back to Settings</button>

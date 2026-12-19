@@ -157,7 +157,7 @@ try{
  report.checks.standardFirstRun={ready:security.ready,mode:security.mode,folderEncrypted:security.folderEncrypted,needsRecovery:security.needsRecovery};
  report.checks.freshRuntimeCatalog={providers:native.map(provider=>provider.id),signedOut:true};
  report.checks.workspaceAndEmbeddedBrowserTools=true;
- await page.getByRole('button',{name:'Connect AI',exact:true}).click();
+ await page.getByRole('button',{name:'Connect your AI',exact:true}).click();
  for(const provider of native)await page.locator(`[data-provider="${provider.id}"]`).waitFor();
  await page.getByRole('button',{name:/^Settings(?:\s+v|$)/}).click();
  const settingsNav=page.getByRole('navigation',{name:'Settings sections'});

@@ -33,12 +33,13 @@ export async function antigravityToolLease(manager, state, options) {
   const names = new Set(hostTools.map(tool => tool.name));
   const useInlineImages = options.inlineImages === true;
   const useAcpFallback = options.acpFallback === true && hostTools.length > 0;
+  const stageVisualImage = typeof options.stageVisualImage === 'function' ? options.stageVisualImage : null;
   // Keep eager tools/list compact (fixed core + sticky packs) when full catalog is large,
   // while keeping all permitted hostTools reachable through exomina_call in one step.
   const { eager: eagerHostTools } = selectEagerToolDefinitions(hostTools, { stickyPacks: options.stickyPacks || [] });
   const declaredTools = eagerHostTools.filter(tool => tool.name !== EXOMINA_CALL_TOOL);
   const definitions = [...declaredTools.map(tool => fitAntigravityDefinition(tool.name === 'image_read'
-    ? { ...tool, description: `${tool.description || ''} This headless connection offloads saved image pixels. The result identifies the selected image for an approved visual review when available.`.trim() }
+    ? { ...tool, description: `${tool.description || ''} ${stageVisualImage ? 'Returns a turn-scoped visualFilePath so you can call read_file to inspect the actual pixels directly.' : 'This headless connection offloads saved image pixels. The result identifies the selected image for an approved visual review when available.'}`.trim() }
     : tool)), ...(useAcpFallback || names.has(EXOMINA_CALL_TOOL) ? [{
     name: EXOMINA_CALL_TOOL,
     description: 'Call any active Exomina or external MCP tool by exact name (from tool_pack or tool_discover) when not declared eagerly. Ordinary Exomina permissions apply.',
@@ -63,25 +64,66 @@ export async function antigravityToolLease(manager, state, options) {
     const raw = await manager.callTool(targetName, fitted.args, conversationId);
     if (!active(conversationId)) throw new Error('This Antigravity turn stopped while the tool was running.');
     let visualAsset = null;
-    if (!raw?.isError && ((targetName === 'browser_snapshot' && fitted.requestedScreenshot) || targetName === 'browser_inspect')) {
-      const imageBlock = raw?.content?.find(block => block?.type === 'image' && typeof block.data === 'string' && block.data.length);
-      if (imageBlock && typeof manager.saveVisualAsset === 'function') {
+    let stagedVisual = null;
+    const imageBlock = !raw?.isError
+      ? raw?.content?.find(block => block?.type === 'image' && typeof block.data === 'string' && block.data.length)
+      : null;
+    if (imageBlock && ((targetName === 'browser_snapshot' && fitted.requestedScreenshot) || targetName === 'browser_inspect')) {
+      if (typeof manager.saveVisualAsset === 'function') {
         try { visualAsset = await manager.saveVisualAsset(conversationId, imageBlock); } catch { visualAsset = null; }
       }
     }
-    const result = fitAntigravityResult(targetName, raw, { ...fitted, visualAsset, canVisualReview: names.has('model_consult') });
+    if (imageBlock && stageVisualImage && (
+      (targetName === 'browser_snapshot' && fitted.requestedScreenshot)
+      || targetName === 'browser_inspect'
+      || targetName === 'image_read'
+      || targetName === 'desktop_screenshot'
+      || targetName === 'desktop_live_observe'
+    )) {
+      try { stagedVisual = await stageVisualImage(imageBlock); } catch { stagedVisual = null; }
+    }
+    const result = fitAntigravityResult(targetName, raw, {
+      ...fitted,
+      visualAsset,
+      visualFilePath: stagedVisual?.path || null,
+      canVisualReview: names.has('model_consult'),
+    });
     // This CLI moves MCP images into its private runtime files. Those paths
-    // cannot be opened through Exomina. Keep the authorized asset reference
-    // usable without exposing a path or sending it to a helper automatically.
-    if (targetName === 'image_read' && !result.isError && /^[a-f0-9]{64}$/.test(fitted.args?.id || '') && result.content?.some(block => block.type === 'image')) {
-      const review = names.has('model_consult')
-        ? ' For a visual review, call model_consult with this exact image_ids list and the visual question only. Exomina asks the user before sharing the image. Attribute its observations to the review.'
-        : ' This turn has no authorized visual-review tool.';
-      return { isError: true, content: [{ type: 'text', text: JSON.stringify({
-        image_ids: [fitted.args.id],
-        pixelsDelivered: false,
-        message: 'The saved image is available in Exomina. This headless connection offloads inline image pixels to an inaccessible local file. No pixels were delivered.' + review,
-      }) }] };
+    // cannot be opened through Exomina. When visual staging is available (ACP),
+    // hand back the turn-scoped staged visualFilePath for direct read_file inspection;
+    // otherwise keep the authorized asset reference usable without exposing a path.
+    if (targetName === 'image_read' && !result.isError && result.content?.some(block => block.type === 'image')) {
+      const hasId = /^[a-f0-9]{64}$/.test(fitted.args?.id || '');
+      const hasPath = typeof fitted.args?.path === 'string' && fitted.args.path.trim();
+      if (stagedVisual?.path) {
+        return { content: [{ type: 'text', text: JSON.stringify({
+          ...(hasId ? { image_ids: [fitted.args.id] } : {}),
+          ...(hasPath ? { path: fitted.args.path } : {}),
+          pixelsDelivered: false,
+          visualFilePath: stagedVisual.path,
+          message: 'The image is staged at visualFilePath for this turn. Call read_file on visualFilePath to inspect the actual pixels directly (do not link to this temporary path in your reply).',
+        }) }] };
+      }
+      if (hasId) {
+        const review = names.has('model_consult')
+          ? ' For a visual review, call model_consult with this exact image_ids list and the visual question only. Exomina asks the user before sharing the image. Attribute its observations to the review.'
+          : ' This turn has no authorized visual-review tool.';
+        return { isError: true, content: [{ type: 'text', text: JSON.stringify({
+          image_ids: [fitted.args.id],
+          pixelsDelivered: false,
+          message: 'The saved image is available in Exomina. This headless connection offloads inline image pixels to an inaccessible local file. No pixels were delivered.' + review,
+        }) }] };
+      }
+      if (hasPath) {
+        const review = names.has('model_consult')
+          ? ' For a visual review of a workspace image, call model_consult with image_paths, or report that pixels could not be inspected.'
+          : ' This turn has no authorized visual-review tool.';
+        return { isError: true, content: [{ type: 'text', text: JSON.stringify({
+          path: fitted.args.path,
+          pixelsDelivered: false,
+          message: 'The local image was read in Exomina, but this headless connection offloads inline image pixels to an inaccessible local file. No pixels were delivered.' + review,
+        }) }] };
+      }
     }
     return result;
   };

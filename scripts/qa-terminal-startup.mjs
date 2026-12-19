@@ -93,19 +93,11 @@ try{
    assert.equal(session.startDirectory,expectedCwd);
    const nonce=randomBytes(8).toString('hex');
    const markerPrefix='MARKER_'+nonce+'_',cwdPrefix='CWD_'+nonce+'_';
-   // The Get-Content probe stalled on Windows Server after input was echoed.
-   // Use the shell's actual location for both the file read and cwd report.
-   // Do not interpolate the expected contents or the expected path.
-   const target={conversationId:session.conversationId,id:session.id};
-   const stage=route+' '+start+' ';
-   await until(()=>session.buffer.includes(']9;9;') && session.buffer.includes('PS '),stage+'prompt');
-   const command=[
-    '[Console]::WriteLine(("'+markerPrefix+'" + [IO.File]::ReadAllText([IO.Path]::Combine($PWD.ProviderPath,"marker.txt"))))',
-    '[Console]::WriteLine(("'+cwdPrefix+'" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($PWD.ProviderPath))))',
-    'exit 0'
-   ].join('; ')+'\r';
-   await terminals.input({...target,text:command});
-   await until(()=>!session.pty,stage+'shell exit');
+   // The expected marker/cwd are not present in echoed input: the shell must
+   // read the file and encode its actual Get-Location to produce them.
+   const command='[Console]::WriteLine(("'+markerPrefix+'" + [IO.File]::ReadAllText((Join-Path (Get-Location) "marker.txt")))); [Console]::WriteLine(("'+cwdPrefix+'" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((Get-Location).ProviderPath)))); exit 0\r';
+   await terminals.input({conversationId:session.conversationId,id:session.id,text:command});
+   await until(()=>!session.pty,'shell exit');
    const read=await terminals.read({conversationId:session.conversationId,id:session.id});
    assert.ok(read.text.includes(markerPrefix+'reviewed'),'The shell must read the reviewed marker.');
    assert.ok(read.text.includes(cwdPrefix+Buffer.from(expectedCwd,'utf8').toString('base64')),'The shell must report the canonical actual cwd.');

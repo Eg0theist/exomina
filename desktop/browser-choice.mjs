@@ -60,6 +60,9 @@ export class ConnectedBrowser {
       return result?.content ? result : { content: [{ type: 'text', text: JSON.stringify(this.state(pageKey)) }] };
     } finally { operations.delete(controller); if (!operations.size) this.operations.delete(pageKey); }
   }
+  hasScope(scope) {
+    return Boolean(scope && this.scoped.has(scope));
+  }
   closeScope(scope) {
     if (!this.scoped.has(scope)) return;
     this.scoped.delete(scope);
@@ -99,6 +102,7 @@ export class BrowserChoice {
   setWindow(window) { this.embedded.setWindow(window); }
   navigate(url, signal, id = this.selectedId) { return this.current.navigate(url, signal, id); }
   call(name, input, id, options) { if (isTabTool(name) && this.current === this.connected) throw connectedTabs(); return this.current.call(name, input, id, options); }
+  hasScope(scope) { return Boolean(this.embedded.hasScope?.(scope) || this.connected.hasScope?.(scope)); }
   closeScope(scope) { this.embedded.closeScope?.(scope); this.connected.closeScope?.(scope); }
   tab(action, payload = {}, id = this.selectedId) {
     if (this.current === this.connected) throw connectedTabs();

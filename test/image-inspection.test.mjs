@@ -378,3 +378,84 @@ test('image_export exports generated/chat images safely with extension, overwrit
   assert.equal(packForTool('image_export'), 'media');
   assert.deepEqual(hostAction('image_export', { path: 'layers/frame.png' }), { kind: 'write', tool: 'image_export', target: 'layers/frame.png' });
 });
+
+test('local image_read and image_inspect trim post-IEND trailing PNG bytes safely while keeping strict inspection default', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'exomina-img-trailing-'));
+  const dataDir = path.join(root, 'Private', 'data');
+  const workspace = path.join(root, 'Workspace');
+  for (const dir of [dataDir, workspace]) await mkdir(dir, { recursive: true });
+  const assets = new AssetStore(dataDir);
+  await assets.init();
+  t.after(async () => { assets.close(); await rm(root, { recursive: true, force: true }); });
+
+  const workspaceTools = new WorkspaceTools({
+    dataDir,
+    getSettings: () => ({ workspace }),
+    approve: async () => true,
+  });
+
+  const padding = Buffer.concat([Buffer.alloc(512, 0), Buffer.from('UNREAL_RAM_TAIL')]);
+  const paddedPng = Buffer.concat([TRANSPARENT_PNG, padding]);
+  const badCrcPng = Buffer.from(paddedPng);
+  badCrcPng[TRANSPARENT_PNG.length - 1] ^= 0xff;
+  // Padding that pushes total file size past the 3.5 MiB fitLocalImage threshold while clean PNG stays tiny.
+  const hugePadding = Buffer.alloc(3_700_000, 0);
+  const hugePaddedPng = Buffer.concat([TRANSPARENT_PNG, hugePadding]);
+
+  // Direct inspectImageBytes stays strict by default, and trims when allowTrailingPngBytes is enabled.
+  assert.throws(() => inspectImageBytes(paddedPng), /Malformed PNG image ending/);
+  const cleanInfo = inspectImageBytes(TRANSPARENT_PNG, { allowTrailingPngBytes: true });
+  assert.equal(cleanInfo.trailingBytesTrimmed, undefined);
+  assert.equal(cleanInfo.originalBytes, undefined);
+
+  const trimmedInfo = inspectImageBytes(paddedPng, { allowTrailingPngBytes: true });
+  assert.equal(trimmedInfo.mimeType, 'image/png');
+  assert.equal(trimmedInfo.width, 2);
+  assert.equal(trimmedInfo.height, 2);
+  assert.equal(trimmedInfo.bytes, TRANSPARENT_PNG.length);
+  assert.equal(trimmedInfo.sha256, cleanInfo.sha256);
+  assert.equal(trimmedInfo.trailingBytesTrimmed, padding.length);
+  assert.equal(trimmedInfo.originalBytes, paddedPng.length);
+  assert.equal(trimmedInfo.alpha.transparentPercent, 50);
+
+  await writeFile(path.join(workspace, 'padded.png'), paddedPng);
+  await writeFile(path.join(workspace, 'huge-padded.png'), hugePaddedPng);
+  await writeFile(path.join(workspace, 'bad-crc.png'), badCrcPng);
+
+  const run = { message: { attachments: [] } };
+  let fitCalls = 0;
+  const host = new ImageSupport({
+    assets,
+    getProviders: () => null,
+    getRun: id => (id === 'chat-1' ? run : null),
+    getWorkspace: () => workspace,
+    getWorkspaceTools: () => workspaceTools,
+    approve: async () => true,
+    publish: async () => true,
+    fitLocalImage: async () => { fitCalls++; return null; },
+  });
+
+  // image_read trims trailing bytes and returns only the clean PNG bytes.
+  const readRes = await host.call('image_read', { path: 'padded.png' }, 'chat-1');
+  assert.equal(readRes.content[0].type, 'image');
+  assert.equal(readRes.content[0].mimeType, 'image/png');
+  assert.equal(readRes.content[0].data, TRANSPARENT_PNG.toString('base64'));
+
+  // Trimming occurs before the 3.5 MiB fitLocalImage threshold, so padded files under 3.5 MiB clean stay lossless PNG.
+  const hugeReadRes = await host.call('image_read', { path: 'huge-padded.png' }, 'chat-1');
+  assert.equal(hugeReadRes.content[0].data, TRANSPARENT_PNG.toString('base64'));
+  assert.equal(fitCalls, 0);
+
+  // image_inspect on a local path trims trailing bytes and reports the trimmed byte count.
+  const inspectRes = JSON.parse((await host.call('image_inspect', { path: 'padded.png' }, 'chat-1')).content[0].text);
+  assert.equal(inspectRes.source, 'workspace');
+  assert.equal(inspectRes.bytes, TRANSPARENT_PNG.length);
+  assert.equal(inspectRes.sha256, cleanInfo.sha256);
+  assert.equal(inspectRes.trailingBytesTrimmed, padding.length);
+  assert.equal(inspectRes.originalBytes, paddedPng.length);
+  assert.equal(inspectRes.alpha.transparentPercent, 50);
+
+  // Corrupted IEND CRC followed by trailing bytes is still rejected by both tools.
+  await assert.rejects(host.call('image_read', { path: 'bad-crc.png' }, 'chat-1'), /Malformed PNG image ending/);
+  await assert.rejects(host.call('image_inspect', { path: 'bad-crc.png' }, 'chat-1'), /Malformed PNG image ending/);
+});

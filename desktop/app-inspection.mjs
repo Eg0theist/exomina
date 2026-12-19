@@ -329,7 +329,7 @@ export class AppInspection{
     if(section==='voice'){
       const voice=this.getVoice(),rt=voice.realtime;
       const bound=rt?.conversationId&&this.visible(asArray(state.conversations).find(chat=>chat.id===rt.conversationId),current,state),base={active:rt?.active===true,...(rt?.closing?{closing:rt.closing}:{})};
-      return {local:{active:voice.local?.active===true,...pick(voice.local,['mode','ready'])},realtime:bound?{...base,...pick(rt,['phase','conversationId','voice']),preview:rt.preview===true}:rt?.active?{...base,...(rt.preview===true?{preview:true}:{otherChat:true})}:base,capabilities:pick(voice.capabilities,['available','language','recognizers','voices','error']),settings:pick(state.settings?.voice,['language','voice','rate','silenceMs','previewTone','realtimeVoice'])};
+      return {local:{active:voice.local?.active===true,...pick(voice.local,['mode','ready'])},realtime:bound?{...base,...pick(rt,['phase','conversationId','voice','liveApi','liveProvider','model','videoArmed']),preview:rt.preview===true}:rt?.active?{...base,...(rt.preview===true?{preview:true}:{otherChat:true})}:base,capabilities:pick(voice.capabilities,['available','language','recognizers','voices','error']),settings:pick(state.settings?.voice,['language','voice','rate','silenceMs','previewTone','realtimeVoice','liveApiVoice','liveSpeechEagerness','geminiLiveModel','geminiLiveVoice','geminiLiveThinking','geminiLiveLanguage','antigravityVoice','antigravityVoiceDuplex','antigravityVoiceSpeed'])};
     }
     if(section==='terminals'||section==='terminal_output'){
       const terminal=this.getTerminal(),sessions=asArray(terminal?.sessions),entries=asArray(terminal?.entries).filter(item=>item.conversationId===target.id);

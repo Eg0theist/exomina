@@ -44,14 +44,14 @@ export function restartResumptions(chats, now = Date.now()) {
 
 /** Directions reach the native task while a brief read-only reply runs alongside it. */
 export class LiveFollowups {
-  constructor({ getRun, getChat, prepare, steer, execute, stop, save, emit, settled = () => {}, completionBoundary = () => null, postponeBoundary = async () => false, steering = NO_STEERING }) {
-    Object.assign(this, { getRun, getChat, prepare, steer, execute, stop, save, emit, settled, completionBoundary, postponeBoundary, steering: { ...NO_STEERING, ...steering } });
+  constructor({ getRun, getChat, prepare, steer, execute, stop, save, emit, settled = () => {}, ended = () => {}, onFollowup = () => {}, completionBoundary = () => null, postponeBoundary = async () => false, steering = NO_STEERING }) {
+    Object.assign(this, { getRun, getChat, prepare, steer, execute, stop, save, emit, settled, ended, onFollowup, completionBoundary, postponeBoundary, steering: { ...NO_STEERING, ...steering } });
     this.routes = new Map(); this.pending = new Map(); this.inputs = new Map();
   }
   get busy() { return this.pending.size > 0; }
   toolInstructions() {
     const writes = this.steering.writes();
-    return (writes ? FOLLOWUP_READ_INSTRUCTIONS.replace('navigate the browser, write, run', 'navigate the browser, run') : FOLLOWUP_READ_INSTRUCTIONS)
+    return (writes ? FOLLOWUP_READ_INSTRUCTIONS.replace('click or type in the browser, write, run', 'click or type in the browser, run') : FOLLOWUP_READ_INSTRUCTIONS)
       + FOLLOWUP_STEERING_INSTRUCTIONS + (writes ? FOLLOWUP_WRITE_INSTRUCTIONS : '');
   }
   parent(id) { return this.routes.get(id); }
@@ -246,8 +246,11 @@ export class LiveFollowups {
       if (anchorStep && Array.isArray(run.message.activity)) run.message.activity = run.message.activity.filter(step => step !== anchorStep);
       throw error;
     }
+    if (!work.cancelled && !run.cancelled && this.getRun(parent) === run) {
+      try { this.onFollowup(parent, run, { phase: 'accepted', items: [item] }); } catch {}
+    }
     this.publish(parent, run.message, item);
-    work.promise = this.perform(work, prepared).finally(() => { this.pending.delete(item.id); this.routes.delete(item.id); work.release(); this.settled(); });
+    work.promise = this.perform(work, prepared).finally(() => { this.pending.delete(item.id); this.routes.delete(item.id); work.release(); try { this.ended(item.id); } catch {} this.settled(); });
     work.promise.catch(() => {});
     return { conversationId: parent, followup: item.id };
   }
@@ -424,7 +427,16 @@ export class LiveFollowups {
       const items = this.batch(outstanding);
       // Picking these up must not file the finished answer as a work note before
       // resume() seals it; otherwise the continuation's text replaces the reply.
-      for (const item of items) { attempts.set(item.id, (attempts.get(item.id) || 0) + 1); await this.update(parent, { id: item.id, status: 'working' }, { keepAnswer: true }); }
+      let hasFreshAttempt = false;
+      for (const item of items) {
+        const nextAttempt = (attempts.get(item.id) || 0) + 1;
+        attempts.set(item.id, nextAttempt);
+        if (nextAttempt === 1) hasFreshAttempt = true;
+        await this.update(parent, { id: item.id, status: 'working' }, { keepAnswer: true });
+      }
+      if (hasFreshAttempt && !run.cancelled && this.getRun(parent) === run) {
+        try { this.onFollowup(parent, run, { phase: 'continue', items }); } catch {}
+      }
       const prepared = items.map(item => this.inputs.get(item.id));
       const prompt = 'Continue the original task before issuing its final answer. These user follow-ups were accepted while work was active and still need disposition from the main task. Incorporate requested changes and verify them. Brief questions already answered alongside the task may simply be confirmed; a parallel answer does not implement requested changes. Do not repeat completed actions. For each id call followup_update with handled and a concrete result, or blocked and the precise limitation. Your answer to the original task stays visible in the reply, and what you write after your last tool call is added below it: cover what these follow-ups changed, without repeating that answer.\n' + (postponed ? 'The restart approved earlier in this reply was withdrawn so that this work is not lost; the update is still ready. Request the restart again after the follow-ups are handled if installation is still wanted.\n' : '') + 'Follow-ups:\n' + JSON.stringify(items.map((item, index) => ({ id: item.id, request: prepared[index]?.prompt || item.text, parallelAnswer: item.answer, previousSummary: item.summary }))) + '\nVisible work checkpoint:\n' + this.snapshot(this.getChat(parent), run.message);
       result = await resume({ items, prompt, images: prepared.flatMap(input => input?.images || []), files: prepared.flatMap(input => input?.files || []), attachments: items.flatMap(item => item.attachments || []) });

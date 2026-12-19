@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ModelAssist } from '../desktop/model-assist.mjs';
-import { DELEGATE_TOOLS, DELEGATE_MAX_CONCURRENT, delegateToolDefinitions, delegatePrompt, delegationEnabled, orchestratorModel, orchestrationInstructions } from '../desktop/delegation.mjs';
+import { ModelAssist, CONSULT_MAX_PER_REPLY } from '../desktop/model-assist.mjs';
+import { DELEGATE_TOOLS, DELEGATE_MAX_PER_REPLY, DELEGATE_MAX_CONCURRENT, delegateToolDefinitions, delegatePrompt, delegationEnabled, orchestratorModel, orchestrationInstructions } from '../desktop/delegation.mjs';
 
 const ready = provider => ({ provider, fetchStatus: 'ready', updatedAt: new Date().toISOString(), windows: [{ id: 'primary', usedPercent: 30 }] });
 function fixture({ auto = true, enabled = true } = {}) {
@@ -143,4 +143,48 @@ test('workers are limited in number at once without touching the consultation li
   f.hold(null);
   await f.assist.call('model_delegate', { task: 'After the others' }, 'parent');
   assert.equal(f.requests.length, DELEGATE_MAX_CONCURRENT + 1);
+});
+
+test('per-reply worker cap is raised to 32 and concurrency to 12 while refreshLimits resets worker and consult budgets without weakening concurrency', async () => {
+  assert.equal(DELEGATE_MAX_PER_REPLY, 32);
+  assert.equal(DELEGATE_MAX_CONCURRENT, 12);
+  assert.equal(CONSULT_MAX_PER_REPLY, 4);
+
+  const f = fixture();
+  for (let i = 0; i < DELEGATE_MAX_PER_REPLY; i++) {
+    await f.assist.call('model_delegate', { task: 'Worker ' + i }, 'parent');
+  }
+  await assert.rejects(
+    f.assist.call('model_delegate', { task: 'Worker over cap' }, 'parent'),
+    /Up to 32 delegated tasks are allowed per reply/,
+  );
+
+  for (let i = 0; i < CONSULT_MAX_PER_REPLY; i++) {
+    await f.assist.call('model_consult', { provider: 'codex', task: 'Consult ' + i }, 'parent');
+  }
+  await assert.rejects(
+    f.assist.call('model_consult', { provider: 'codex', task: 'Consult over cap' }, 'parent'),
+    /Up to four helper requests are allowed per reply/,
+  );
+
+  // Refresh resets both per-reply budgets for the active run.
+  assert.equal(f.assist.refreshLimits('parent'), true);
+  await f.assist.call('model_delegate', { task: 'Worker after refresh' }, 'parent');
+  await f.assist.call('model_consult', { provider: 'codex', task: 'Consult after refresh' }, 'parent');
+
+  // Concurrency cap remains enforced even if refreshLimits runs while workers are active.
+  const releases = [];
+  f.hold(() => new Promise(resolve => releases.push(() => resolve({ text: 'STATUS: done' }))));
+  const active = Array.from({ length: DELEGATE_MAX_CONCURRENT }, (_, index) => f.assist.call('model_delegate', { task: 'Live ' + index }, 'parent'));
+  while (releases.length < DELEGATE_MAX_CONCURRENT) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.assist.refreshLimits(f.run), true);
+  await assert.rejects(f.assist.call('model_delegate', { task: 'Still over concurrency' }, 'parent'), /can run at once/);
+  releases.forEach(release => release());
+  await Promise.all(active);
+
+  // Missing or cancelled runs are ignored cleanly.
+  f.run.cancelled = true;
+  assert.equal(f.assist.refreshLimits(f.run), false);
+  f.assist.getRun = () => null;
+  assert.equal(f.assist.refreshLimits('parent'), false);
 });

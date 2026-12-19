@@ -26,18 +26,11 @@ function Harness(){const[spec,setSpec]=useState({id:'storage-board'}),[revision,
     const preload=path.join(output,'preload.cjs'),launcher=path.join(output,'launcher.cjs');
     await mkdir(path.join(output,'browser-profile'));
     await writeFile(preload,`const{contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('studio',{invoke:(method,payload)=>ipcRenderer.invoke('qa:invoke',method,payload),onEvent:callback=>{const listener=(_event,value)=>callback(value);ipcRenderer.on('studio:event',listener);return()=>ipcRenderer.removeListener('studio:event',listener)}});`);
-    await writeFile(launcher + '.json', JSON.stringify({
-      profile: path.join(output,'browser-profile'),
-      backendUrl: pathToFileURL(path.join(root,'scripts/qa-feature-storage-backend.mjs')).href,
-      dataDir: path.join(output,'features'),
-      preload,
-      rendererFile: path.join(output,'renderer/index.html')
-    }), 'utf8');
-    await writeFile(launcher,`const launchData = require(__filename + '.json');\n${QA_HEADLESS_LAUNCHER_GUARD}\nconst{app,BrowserWindow,session,protocol,ipcMain}=require('electron');protocol.registerSchemesAsPrivileged([{scheme:'exomina-feature',privileges:{standard:true,secure:true}}]);app.setPath('userData',launchData.profile);app.commandLine.appendSwitch('mute-audio');
-(async()=>{await app.whenReady();let window;const{featureStorageBackend}=await import(launchData.backendUrl);globalThis.qa=await featureStorageBackend({root:launchData.dataDir,emit:event=>window?.webContents.send('studio:event',event)});
+    await writeFile(launcher,`${QA_HEADLESS_LAUNCHER_GUARD}\nconst{app,BrowserWindow,session,protocol,ipcMain}=require('electron');protocol.registerSchemesAsPrivileged([{scheme:'exomina-feature',privileges:{standard:true,secure:true}}]);app.setPath('userData',${JSON.stringify(path.join(output,'browser-profile'))});app.commandLine.appendSwitch('mute-audio');
+(async()=>{await app.whenReady();let window;const{featureStorageBackend}=await import(${JSON.stringify(pathToFileURL(path.join(root,'scripts/qa-feature-storage-backend.mjs')).href)});globalThis.qa=await featureStorageBackend({root:${JSON.stringify(path.join(output,'features'))},emit:event=>window?.webContents.send('studio:event',event)});
 session.defaultSession.protocol.handle('exomina-feature',request=>qa.sandbox.serve(request));session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:/^https?:/.test(details.url)}));session.defaultSession.setPermissionRequestHandler((_web,_permission,callback)=>callback(false));
 ipcMain.handle('qa:invoke',(event,method,payload)=>{if(event.sender!==window.webContents||event.senderFrame?.parent!==null)throw Error('Unexpected fixture sender');return qa.invoke(method,payload);});
-window=new BrowserWindow({show:false,width:1000,height:700,webPreferences:{preload:launchData.preload,contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));await window.loadFile(launchData.rendererFile);
+window=new BrowserWindow({show:false,width:1000,height:700,webPreferences:{preload:${JSON.stringify(preload)},contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));await window.loadFile(${JSON.stringify(path.join(output,'renderer/index.html'))});
 })().catch(error=>{console.error(error);app.exit(1)});`);
     const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
     for(const key of Object.keys(env))if(/token|secret|password|api_?key|credential|authorization/i.test(key))delete env[key];

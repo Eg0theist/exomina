@@ -11,19 +11,30 @@ const itemText=item=>Array.isArray(item?.content)?item.content.map(part=>{
 /** Keep only recognized transcript fields; never forward audio, SDP or arbitrary backend objects. */
 export function sanitizeRealtimeTranscriptEvent(raw) {
   if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
-  const type=raw.method||raw.type;
+  const type=raw.method||raw.event_type||raw.type;
   const value=raw.params&&typeof raw.params==='object'?raw.params:raw;
-  let role=roleOf(value.role),id=idOf(value.id)||idOf(value.item_id)||idOf(value.itemId),text=null,delta=null,done=false;
+  let role=roleOf(value.role),id=idOf(value.id)||idOf(value.item_id)||idOf(value.itemId)||idOf(value.transcript_id),text=null,delta=null,done=false;
   if(type==='thread/realtime/item/started'||type==='thread/realtime/item/completed') {
     const item=value.item;
     if(item?.type!=='transcriptSegment')return null;
     role=roleOf(item.role);id=idOf(item.id);text=textOf(item.text);done=type.endsWith('/completed');
+  }else if(type==='output.transcript.start') {
+    role=roleOf(value.source||'model');id=idOf(value.transcript_id)||id;text='';done=false;
+  }else if(type==='output.transcript.delta') {
+    if(value.transcription_type==='interim')return null;
+    role=value.source?roleOf(value.source):null;id=idOf(value.transcript_id)||id;delta=textOf(value.text);done=false;
+  }else if(type==='output.transcript.stop') {
+    role=value.source?roleOf(value.source):null;id=idOf(value.transcript_id)||id;text='';done=true;
   }else if(type==='thread/realtime/item/transcript/delta') {
     delta=textOf(value.delta);
   }else if(type==='thread/realtime/transcript/delta'||type==='transcript.delta') {
     delta=textOf(value.delta);
   }else if(type==='thread/realtime/transcript/done'||type==='transcript.done') {
     text=textOf(value.text);done=true;
+  }else if(type==='session.input_transcript.delta') {
+    role='user';id=null;delta=textOf(value.delta);
+  }else if(type==='session.output_transcript.delta') {
+    role='assistant';id=null;delta=textOf(value.delta);
   }else if(type==='conversation.item.input_audio_transcription.delta') {
     role='user';delta=textOf(value.delta);
   }else if(type==='conversation.item.input_audio_transcription.completed') {
@@ -44,7 +55,7 @@ export function sanitizeRealtimeTranscriptEvent(raw) {
     // The renderer may already have sanitized this event. Do not trust extra properties.
     text=textOf(value.text);delta=textOf(value.delta);done=value.done===true;
   }else return null;
-  if(!role&&!(id&&delta!==null))return null;
+  if(!role&&!(id&&(delta!==null||done)))return null;
   if(text===null&&delta===null)return null;
   return {type:'transcript',...(id?{id}:{}),...(role?{role}:{}),...(text!==null?{text}:{}),...(delta!==null?{delta}:{}),done};
 }
@@ -84,6 +95,16 @@ export class RealtimeTranscriptCollector {
     this.completed.push({id:item.id,role:item.role,text:item.text,sources:new Set([sourceKey]),at});
     if(this.completed.length>MAX_ITEMS)this.completed.shift();
     return [{type:'transcript',id:item.id,role:item.role,text:item.text,done:true}];
+  }
+  flushAll(source = 'webrtc') {
+    const sourceKey = ['native-flat', 'native-canonical', 'webrtc'].includes(source) ? source : 'webrtc';
+    const prefix = `${sourceKey}:`;
+    const out = [];
+    for (const [key, item] of [...this.items.entries()]) {
+      if (!key.startsWith(prefix)) continue;
+      out.push(...this.consume({ type: 'transcript', id: item.id, role: item.role, text: '', done: true }, { source: sourceKey }));
+    }
+    return out;
   }
   clear(){this.items.clear();this.active.clear();this.seen.clear();this.completed=[];}
 }

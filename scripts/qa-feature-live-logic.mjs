@@ -34,19 +34,6 @@ export async function waitForLiveFeatureLogic(work,accept,timeout=7000,stage='ob
 }
 const until=waitForLiveFeatureLogic;
 
-// Do not reopen the control and data files while the fixture is replacing them.
-// The SDK acknowledgment tells us when to read, never what to accept.
-export async function readCompletedRun(progress,snapshot,sequence,stage){
-  await until(progress,value=>value.sequence===sequence&&value.finished===sequence&&
-    value.gateSettled&&!value.running&&value.inflight===0,7000,stage);
-  const saved=await snapshot();
-  assert.equal(saved.sequence,sequence);
-  assert.equal(saved.stored['live-finished'],sequence,'A fresh read must confirm the completed run.');
-  assert.equal(saved.inflight,0);
-  assert.equal(saved.current.running,false);
-  return saved;
-}
-
 // Loaded in the Electron main fixture only; no fake invoke or restart in positives.
 export async function attachLiveFeatureLogic(qa,{runtimeRoot}){
   const {FeatureLogicHost}=await import('../desktop/feature-host.mjs');
@@ -59,17 +46,7 @@ export async function attachLiveFeatureLogic(qa,{runtimeRoot}){
       assert.ok(gate);assert.equal(gate.sdkRequest,undefined);
       gate.sdkRequest={token,method,source:options.source};
     }
-    const probe=gate,result=call(token,method,args,options);
-    if(options?.source==='logic'&&probe?.sdkRequest?.token===token&&
-       (method==='chats.list'||(method==='storage.set'&&args?.key==='live-finished'))){
-      result.then(()=>{
-        if(method==='storage.set')probe.finished=args.value;
-      },error=>{
-        const code=String(error?.code||'');
-        probe.failure=method+' '+(/^(EPERM|EBUSY|EACCES|ENOENT)$/.test(code)?code:'rejected');
-      });
-    }
-    return result;
+    return call(token,method,args,options);
   };
   sandbox.engine.listChats=async()=>{
     assert.ok(gate,'An actual script must have an armed synthetic engine gate.');
@@ -96,15 +73,6 @@ export async function attachLiveFeatureLogic(qa,{runtimeRoot}){
       gate={sequence:++sequence,entered:false,settled:false,promise,release,suppressRestart};last=gate;
       // Negative control alone withholds restart, leaving production invoke intact.
       logic.restart=suppressRestart?async()=>{suppressed++;}:restart;
-    },
-    async progress(){
-      const probe=last;
-      if(probe.failure)throw Error('Live logic run '+probe.sequence+' failed at '+probe.failure);
-      const running=sandbox.running.has(key);
-      if(probe.finished===probe.sequence&&!running)await sandbox.saves.get('host:'+id);
-      return {sequence:probe.sequence,finished:probe.finished,gateSettled:probe.settled,
-        entered:probe.entered,framePresent:!!probe.frame&&logic.frames.get(id)===probe.frame,
-        running,inflight:sandbox.inflight.get('feature:'+id)||0};
     },
     async snapshot(){
       const probe=last,frame=probe?.frame;
@@ -167,7 +135,6 @@ async function exerciseLiveFeatureLogicJourneys({app,page,broken,onVisual,report
   const stop=automation.getByRole('button',{name:'Stop',exact:true});
   const state=automation.locator('.feature-muted').last();
   const snapshot=()=>app.evaluate(()=>qa.live.snapshot());
-  const progress=()=>app.evaluate(()=>qa.live.progress());
   const ready=()=>until(()=>run.isEnabled(),Boolean);
   let starts=0;
   async function start(options){
@@ -226,7 +193,7 @@ async function exerciseLiveFeatureLogicJourneys({app,page,broken,onVisual,report
   const rerun=await start();
   assert.notEqual(rerun.token,report.savedOff.running.token);
   await app.evaluate(()=>qa.live.release());
-  const completed=await readCompletedRun(progress,snapshot,starts,'explicitRerun:complete');
+  const completed=await until(snapshot,value=>value.stored['live-finished']===starts&&value.current.running===false&&value.inflight===0,7000,'explicitRerun:complete');
   assert.equal(completed.current.lastStatus,'ok');
   assert.equal(completed.reopened.enabled,false,'Run now does not turn scheduling on.');
   assert.equal(completed.framePresent,true);assert.equal(completed.pending,0);
@@ -242,7 +209,7 @@ async function exerciseLiveFeatureLogicJourneys({app,page,broken,onVisual,report
   assert.equal(stillLive.suppressed,1);
   assert.throws(()=>assertLiveStop(stillLive),/actual frame controller/);
   await app.evaluate(()=>qa.live.release());
-  const continued=await readCompletedRun(progress,snapshot,starts,'withheldRestart:continued');
+  const continued=await until(snapshot,value=>value.stored['live-finished']===starts&&value.inflight===0,7000,'withheldRestart:continued');
   assert.equal(continued.token,negative.token);
   report.withheldRestart={passed:true,oracleRejected:true,stillLive,continued};
   return report;

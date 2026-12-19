@@ -13,10 +13,6 @@ const inputPage=`<!doctype html><meta charset="utf-8"><style>body{background:#15
 <h1>Input board</h1><label>Board text<input id="text" autocomplete="off"></label><button id="save">Save board</button><button id="read">Read board</button><output id="status">Loading</output><pre id="value"></pre><canvas id="paint" width="200" height="32" aria-label="Synthetic saved-board paint receipt" style="display:block"></canvas>
 <script>
 window.qaInput={documentId:[...crypto.getRandomValues(new Uint8Array(16))].map(n=>n.toString(16).padStart(2,'0')).join(''),events:[],saves:0};for(const type of ['pointerdown','click','keydown','input'])document.addEventListener(type,event=>{qaInput.events.push({type,id:event.target.id,trusted:event.isTrusted});if(qaInput.events.length>256)qaInput.events.shift();},true);
-// Keep hover receipts independent of the clicks, keystrokes and saves under test.
-document.addEventListener('pointermove',event=>{
- if(event.isTrusted)qaInput.pointer={id:event.target.id,sequence:(qaInput.pointer?.sequence??0)+1};
-},true);
 (async()=>{await exomina.ready();const status=document.querySelector('#status'),value=document.querySelector('#value'),text=document.querySelector('#text');
 const paint=generation=>{const canvas=document.querySelector('#paint'),ctx=canvas.getContext('2d'),code=location.hostname.slice(1)+qaInput.documentId+generation.toString(16).padStart(8,'0');ctx.fillStyle='rgb(128,128,128)';ctx.fillRect(0,0,200,32);const bits=[...code].flatMap(hex=>[3,2,1,0].map(shift=>(parseInt(hex,16)>>shift)&1));for(let i=0;i<bits.length;i++){const gray=bits[i]?224:32;ctx.fillStyle='rgb('+gray+','+gray+','+gray+')';ctx.fillRect(4+(i%48)*4,4+Math.floor(i/48)*4,4,4);}qaInput.paintCode=code;};
 document.querySelector('#save').onclick=async()=>{const supplied=text.value;status.textContent='Saving';try{await exomina.storage.set('board',supplied);qaInput.saves++;qaInput.savedValue=supplied;status.textContent='Saved '+supplied;}catch(e){status.textContent='Failed '+e.message;}};

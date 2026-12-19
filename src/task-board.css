@@ -428,13 +428,15 @@
 .brief-callout-main strong{display:block;font-size:12.5px;font-weight:600;color:var(--text)}
 .brief-callout-main p{margin:3px 0 0;font-size:12px;color:var(--text-2);line-height:1.45}
 .brief-callout-actions{display:flex;align-items:center;gap:6px;flex:none}
-.activity-step[data-board-landed]{
+.activity-step[data-board-landed],
+.live-followup[data-board-landed],
+.message[data-board-landed]{
   border-radius:8px;
   animation:tb-landed 1.6s ease-out;
 }
 @keyframes tb-landed{
-  0%{box-shadow:0 0 0 2px var(--t-accent,var(--accent))}
-  100%{box-shadow:0 0 0 2px transparent}
+  0%{box-shadow:0 0 0 2px var(--t-accent,var(--accent));background:color-mix(in oklab,var(--t-accent,var(--accent)) 14%,transparent)}
+  100%{box-shadow:0 0 0 2px transparent;background:transparent}
 }
 
 /* ---------- Lightbox extras ---------- */

@@ -11,8 +11,14 @@ import {snapshotSource,readSnapshot,writeTree,SOURCE_FOLDER} from '../desktop/up
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const args=process.argv.slice(2);
-if(args.length&&(args.length!==2||args[0]!=='--build-dir'||!args[1]))throw Error('Use stamp-build.mjs [--build-dir <packaged directory>].');
-const build=args.length?path.resolve(args[1]):path.join(root,'release','win-unpacked');
+let buildDirArg=null,resetVersion=false;
+for(let i=0;i<args.length;i++){
+  if(args[i]==='--build-dir'&&!buildDirArg&&args[i+1]){buildDirArg=args[++i];}
+  else if(args[i]==='--reset-version'&&!resetVersion){resetVersion=true;}
+  else throw Error('Use stamp-build.mjs [--build-dir <packaged directory>] [--reset-version].');
+}
+if(resetVersion&&process.env.EXOMINA_PUBLISHER_BUILD==='1')throw Error('--reset-version is only allowed for local owner builds, not publisher releases.');
+const build=buildDirArg?path.resolve(buildDirArg):path.join(root,'release','win-unpacked');
 await stat(path.join(build,'Exomina.exe'));
 const {version}=JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
 const packaged=JSON.parse(extractFile(path.join(build,'resources','app.asar'),'package.json'));
@@ -25,7 +31,7 @@ const abandonedBrowserFiles=listPackage(path.join(build,'resources','app.asar'))
   return relative==='desktop/antigravity-browser.mjs'||relative==='scripts/prepare-antigravity-browser.mjs'||relative==='desktop/antigravity-browser'||relative.startsWith('desktop/antigravity-browser/');
 });
 if(abandonedBrowserFiles.length)throw Error('The abandoned browser-launch helper is present in this package. No update was stamped.');
-const stamp={id:randomUUID(),version,builtAt:new Date().toISOString(),localQualification:1};
+const stamp={id:randomUUID(),version,builtAt:new Date().toISOString(),localQualification:1,...(resetVersion?{resetVersion:true}:{})};
 const notes=await readFile(path.join(root,'build','release-notes.txt'),'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
 if(notes.trim())stamp.notes=notes.trim().slice(0,10000);
 const snapshot=path.join(build,SOURCE_FOLDER);

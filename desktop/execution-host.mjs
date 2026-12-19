@@ -42,10 +42,6 @@ export async function startExecutionHost({root,endpoint,token,nonce,load=()=>imp
   if(!Number.isFinite(crashGraceMs)||crashGraceMs<=0||crashGraceMs>CRASH_GRACE_MS)throw Error('Invalid execution disconnect grace period.');
   const sessions = new Map(), terminations = new Map(), transcriptErrors = new WeakMap();
   const readWaiters = new Map();
-  function wakeReader(session) {
-    const finish = readWaiters.get(session);
-    if (typeof finish === 'function') finish();
-  }
   let owner = null, closed = false, persistQueue = Promise.resolve(), persistError = null;
   let idleTimer, holdTimer, crashTimer;
   const index=path.join(root,'session-index.json'),transcripts=path.join(root,'transcripts');await mkdir(root,{recursive:true});await mkdir(transcripts,{recursive:true,mode:0o700});
@@ -136,7 +132,7 @@ export async function startExecutionHost({root,endpoint,token,nonce,load=()=>imp
             transcriptErrors.set(session, String(error.message).slice(0, 500));
           }
           if (warning !== storageWarning(session)) {
-            wakeReader(session);
+            readWaiters.get(session)?.();
           }
         }
       });
@@ -309,7 +305,7 @@ export async function startExecutionHost({root,endpoint,token,nonce,load=()=>imp
           session.cwd = cwd;
         }
         session.dirty = true;
-        wakeReader(session);
+        readWaiters.get(session)?.();
       });
       pty.onExit(({exitCode, signal}) => {
         const cleanup = ptyDidExit(pty);
@@ -323,7 +319,7 @@ export async function startExecutionHost({root,endpoint,token,nonce,load=()=>imp
         session.status = session.status === 'stopping' ? 'stopped' : 'exited';
         session.endedAt = new Date().toISOString();
         session.dirty = true;
-        wakeReader(session);
+        readWaiters.get(session)?.();
         saveTranscripts();
         persist();
         scheduleIdle();

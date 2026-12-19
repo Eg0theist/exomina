@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseChatLink, decodeChatFilePath } from '../desktop/chat-links.mjs';
+import { parseChatLink, decodeChatFilePath, normalizeLocalFileLink } from '../desktop/chat-links.mjs';
 
 test('chat links handle web addresses and local paths with spaces, parentheses and line suffixes',()=>{
   assert.deepEqual(parseChatLink('https://example.com/a(b)?q=x'),{kind:'web',url:'https://example.com/a(b)?q=x'});
@@ -28,6 +28,32 @@ test('the path forms models are told to write are exactly the ones that render a
   // The form the guidance warns against stays plain text.
   assert.equal(parseChatLink(String.raw`Workspace\notes-review\form.docx`), null);
   assert.equal(parseChatLink('folder/file.md'), null);
+});
+
+test('normalizeLocalFileLink prefixes bare workspace-relative file paths while rejecting non-file and unsafe forms', () => {
+  assert.equal(normalizeLocalFileLink('UEKhyra/Fleurs/ProductionPass/index.html'), './UEKhyra/Fleurs/ProductionPass/index.html');
+  assert.equal(normalizeLocalFileLink('UEKhyra\\Fleurs\\WindowProd.png'), './UEKhyra\\Fleurs\\WindowProd.png');
+  assert.equal(normalizeLocalFileLink('report.html'), './report.html');
+  assert.equal(normalizeLocalFileLink('./UEKhyra/Fleurs/ProductionPass/index.html'), './UEKhyra/Fleurs/ProductionPass/index.html');
+  assert.equal(normalizeLocalFileLink('E:/KhyraWorkshop/Procession.png'), 'E:/KhyraWorkshop/Procession.png');
+  assert.equal(normalizeLocalFileLink('file:///E:/KhyraWorkshop/Procession.png'), 'file:///E:/KhyraWorkshop/Procession.png');
+  for (const rejected of [
+    '',
+    '   ',
+    'https://example.com/a.png',
+    'exomina://settings/models',
+    'mailto:user@example.com',
+    'javascript:alert(1)',
+    'data:text/html,test',
+    '//server/share/file.png',
+    '\\\\.\\PhysicalDrive0',
+    'foo.png:stream',
+    'C:/foo.png:stream',
+    'C:relative.png',
+    'foo\nbar.png',
+  ]) {
+    assert.equal(normalizeLocalFileLink(rejected), null, rejected);
+  }
 });
 
 test('allowlisted exomina:// navigation links resolve to read-only UI destinations and reject unsafe forms', async () => {

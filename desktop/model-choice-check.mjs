@@ -3,16 +3,23 @@
 export class ModelChoiceCheck{
  constructor({load,apply,now=()=>new Date().toISOString(),generation=()=>0}){Object.assign(this,{load,apply,now,generation});this.state={status:'idle',checkedAt:null,counts:{},error:null};this.pending=null;}
  view(){return {...this.state,counts:{...this.state.counts}};}
- refresh() {
+ refresh({ force = false, maxAgeMs = 0 } = {}) {
   if (this.pending) {
    return this.pending;
   }
+  if (!force && maxAgeMs > 0 && this.state.status === 'ready' && this.state.checkedAt) {
+   const age = Date.parse(this.now()) - Date.parse(this.state.checkedAt);
+   if (age >= 0 && age < maxAgeMs) {
+    return Promise.resolve(this.view());
+   }
+  }
+  const loadOptions = force || maxAgeMs > 0 ? { refresh: true } : undefined;
   this.state = {...this.state, status: 'checking', error: null};
   this.pending = Promise.resolve().then(async () => {
    try {
     for (let attempt = 0; attempt < 3; attempt++) {
      const generation = this.generation();
-     const models = await this.load();
+     const models = loadOptions ? await this.load(loadOptions) : await this.load();
      if (this.generation() !== generation) {
       continue;
      }

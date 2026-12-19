@@ -28,7 +28,7 @@ test('Notes work QA reports launch failure and keeps the generated fixture',
     const onDisk = JSON.parse(await readFile(path.join(report.output, 'report.json'), 'utf8'));
     assert.deepEqual(onDisk, report);
     const scratch = path.join(report.output, 'scratch');
-    assert.deepEqual((await readdir(scratch)).sort(), ['launcher.cjs', 'launcher.cjs.json', 'profile', 'renderer']);
+    assert.deepEqual((await readdir(scratch)).sort(), ['launcher.cjs', 'profile', 'renderer']);
     assert.match(await readFile(path.join(scratch, 'renderer', 'index.html'), 'utf8'), /entry\.js/);
     await rm(report.output, {recursive: true, force: true});
   });

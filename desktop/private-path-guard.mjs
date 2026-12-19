@@ -124,10 +124,10 @@ function textMentionsRoot(text, root, allowSubroot, platform) {
   if (allowSubroot) {
     const allowed = toSlash(allowSubroot, platform);
     if (allowed) {
-      hay = hay.replace(new RegExp(escapeRegExp(allowed) + '(?=$|/|\\s|["\'`;|&<>)\\]}])', 'g'), '');
+      hay = hay.replace(new RegExp(escapeRegExp(allowed) + '(?=$|/|\\s|["\'`;|&<>)\]}])', 'g'), '');
     }
   }
-  return new RegExp(escapeRegExp(needle) + '(?=$|/|\\s|["\'`;|&<>)\\]}])').test(hay);
+  return new RegExp(escapeRegExp(needle) + '(?=$|/|\\s|["\'`;|&<>)\]}])').test(hay);
 }
 
 function extractCommandPaths(command, platform, env) {

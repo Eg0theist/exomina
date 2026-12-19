@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { quotePaste } from '../src/quote-paste.js';
+import { createLargePasteAttachment, largePasteNotice } from '../src/large-paste.js';
 import { parseBlocks } from '../desktop/markdown-blocks.mjs';
 
 const pasted = 'first\nsecond';
@@ -49,11 +50,11 @@ const begin = app.indexOf('  function pasteAttachments(event) {');
 const end = app.indexOf('  async function sendMessage(', begin);
 assert.ok(begin >= 0 && end > begin, 'actual App paste handler can be located');
 const handlerSource = app.slice(begin, end);
-const makeHandler = new Function('quotePaste', 'isDesktop', 'document', 'setDraft', 'requestAnimationFrame', 'addAttachments', `${handlerSource}\nreturn pasteAttachments;`);
+const makeHandler = new Function('quotePaste', 'createLargePasteAttachment', 'largePasteNotice', 'isDesktop', 'privateChat', 'settings', 'draftAttachments', 'setNotice', 'document', 'setDraft', 'requestAnimationFrame', 'addAttachments', `${handlerSource}\nreturn pasteAttachments;`);
 function invokePaste(value, isDesktop) {
   const calls = [], element = { value, selectionStart: value.length, selectionEnd: value.length, setSelectionRange: (...args) => calls.push(['selection', ...args]) };
   const event = { currentTarget: element, clipboardData: { files: [], getData: () => pasted }, preventDefault: () => calls.push(['preventDefault']) };
-  const handler = makeHandler(quotePaste, isDesktop, { execCommand: (...args) => { calls.push(['execCommand', ...args]); return true; } }, value => calls.push(['setDraft', value]), fn => fn(), files => calls.push(['addAttachments', files]));
+  const handler = makeHandler(quotePaste, createLargePasteAttachment, largePasteNotice, isDesktop, false, { workspace: '/workspace' }, [], () => {}, { execCommand: (...args) => { calls.push(['execCommand', ...args]); return true; } }, value => calls.push(['setDraft', value]), fn => fn(), files => calls.push(['addAttachments', files]));
   handler(event);
   assert.equal(element.value, value);
   return calls;

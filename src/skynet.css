@@ -17,6 +17,7 @@ html[data-theme="skynet"]{
   --sky-glass-bg:linear-gradient(180deg,color-mix(in oklab,var(--t-lilac) 7%,color-mix(in oklab,var(--t-ground) 64%,transparent)) 0%,color-mix(in oklab,var(--t-ground) 56%,transparent) 100%);
   --sky-glass-user:linear-gradient(180deg,color-mix(in oklab,var(--t-lilac) 6%,color-mix(in oklab,var(--t-ground) 54%,transparent)) 0%,color-mix(in oklab,var(--t-ground) 48%,transparent) 100%);
   --sky-glass-elevated:linear-gradient(180deg,color-mix(in oklab,var(--t-lilac) 8%,color-mix(in oklab,var(--t-ground) 84%,transparent)) 0%,color-mix(in oklab,var(--t-ground) 78%,transparent) 100%);
+  --sky-surface-overlay:linear-gradient(180deg,color-mix(in oklab,var(--t-lilac) 8%,var(--n-6)) 0%,color-mix(in oklab,var(--t-lilac) 4%,var(--n-3)) 100%);
   --sky-glass-border:color-mix(in oklab,var(--t-ink) 12%,transparent);
   --sky-glass-border-strong:color-mix(in oklab,var(--t-ink) 20%,transparent);
   --sky-glass-crown:color-mix(in oklab,var(--t-ink) 52%,transparent);
@@ -1423,8 +1424,18 @@ html[data-theme="skynet"] .settings-organized .settings-nav button[aria-current]
   color:var(--t-ink);
 }
 
+/* Floating popovers, menus, and dialogs sit over dense chat prose and need opaque smoked obsidian
+   (nested backdrop-filter inside the blurred composer capsule cannot blur messages behind it). */
+html[data-theme="skynet"] :is(.popover,.model-popover,.provider-menu,.composer-options-panel,.chat-actions-menu,dialog.context-modal,.toast,.modal){
+  border-radius:var(--sky-glass-radius);
+  border:1px solid var(--sky-glass-border-strong);
+  background:var(--sky-surface-overlay);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  box-shadow:var(--sky-glass-shadow);
+}
 /* Smoked-glass cards inside Automations/Library, Memory, Tools, Settings */
-html[data-theme="skynet"] :is(.popover,.model-popover,.composer-options-panel,.chat-actions-menu,dialog.context-modal,.toast,.question-card,.morning-strip,.system-health-strip,.workbench-editor,.messaging-card,.palette-editor,.first-run-flow,.memory-overview,.memory-card,.research-workspace,.modal){
+html[data-theme="skynet"] :is(.question-card,.morning-strip,.system-health-strip,.workbench-editor,.messaging-card,.palette-editor,.first-run-flow,.memory-overview,.memory-card,.research-workspace){
   border-radius:var(--sky-glass-radius);
   border:1px solid var(--sky-glass-border-strong);
   background:var(--sky-glass-elevated);

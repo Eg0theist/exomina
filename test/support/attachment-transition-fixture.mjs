@@ -4,6 +4,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import {createDraftStore,updateDraft,restoreDraft,moveDraft} from '../../src/chat-drafts.js';
+import {createLargePasteAttachment,largePasteNotice} from '../../src/large-paste.js';
 import {ChatUploads} from '../../desktop/chat-uploads.mjs';
 import {AssetStore} from '../../desktop/assets.mjs';
 import {WorkspaceTools} from '../../desktop/workspace-tools.mjs';
@@ -99,7 +100,7 @@ export async function attachmentFixture(t,{id=null,privateChat=false}={}){
    setUploading:value=>{uploading=value;uploadStates.push(value);},
    setSelectedId:change=>{selected=typeof change==='function'?change(selected):change;selectedRef.current=selected;},
    setData:change=>{data=typeof change==='function'?change(data):change;},
-   setError:value=>{if(value)errors.push(value);},displayError:error=>error.message||String(error),
+   setError:value=>{if(value)errors.push(value);},setNotice:()=>{},displayError:error=>error.message||String(error),
    setChatProviderOverrides:()=>{},setDraftPermission:()=>{},setDraftTask:()=>{},setTaskSetupDraft:()=>{},
    isDesktop,privateChat:isPrivate,running,
    draftPermission:null,draftCouncil:false,setDraftCouncil(){},draftTask:null,draftProject:'',activeProvider:'synthetic-provider',activeModel:'auto',
@@ -107,7 +108,7 @@ export async function attachmentFixture(t,{id=null,privateChat=false}={}){
    conversation:renderId?{id:renderId}:null,parseComposerCommand:()=>null,temporarySupported:()=>true,
    transportOnline:true,connection:{},canUseConnection:()=>true,api:{invoke},stickRef:{current:false},
    voice:{active:voiceActive,stop:async()=>{}},refresh:async()=>{},FileReader:Reader,
-   quotePaste:()=>null,document:{execCommand:()=>false},requestAnimationFrame:()=>{}
+   quotePaste:()=>null,createLargePasteAttachment,largePasteNotice,document:{execCommand:()=>false},requestAnimationFrame:()=>{}
   };
   vm.createContext(context);
   vm.runInContext(base64Source+'\n'+addSource+'\n'+pasteSource+'\n'+sendSource+

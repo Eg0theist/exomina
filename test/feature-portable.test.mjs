@@ -56,7 +56,7 @@ test('permissionLines describes access',()=>{
   assert.ok(permissionLines(plain).includes('No internet access.'));
   const net=validateFeatureManifest(base({app:fullApp(),permissions:{network:['api.example.com','b.example.org'],ai:true}}));
   const lines=permissionLines(net);
-  assert.ok(lines.includes('Internet: only api.example.com, b.example.org'));
+  assert.ok(lines.some(line=>line.includes('api.example.com')&&line.includes('b.example.org')));
   assert.ok(lines.some(line=>/daily limit/.test(line)));
   const worker=permissionLines({worker:'w.mjs',app:undefined});
   assert.equal(worker.length,1);assert.match(worker[0],/^Full access/);
@@ -169,7 +169,7 @@ test('activating an update that adds a network host shows NEW ACCESS with the ho
     await f.manager.activate(f.manager.prepare(sandboxedFiles('1.0.0'),'chat').previewId,'chat');
     assert.doesNotMatch(f.approvals.at(-1).detail,/NEW ACCESS/);
     const next=f.manager.prepare(sandboxedFiles('1.1.0',{network:['api.example.com']}),'chat');
-    assert.ok(next.widened.includes('Internet: api.example.com'));
+    assert.ok(next.widened.some(line=>line.includes('api.example.com')));
     await f.manager.activate(next.previewId,'chat');
     assert.match(f.approvals.at(-1).detail,/NEW ACCESS/);assert.match(f.approvals.at(-1).detail,/api\.example\.com/);
   }finally{await f.close();}

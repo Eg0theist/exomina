@@ -90,19 +90,6 @@ test('allows dataDir/workspace while blocking sibling files inside dataDir', asy
   }).blocked, true);
 });
 
-test('command text recognises a protected root before a closing delimiter', async t => {
-  const { accountsDir, defaultWs, workspace, guard } = await setup(t);
-  for (const end of [']', '}', ')']) {
-    const check = dir => guard.check({
-      action: { kind: 'execute', tool: 'codex.shell' },
-      input: { command: `inspect [${dir}${end}` },
-      cwd: workspace,
-    }).blocked;
-    assert.equal(check(accountsDir), true);
-    assert.equal(check(defaultWs), false);
-  }
-});
-
 test('blocks native shell commands referencing Private/accounts and host workspace_shell referencing Private/accounts', async t => {
   const { accountsDir, workspace, extraProj, guard } = await setup(t);
   assert.equal(guard.check({

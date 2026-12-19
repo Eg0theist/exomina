@@ -66,19 +66,26 @@ function compactSavedActivity(steps) {
 
   // Keep the most recent full details. Older rows still carry their timing,
   // identity, permission decision and outcome after their prose is shortened.
-  for (const limit of [256, 0]) {
+  // When clearing text completely (limit = 0), clear thinking/tool details before
+  // dropping user-facing progress note text.
+  const passes = [
+    {limit: 256, kinds: new Set(['thinking', 'note']), includeDetail: true},
+    {limit: 0, kinds: new Set(['thinking']), includeDetail: true},
+    {limit: 0, kinds: new Set(['note']), includeDetail: false},
+  ];
+  for (const {limit, kinds, includeDetail} of passes) {
     for (const [index, step] of steps.entries()) {
       if (size <= MAX_SAVED) {
         return;
       }
       const {text, detail, kind} = step;
       let changed = false;
-      if ((kind === 'thinking' || kind === 'note') && !questionNotes.has(step) &&
+      if (kinds.has(kind) && !questionNotes.has(step) &&
           typeof text === 'string' && (!limit || text.length > limit)) {
         step.text = limit ? savedPreview(text, limit) : undefined;
         changed = true;
       }
-      if (typeof detail === 'string' && (!limit || detail.length > limit)) {
+      if (includeDetail && typeof detail === 'string' && (!limit || detail.length > limit)) {
         step.detail = limit ? savedPreview(detail, limit) : undefined;
         changed = true;
       }
@@ -328,11 +335,25 @@ export class RunActivity {
     if(status!=='running')step.endedAt=this.stamp();
     this.send(step);return step;
   }
+  /** Discards unsealed reply text (such as a raw runtime error line before recovery). */
+  discardTail(){
+    if(this.message.content.length<=this.kept)return false;
+    this.message.content=this.message.content.slice(0,this.kept);
+    this.block=null;
+    return true;
+  }
   /** Closes the timeline. The provider's final text wins; narration that turns out
    * to be the last thing written becomes the answer instead of a duplicate note. */
-  handoff(text){
+  handoff(text,{discardTail=false}={}){
     this.settleThinking();
     for(const step of this.steps)if(step.status==='running'){step.status='stopped';step.outcomeConfirmed=false;step.endedAt=this.stamp();if(step.notice==='retry')step.text='The reply ended before the retry outcome was confirmed.';this.send(step);}
+    if(discardTail&&this.discardTail()){
+      const step={id:randomUUID(),kind:'status',notice:'handoff',text:clip(text,400),status:'done',startedAt:this.stamp(),endedAt:this.stamp()};
+      this.#trimRoutine();
+      this.steps.push(step);
+      this.emit({type:'chat.segment',conversationId:this.conversationId,step,content:this.message.content});
+      return;
+    }
     this.cut();this.add({id:randomUUID(),kind:'status',notice:'handoff',text:clip(text,400),status:'done',startedAt:this.stamp(),endedAt:this.stamp()});this.block=null;
   }
   finish(finalText,{failed=false}={}){
@@ -343,7 +364,8 @@ export class RunActivity {
     const index=this.sealed?this.steps.findIndex(step=>step.id===this.lastNote):this.steps.findLastIndex(step=>step.kind==='note'),last=this.steps[index];
     const kept=this.message.content.slice(0,this.kept);
     let tail=this.message.content.slice(this.kept);
-    if(!tail.trim()&&last&&(!answer||last.text.trim()===answer||extractNextPrompt(last.text).text.trim()===answer)){this.steps.splice(index,1);tail=answer?finalText:last.text;}
+    const lastText=typeof last?.text==='string'?last.text:'';
+    if(!tail.trim()&&last&&lastText&&(!answer||lastText.trim()===answer||extractNextPrompt(lastText).text.trim()===answer)){this.steps.splice(index,1);tail=answer?finalText:lastText;}
     else if(answer)tail=finalText;
     // The final text is only the continuation's; repeating the sealed answer adds nothing.
     if(kept&&tail.trim()===kept.trim())tail='';

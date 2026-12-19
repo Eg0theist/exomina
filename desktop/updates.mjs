@@ -48,7 +48,15 @@ export function canPromoteInstalledSource(update){
 export async function readStamp(dir){
   const value=await readJson(path.join(dir,STAMP));
   if(typeof value?.id!=='string'||!/^[\w-]{8,64}$/.test(value.id))return null;
-  return {id:value.id,version:String(value.version||'').slice(0,40),builtAt:String(value.builtAt||'').slice(0,40),...(value.localQualification===1?{localQualification:1}:{}),...(typeof value.notes==='string'&&value.notes.trim()?{notes:value.notes.slice(0,10000)}:{}),...(value.customized&&typeof value.officialId==='string'?{customized:true,officialId:value.officialId,officialVersion:value.officialVersion}:{})};
+  return {id:value.id,version:String(value.version||'').slice(0,40),builtAt:String(value.builtAt||'').slice(0,40),...(value.localQualification===1?{localQualification:1}:{}),...(value.resetVersion===true?{resetVersion:true}:{}),...(typeof value.notes==='string'&&value.notes.trim()?{notes:value.notes.slice(0,10000)}:{}),...(value.customized&&typeof value.officialId==='string'?{customized:true,officialId:value.officialId,officialVersion:value.officialVersion}:{})};
+}
+export function localReleaseEligible(local,installed){
+  if(releaseIsNewer(local,installed))return true;
+  if(local?.resetVersion===true&&local.localQualification===1&&local.id!==installed?.id){
+    const builtAt=Date.parse(local.builtAt),installedAt=Date.parse(installed?.builtAt);
+    return Number.isFinite(builtAt)&&Number.isFinite(installedAt)&&builtAt>installedAt;
+  }
+  return false;
 }
 
 export const updateDefinitions=[
@@ -110,7 +118,7 @@ export class Updater {
     if(!await exists(this.installer)||!await exists(this.runner))return {supported:false,reason:'This installation predates automatic updates. Install once with scripts\\install-windows.ps1; later updates install themselves.',lastResult};
     const [installed,local,remote]=await Promise.all([readStamp(this.appDir),readStamp(this.build),this.public.ready(this.feedUrl,{revalidate:revalidatePublic})]);
     const candidates=[];
-    if(local&&releaseIsNewer(local,installed)&&await exists(path.join(this.build,'Exomina.exe')))candidates.push({staged:local,buildPath:this.build,source:'local'});
+    if(local&&localReleaseEligible(local,installed)&&await exists(path.join(this.build,'Exomina.exe')))candidates.push({staged:local,buildPath:this.build,source:'local'});
     if(remote&&releaseIsNewer(remote.release,installed))candidates.push({staged:remote.release,buildPath:remote.buildPath,source:'public'});
     candidates.sort((a,b)=>compareVersions(b.staged.version,a.staged.version)||Date.parse(b.staged.builtAt)-Date.parse(a.staged.builtAt));
     const holds=candidates.length?await readUpdateHolds(path.dirname(this.build)):[];

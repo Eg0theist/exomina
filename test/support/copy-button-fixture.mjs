@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
-export const markdownSource = readFileSync(new URL('../../src/Markdown.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+export const markdownSource = readFileSync(new URL('../../src/Markdown.jsx', import.meta.url), 'utf8');
 const start = markdownSource.indexOf('export function CopyButton(');
 const end = markdownSource.indexOf('\n}\n', start);
 assert.ok(start >= 0 && end > start, 'CopyButton source boundary exists');

@@ -40,7 +40,7 @@ async function qualify({root,paths,inspection,expectedHash,run,settleMs=QUALIFIC
   return {status:'qualified',buildId:id,inventorySha256:expectedHash,report};
 }
 
-export async function packageLocal({root=path.resolve(import.meta.dirname,'..'),keepVersion=false,candidateOnly=false,qualifyId,expectedHash,promoteId,run=runNode,settleMs,prepare=preparePackageVersion,record=recordPackageVersion,stage=stageBuild,prune=prefixes=>pruneQaOutputs(prefixes,{work:path.resolve(root,'../Workspace')})}={}){
+export async function packageLocal({root=path.resolve(import.meta.dirname,'..'),keepVersion=false,resetVersion=false,candidateOnly=false,qualifyId,expectedHash,promoteId,run=runNode,settleMs,prepare=preparePackageVersion,record=recordPackageVersion,stage=stageBuild,prune=prefixes=>pruneQaOutputs(prefixes,{work:path.resolve(root,'../Workspace')})}={}){
   return withStagingLock(root,async p=>{
     for(const file of [p.journal,p.previous,...(qualifyId||promoteId?[]:[p.candidate])]){
       if(await lstat(file).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;}))throw Error('A previous build transaction remains at '+file+'. Inspect/recover it before packaging; no new package was created.');
@@ -51,11 +51,11 @@ export async function packageLocal({root=path.resolve(import.meta.dirname,'..'),
       await record(root,result.build);
       return result;
     }
-    const version=await prepare(root,{keepVersion});console.log('Packaging Exomina '+version);
+    const version=await prepare(root,{keepVersion:keepVersion||resetVersion,...(resetVersion?{resetVersion:true}:{})});console.log('Packaging Exomina '+version);
     await run(root,['node_modules/vite/bin/vite.js','build']);
     for(const script of ['prepare-taskbar-icon.mjs','prepare-windows-interop.mjs','prepare-grok-runtime.mjs','prepare-analysis-node.mjs','prepare-muse-runtime.mjs'])await run(root,['scripts/'+script]);
     await run(root,['node_modules/electron-builder/cli.js','--win','dir','--config.directories.output='+path.dirname(p.candidate),...await electronDistArgs(root)]);
-    await run(root,['scripts/stamp-build.mjs','--build-dir',p.candidate]);
+    await run(root,['scripts/stamp-build.mjs','--build-dir',p.candidate,...(resetVersion?['--reset-version']:[])]);
     const inspection=await inspectPackage(p.candidate),inventorySha256=qualificationHash(inspection);
     await assertUpdateReleased(p.release,p.candidate,inspection.build.id);
     if(candidateOnly){
@@ -78,7 +78,7 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
   let options;
   if(args[0]==='--qualify'&&args.length===3)options={qualifyId:args[1],expectedHash:args[2]};
   else if(args[0]==='--promote'&&args.length===2)options={promoteId:args[1]};
-  else if(args.every(arg=>['--keep-version','--candidate-only'].includes(arg)))options={keepVersion:args.includes('--keep-version'),candidateOnly:args.includes('--candidate-only')};
-  else throw Error('Use package-local.mjs [--keep-version] [--candidate-only], --qualify <id> <inventory-sha256>, or --promote <id>.');
+  else if(args.every(arg=>['--keep-version','--reset-version','--candidate-only'].includes(arg)))options={keepVersion:args.includes('--keep-version'),resetVersion:args.includes('--reset-version'),candidateOnly:args.includes('--candidate-only')};
+  else throw Error('Use package-local.mjs [--keep-version] [--reset-version] [--candidate-only], --qualify <id> <inventory-sha256>, or --promote <id>.');
   packageLocal(options).then(result=>console.log(JSON.stringify(result))).catch(error=>{console.error(error.message);process.exitCode=1;});
 }

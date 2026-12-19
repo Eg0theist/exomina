@@ -202,9 +202,12 @@ export function hostAction(name, args = {}) {
   if (tool === 'app_control') return { kind: args.action === 'apply' ? 'write' : 'read', tool, target: String(args.operation || args.action || '') };
   if (tool === 'discord_message') return {kind:args.action==='send'?'external':'read',tool,target:args.recipient?`discord:${args.recipient}`:'discord'};
   if (tool === 'model_available') return { kind: 'read', tool, target: '' };
+  if (tool === 'model_delegate_wait') return { kind: 'read', tool, target: String(args.task_id || '') };
   if (tool === 'outcome_verify') return { kind: 'read', tool, target: String(args.path || args.repo || args.buildId || args.pid || args.action || '') }; // Observes state only; a mark is chat bookkeeping.
   if (tool === 'task_refine') return {kind:'read',tool,target:String(args.action||'view')}; // Chat bookkeeping only; probes keep their own permissions.
   if (tool === 'task_brief') return {kind:'read',tool,target:String(args.phase||args.highlights?.[0]?.title||'task board')}; // Live task board presentation only.
+  if (tool === 'report_exomina_issue') return { kind: 'read', tool, target: String(args.category || 'issue') }; // Structured diagnostic report into the user's Issue Inbox only.
+  if (tool === 'issue_inbox') return { kind: 'read', tool, target: String(args.action || 'list') }; // Mutating actions are restricted to the bound Issue Inbox chat in code.
   if (tool === 'model_consult') return { kind: 'other', tool, target: String(args.provider || '') };
   if (tool === 'research_search') return { kind: 'read', tool, target: String(args.source || '') };
   if (tool === 'terminal_read' || tool === 'terminal_close') return { kind: 'read', tool, target: String(args.id || '') };
@@ -230,6 +233,7 @@ export function hostAction(name, args = {}) {
   if (tool.startsWith('desktop_')) return { kind: 'desktop', tool, target: '' };
   if (tool.startsWith('external_')) return { kind: 'external', tool, target: '' };
   if (tool === 'image_generate') return { kind: 'image', tool, target: '' };
+  if (tool === 'image_read') return { kind: 'read', tool, target: String(args.path || args.id || '') };
   if (tool === 'image_inspect') return { kind: 'read', tool, target: String(args.path || args.id || 'latest') };
   if (tool === 'image_export') return { kind: 'write', tool, target: String(args.path || '') };
   if (tool === 'memory_note') return { kind: 'memory', tool, target: '' };

@@ -1,4 +1,4 @@
-import { parseChatLink } from '../desktop/chat-links.mjs';
+import { parseChatLink, normalizeLocalFileLink } from '../desktop/chat-links.mjs';
 import { toolActivityTitle } from '../desktop/activity-visibility.mjs';
 import { parseThoughtBeats } from './cot-stream.js';
 
@@ -26,6 +26,7 @@ function normalizeRefKey(value) {
     .replace(/^file:\/{2,3}/i, '')
     .replace(/\\/g, '/')
     .replace(/\/+/g, '/')
+    .replace(/^\.\//, '')
     .toLowerCase();
 }
 
@@ -176,11 +177,14 @@ export function deriveTaskBoard(message, { running = false, now = Date.now() } =
 
   for (const item of brief?.highlights || []) {
     if (!item?.id || !item?.title) continue;
+    const normalizedPath = item.path ? (normalizeLocalFileLink(item.path) || item.path) : '';
+    const hasBriefStep = activity.some(step => step?.kind === 'brief' && step.highlightId === item.id);
     const entry = {
       ...item,
+      ...(normalizedPath ? { path: normalizedPath } : {}),
       auto: false,
-      isImage: Boolean(item.assetId || isImagePath(item.path)),
-      stepId: item.attention ? 'brief:' + item.id : null,
+      isImage: Boolean(item.assetId || isImagePath(normalizedPath || item.path)),
+      stepId: hasBriefStep || item.attention ? 'brief:' + item.id : null,
     };
     highlights.push(entry);
     markSeen(entry);

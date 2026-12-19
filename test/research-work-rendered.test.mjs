@@ -46,8 +46,6 @@ app.whenReady().then(() => {
       .map(key => [key, process.env[key]]));
     app = await electron.launch({args: [launcher], cwd: root, env, timeout: 20_000});
     const page = await app.firstWindow();
-    // The research readout is hidden on compact displays, including small CI desktops.
-    await page.setViewportSize({width: 1440, height: 1000});
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.setDefaultTimeout(8_000);

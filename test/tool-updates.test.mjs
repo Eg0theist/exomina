@@ -134,7 +134,7 @@ test('a check that reaches no update source is retried within the hour instead o
  count=f.requests.length;f.service.state.checkedAt=minutesAgo(120);await f.service.tick();assert.equal(f.requests.length,count,'a complete check counts as the day\'s check');
 });
 test('lookups that keep failing back off from an hour to a day; unreachable checks keep the backoff and a complete check resets it',async t=>{
- let mode='github';const f=await fixture(t,{onFetch:({url})=>{if(mode==='offline'||mode==='github'&&new URL(url).hostname==='api.github.com')throw TypeError('fetch failed');}});
+ let mode='github';const f=await fixture(t,{onFetch:({url})=>{if(mode==='offline'||mode==='github'&&url.includes('api.github.com'))throw TypeError('fetch failed');}});
  const hoursUntilNext=()=>{const view=f.service.view();return (Date.parse(view.nextCheckAt)-Date.parse(view.checkedAt))/3600000;};
  const partial=[];for(let n=0;n<7;n++){await f.service.check();partial.push(hoursUntilNext());}
  assert.deepEqual(partial,[1,2,4,8,16,24,24]);

@@ -48,3 +48,20 @@ export function parseChatLink(input) {
   const column = hashLine?.[2] ? Number(hashLine[2]) : suffix?.[2] ? Number(suffix[2]) : undefined;
   return { kind: 'file', path: filePath, ...(line !== undefined ? { line, ...(column !== undefined ? { column } : {}) } : {}) };
 }
+
+/** Normalize an explicit local file path (such as a Task Board highlight path) into a
+ * form accepted by parseChatLink(), turning bare workspace-relative paths like
+ * `folder/file.png` into `./folder/file.png` without weakening markdown parsing or
+ * allowing URI schemes, UNC/device prefixes, or alternate data streams. */
+export function normalizeLocalFileLink(input) {
+  if (typeof input !== 'string' || input.length > 8000 || /[\x00-\x1f]/.test(input)) return null;
+  let value = input.trim();
+  if (!value) return null;
+  if (value.startsWith('<') && value.endsWith('>')) value = value.slice(1, -1).trim();
+  if (!value) return null;
+  const direct = parseChatLink(value);
+  if (direct) return direct.kind === 'file' ? value : null;
+  if (value.includes(':') || /^[\\/]/.test(value)) return null;
+  const candidate = `./${value}`;
+  return parseChatLink(candidate)?.kind === 'file' ? candidate : null;
+}

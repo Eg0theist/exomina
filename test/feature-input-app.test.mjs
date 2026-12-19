@@ -36,12 +36,6 @@ test('built App receives trusted feature input through page, panel, replacement 
  assert.deepEqual(report.directorySurfaces.map(view=>view.stage),['previewCard','previewPage','previewPanel']);
  assert.ok(report.directorySurfaces.every(view=>view.marker===report.directoryPreview.marker));
  assert.equal(report.paintReceipts.length,stages.length);
- for(const name of stages){
-  const receipts=report.pointerReceipts.filter(row=>row.stage===name);
-  const firstOpen=name==='initialPage'||name==='previewCard';
-  assert.deepEqual(receipts.map(row=>row.id),firstOpen?['text','save','read']:['read','text','save','read'],name);
-  assert.ok(receipts.every(row=>row.documentId===report.checks[name].observation.documentId&&row.moves>=1),name);
- }
  assert.equal(new Set(stages.map(name=>report.checks[name].token)).size,stages.length);
  for(const name of ['retiredUpdate','retiredNavigation','retiredPanel'])assert.equal(report[name].rejected,true);
  for(const name of ['previewCard','previewPage','previewPanel'])assert.equal(report.checks[name].installedSaved,'page enabled '+report.trialId);

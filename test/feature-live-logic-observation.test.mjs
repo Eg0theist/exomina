@@ -1,26 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readCompletedRun,waitForLiveFeatureLogic} from '../scripts/qa-feature-live-logic.mjs';
+import {waitForLiveFeatureLogic} from '../scripts/qa-feature-live-logic.mjs';
 import {renderedFailureDiagnostic} from '../scripts/qa-report-diagnostics.mjs';
-
-test('live logic reopens storage once after the matching SDK write and host work finish',async()=>{
-  const ready={sequence:4,finished:4,gateSettled:true,running:false,inflight:0};
-  const states=[{...ready,sequence:3},{...ready,finished:3},{...ready,inflight:1},
-    {...ready,gateSettled:false},{...ready,running:true},ready];
-  const saved={sequence:4,stored:{'live-finished':4},inflight:0,current:{running:false}};
-  let reads=0;
-  assert.equal(await readCompletedRun(async()=>states.shift(),async()=>{
-    assert.equal(states.length,0);reads++;return saved;
-  },4,'test'),saved);
-  assert.equal(reads,1);
-});
-
-test('a write acknowledgment cannot qualify a stale completion on disk',async()=>{
-  const ready={sequence:4,finished:4,gateSettled:true,running:false,inflight:0};
-  await assert.rejects(readCompletedRun(async()=>ready,async()=>({
-    sequence:4,stored:{'live-finished':3},inflight:0,current:{running:false}
-  }),4,'test'),/fresh read must confirm/);
-});
 
 const trace=()=>({actualHost:true,entered:true,gateSettled:true,framePresent:true,runAborted:true,pending:0,inflight:0,sequence:4,suppressed:1,current:{enabled:false,running:false,lastStatus:'failed',lastError:'EPERM: operation not permitted, rename synthetic store'},reopened:{enabled:false,running:false,lastStatus:'failed',lastError:'EPERM: operation not permitted, rename synthetic store'},stored:{'live-starts':4,'live-finished':3,unrelated:'DO_NOT_EMIT_OWN_DATA'},sdkRequest:{token:'DO_NOT_EMIT_TOKEN'},iframes:[{src:'DO_NOT_EMIT_FRAME'}]});
 

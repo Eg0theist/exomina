@@ -60,9 +60,9 @@ function forceCleanupPid(pid) {
 }
 
 test('closeRenderedQa terminates shell-wrapped grandchild processes on Windows', async t => {
-  const inlineCode = "console.log('GRANDCHILD_PID=' + process.pid); setInterval(() => {}, 60000);";
+  const inlineCode = 'console.log("GRANDCHILD_PID=" + process.pid); setInterval(() => {}, 60000);';
   const child = process.platform === 'win32'
-    ? spawn(`"${process.execPath}" -e "${inlineCode}"`, [], {
+    ? spawn(`"${process.execPath}" -e "${inlineCode.replace(/"/g, '\\"')}"`, [], {
         shell: true,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],

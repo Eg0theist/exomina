@@ -347,8 +347,11 @@ test('Council and worker scopes get isolated temporary browser pages without dis
   assert.equal(pages[1].closed, true);
   assert.equal(pages[2].closed, false);
   assert.equal(pages[0].closed, false);
+  assert.equal(embedded.hasScope('seat-a'), false);
+  assert.equal(embedded.hasScope('seat-b'), true);
   embedded.remove('chat-1');
   assert.equal(pages[2].closed, true);
+  assert.equal(embedded.hasScope('seat-b'), false);
 
   // ConnectedBrowser isolates by scope while using parent chat for approvals and closes only used scopes.
   const bridgeCalls = [], approvals = [];
@@ -358,12 +361,17 @@ test('Council and worker scopes get isolated temporary browser pages without dis
     getSettings: () => ({ browserEnabled: true }), isActive: id => id === 'chat-1', emit: () => {},
   });
   const choice = new BrowserChoice({ embedded, connected, getSource: () => 'connected' });
+  assert.equal(choice.hasScope('seat-a'), false);
   await choice.call('browser_open', { url: 'https://seat-a.test' }, 'chat-1', { scope: 'seat-a' });
   await choice.call('browser_open', { url: 'https://seat-b.test' }, 'chat-1', { scope: 'seat-b' });
+  assert.equal(connected.hasScope('seat-a'), true);
+  assert.equal(choice.hasScope('seat-a'), true);
   assert.deepEqual(approvals, ['chat-1', 'chat-1']);
   assert.deepEqual(bridgeCalls.map(c => c[2]), ['seat-a', 'seat-b']);
   choice.closeScope('unused-seat');
   assert.equal(bridgeCalls.filter(c => c[0] === 'remove').length, 0);
   choice.closeScope('seat-a');
+  assert.equal(choice.hasScope('seat-a'), false);
+  assert.equal(choice.hasScope('seat-b'), true);
   assert.deepEqual(bridgeCalls.filter(c => c[0] === 'remove').map(c => c[2]), ['seat-a']);
 });

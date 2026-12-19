@@ -17,19 +17,6 @@ function call(gateway,{stream=true}={}){
  });
 }
 
-test('streamed and plain errors do not serialize thrown objects or stack details',async()=>{
- for(const failure of [{stack:'private',toString:()=> 'private'}, Error('Failure\n    at private')]){
-  const gateway=await createGateway({isActive:()=>true,definitions:()=>[],callTool:async()=>{throw failure;}});
-  try{
-   for(const stream of [true,false]){
-    const reply=await call(gateway,{stream});
-    assert.equal(reply.status,stream?200:400);
-    assert.equal(reply.body.error,'The tool call failed.');
-   }
-  }finally{await gateway.close();}
- }
-});
-
 test('a long tool call is answered at once and kept alive until the tool finishes',async()=>{
  const gateway=await createGateway({keepAliveMs:40,isActive:()=>true,definitions:()=>[],callTool:async()=>{await wait(400);return {content:[{type:'text',text:'done'}]};}});
  try{

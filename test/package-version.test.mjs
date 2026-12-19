@@ -97,6 +97,24 @@ test('local packaging forwards the explicit version choice before invoking build
   assert.deepEqual(calls,[{keepVersion:false},{keepVersion:true}]);
 });
 
+test('explicit reset-version permits packaging a lower owner-selected version without changing default keep-version protection',async t=>{
+  const f=await fixture(t);
+  await writeFile(path.join(f.home,'App','exomina.build.json'),JSON.stringify({id:'installed-084',version:'0.8.4'}),'utf8');
+  await prepareVersion(f.root,{setVersion:'0.8.1'});
+  await assert.rejects(preparePackageVersion(f.root,{keepVersion:true}),/Cannot keep version 0\.8\.1 below the latest package version 0\.8\.4/);
+  assert.equal(await preparePackageVersion(f.root,{resetVersion:true}),'0.8.1');
+  const manifest=JSON.parse(await readFile(path.join(f.root,'package.json'),'utf8'));
+  const metadata=JSON.parse(await readFile(path.join(f.root,'desktop','app-version.json'),'utf8'));
+  assert.equal(manifest.version,'0.8.1');
+  assert.equal(metadata.version,'0.8.1');
+  const calls=[];
+  await assert.rejects(packageLocal({root:f.root,resetVersion:true,
+    prepare:async(root,options)=>{assert.equal(root,f.root);calls.push(options);return '0.8.1';},
+    run:async()=>{throw Error('synthetic stop before building');}
+  }),/synthetic stop before building/);
+  assert.deepEqual(calls,[{keepVersion:true,resetVersion:true}]);
+});
+
 test('version history prevents reusing published versions after stage cleanup or source rollback',async t=>{
   const f=await fixture(t);await preparePackageVersion(f.root);await f.publish('0.6.2');
   await rm(path.join(f.root,'release','win-unpacked'),{recursive:true});

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, existsSync as fsExistsSync } from 'node:fs';
 import { copyFile, link, lstat, mkdtemp, realpath, rmdir, unlink } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
@@ -162,4 +162,109 @@ export class BrowserDownloads {
       if (conversationId === undefined || job.conversationId === conversationId) job.controller?.abort();
     }
   }
+}
+
+const RESERVED_WIN_NAMES = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i;
+
+/** Build a sanitized, collision-free file path inside downloadsDir for Electron's
+ * synchronous will-download setSavePath() so no Windows Explorer Save As dialog opens. */
+export function prepareSilentDownloadPath(downloadsDir, rawFilename, {
+  existsSync = fsExistsSync,
+  checkPath = null,
+  platform = process.platform,
+} = {}) {
+  const dir = path.resolve(String(downloadsDir || ''));
+  if (!dir || !path.isAbsolute(dir)) throw Error('A valid Downloads folder is required.');
+  const rawBase = path.basename(String(rawFilename || '').replace(/[\\/]+/g, '/'));
+  let safe = rawBase
+    .replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '_')
+    .replace(/^[.\s]+|[.\s]+$/g, '')
+    .slice(0, 180);
+  if (!safe || safe === '.' || safe === '..') safe = 'download';
+  if (platform === 'win32' && RESERVED_WIN_NAMES.test(safe)) {
+    const ext = path.extname(safe);
+    safe = 'download' + (ext && !/[<>:"/\\|?*]/.test(ext) ? ext : '');
+  }
+  const ext = path.extname(safe);
+  const stem = (ext ? safe.slice(0, -ext.length) : safe).replace(/[.\s]+$/g, '') || 'download';
+
+  const pick = candidateName => {
+    const full = path.join(dir, candidateName);
+    if (checkPath) checkPath(full);
+    return { savePath: full, filename: candidateName };
+  };
+
+  const first = pick(stem + ext);
+  if (!existsSync(first.savePath)) return first;
+  for (let n = 1; n < 1000; n++) {
+    const next = pick(`${stem} (${n})${ext}`);
+    if (!existsSync(next.savePath)) return next;
+  }
+  return pick(`${stem}-${randomUUID().slice(0, 8)}${ext}`);
+}
+
+/** Synchronous handler for Electron's session 'will-download' event.
+ * Calls item.setSavePath() directly (never setSaveDialogOptions) so downloads save
+ * straight to Downloads without popping up a Windows Explorer Save As window, while
+ * honoring Read-only mode and explicit deny rules on agent-triggered downloads. */
+export function handleBrowserDownload(item, contents, {
+  ownsContents,
+  downloadsDir,
+  checkPath = null,
+  agentActive = false,
+  checkAgentDownload = null,
+  onUpdate = () => {},
+  onError = () => {},
+  existsSync = fsExistsSync,
+  platform = process.platform,
+} = {}) {
+  if (!contents || (typeof ownsContents === 'function' && !ownsContents(contents))) return null;
+  const url = String(item.getURL?.() || '');
+  let target;
+  try {
+    target = prepareSilentDownloadPath(downloadsDir, item.getFilename?.(), { existsSync, checkPath, platform });
+  } catch (error) {
+    item.cancel?.();
+    onError(error?.message || 'The browser download destination is unavailable.');
+    return { url, path: '', filename: '', state: 'blocked', error: error?.message || 'Blocked' };
+  }
+
+  if (agentActive && typeof checkAgentDownload === 'function') {
+    const verdict = checkAgentDownload({ url, path: target.savePath });
+    if (verdict && verdict.allowed === false) {
+      item.cancel?.();
+      const reason = verdict.reason || 'Browser download was blocked by your permissions.';
+      onError(reason);
+      return { url, path: target.savePath, filename: target.filename, state: 'blocked', error: reason };
+    }
+  }
+
+  item.setSavePath(target.savePath);
+  const record = {
+    url,
+    path: target.savePath,
+    filename: target.filename,
+    state: 'downloading',
+    receivedBytes: Number(item.getReceivedBytes?.() || 0),
+    totalBytes: Number(item.getTotalBytes?.() || 0) || null,
+    startedAt: new Date().toISOString(),
+  };
+  onUpdate(record);
+  item.on?.('updated', (_event, state) => {
+    record.receivedBytes = Number(item.getReceivedBytes?.() || record.receivedBytes);
+    record.totalBytes = Number(item.getTotalBytes?.() || 0) || record.totalBytes;
+    if (state === 'interrupted') record.state = 'interrupted';
+    onUpdate(record);
+  });
+  item.once?.('done', (_event, state) => {
+    record.receivedBytes = Number(item.getReceivedBytes?.() || record.receivedBytes);
+    record.totalBytes = Number(item.getTotalBytes?.() || 0) || record.totalBytes;
+    record.state = state || 'completed';
+    record.finishedAt = new Date().toISOString();
+    onUpdate(record);
+    if (state === 'interrupted') {
+      onError('The download was interrupted. Try downloading the file again.');
+    }
+  });
+  return record;
 }

@@ -60,6 +60,47 @@ test('rejects malformed stamps', async()=>{
   finally{await rm(dir,{recursive:true,force:true});}
 });
 
+test('explicit locally qualified reset-version builds can drop version while stale, unqualified, or public downgrades stay rejected',async()=>{
+  const installed={id:'installed-084',version:'0.8.4',builtAt:'2026-12-19T19:00:00.000Z',localQualification:1};
+  const validReset={id:'reset-081-new',version:'0.8.1',builtAt:'2026-12-19T20:00:00.000Z',localQualification:1,resetVersion:true};
+  let t=await layout({installed,staged:validReset});
+  try{
+    const status=await t.updater.status();
+    assert.equal(status.available,true);
+    assert.equal(status.source,'local');
+    assert.equal(status.staged.id,validReset.id);
+    assert.equal(status.staged.version,'0.8.1');
+    assert.equal(status.staged.resetVersion,true);
+  }finally{await t.cleanup();}
+
+  // Unqualified local build without localQualification: 1 must not bypass version check.
+  t=await layout({installed,staged:{...validReset,localQualification:undefined}});
+  try{assert.equal((await t.updater.status()).available,false);}finally{await t.cleanup();}
+
+  // Older builtAt must not downgrade.
+  t=await layout({installed,staged:{...validReset,builtAt:'2026-12-19T18:00:00.000Z'}});
+  try{assert.equal((await t.updater.status()).available,false);}finally{await t.cleanup();}
+
+  // Missing or invalid installed builtAt must not allow reset-version downgrade.
+  t=await layout({installed:{...installed,builtAt:''},staged:validReset});
+  try{assert.equal((await t.updater.status()).available,false);}finally{await t.cleanup();}
+
+  // Same build ID must not reinstall.
+  t=await layout({installed,staged:{...validReset,id:installed.id}});
+  try{assert.equal((await t.updater.status()).available,false);}finally{await t.cleanup();}
+
+  // Ordinary lower-version local build without resetVersion stays rejected.
+  t=await layout({installed,staged:{...validReset,resetVersion:false}});
+  try{assert.equal((await t.updater.status()).available,false);}finally{await t.cleanup();}
+
+  // Public/remote feed never accepts a downgrade even if resetVersion is set.
+  t=await layout({installed});
+  try{
+    t.updater.public.ready=async()=>({release:{...validReset,id:'public-downgrade'},buildPath:t.build});
+    assert.equal((await t.updater.status()).available,false);
+  }finally{await t.cleanup();}
+});
+
 test('local update notes survive stamp reading and updater selection with a size bound',async()=>{
   const t=await layout({installed:A,staged:{...B,version:'0.6.2',notes:'Improved conversational learning.\nAutomatic patch versions.'}});
   try{

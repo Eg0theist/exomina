@@ -1,5 +1,6 @@
 import { utf8Bytes, sliceUtf8Start } from './prompt-budget.mjs';
 import { WORKSPACE_INLINE_BYTES } from './workspace-text-result.mjs';
+import { formatShellResult } from './shell-output.mjs';
 
 /** Google's headless CLI (agy.exe 1.5.18, tool-output-max-bytes = 10240) moves
  * any MCP tool result whose text blocks joined by '\n' exceed 10,240 UTF-8
@@ -183,7 +184,7 @@ export function fitAntigravityCall(tool, args) {
       input.maxBytes = Math.min(maxBytes, ANTIGRAVITY_RESULT_BUDGET);
     }
   }
-  if (tool?.name === 'workspace_read') {
+  if (tool?.name === 'workspace_read' || tool?.name === 'workspace_shell') {
     Object.defineProperty(input, WORKSPACE_INLINE_BYTES, {value: ANTIGRAVITY_RESULT_BUDGET});
   }
   const limit = tool?.inputSchema?.properties?.limit;
@@ -214,12 +215,22 @@ function trimSnapshotText(rest, budget) {
   return true;
 }
 
-function fitSnapshot(text, elementsOffset, { requestedScreenshot = false, visualAsset = null, canVisualReview = false } = {}) {
+function fitSnapshot(text, elementsOffset, { requestedScreenshot = false, visualAsset = null, visualFilePath = null, canVisualReview = false } = {}) {
   let page;
   try { page = JSON.parse(text); } catch { return null; }
   if (!page || typeof page !== 'object' || !Array.isArray(page.elements)) return null;
   let mutated = false;
-  if (visualAsset?.id) {
+  if (visualFilePath) {
+    page = { ...page, screenshot: {
+      available: true,
+      pixelsDelivered: false,
+      visualFilePath,
+      ...(visualAsset?.id ? { image_ids: [visualAsset.id] } : {}),
+      ...(visualAsset?.mimeType ? { mimeType: visualAsset.mimeType } : {}),
+      message: 'The browser screenshot is staged at visualFilePath for this turn. Call read_file on visualFilePath to inspect the actual pixels directly (do not link to this temporary path in your reply).',
+    } };
+    mutated = true;
+  } else if (visualAsset?.id) {
     page = { ...page, screenshot: {
       available: true,
       pixelsDelivered: false,
@@ -274,12 +285,12 @@ function fitSnapshot(text, elementsOffset, { requestedScreenshot = false, visual
 }
 
 /** Keeps a result inside what this connection delivers inline (UTF-8 bytes). */
-export function fitAntigravityResult(name, result, { elementsOffset = 0, requestedScreenshot = false, visualAsset = null, canVisualReview = false } = {}) {
+export function fitAntigravityResult(name, result, { elementsOffset = 0, requestedScreenshot = false, visualAsset = null, visualFilePath = null, canVisualReview = false } = {}) {
   if (!result || !Array.isArray(result.content)) return result;
   let current = result;
   const texts = current.content.filter(block => block?.type === 'text' && typeof block.text === 'string');
   if (name === 'browser_snapshot' && texts.length) {
-    const fitted = fitSnapshot(texts[0].text, elementsOffset, { requestedScreenshot, visualAsset, canVisualReview });
+    const fitted = fitSnapshot(texts[0].text, elementsOffset, { requestedScreenshot, visualAsset, visualFilePath, canVisualReview });
     if (fitted !== null) {
       const next = { ...current, content: current.content.filter(block => block?.type !== 'image').map(block => block === texts[0] ? { ...block, text: fitted } : block) };
       const nextTexts = next.content.filter(block => block?.type === 'text' && typeof block.text === 'string');
@@ -290,6 +301,16 @@ export function fitAntigravityResult(name, result, { elementsOffset = 0, request
   if (name === 'browser_inspect' && !current.isError && current.content.some(block => block?.type === 'image')) {
     let meta = {};
     if (texts.length) { try { const parsed = JSON.parse(texts[0].text); if (parsed && typeof parsed === 'object') meta = parsed; } catch {} }
+    if (visualFilePath) {
+      return { ...current, content: [{ type: 'text', text: JSON.stringify({
+        ...meta,
+        pixelsDelivered: false,
+        visualFilePath,
+        ...(visualAsset?.id ? { image_ids: [visualAsset.id] } : {}),
+        ...(visualAsset?.mimeType ? { mimeType: visualAsset.mimeType } : {}),
+        message: 'The loaded page image is staged at visualFilePath for this turn. Call read_file on visualFilePath to inspect the actual pixels directly (do not link to this temporary path in your reply).',
+      }) }] };
+    }
     if (visualAsset?.id) {
       return { ...current, content: [{ type: 'text', text: JSON.stringify({
         ...meta,
@@ -304,6 +325,31 @@ export function fitAntigravityResult(name, result, { elementsOffset = 0, request
       pixelsDelivered: false,
       message: 'The loaded page image could not be saved for visual review on this connection.',
     }) }] };
+  }
+  if ((name === 'desktop_screenshot' || name === 'desktop_live_observe') && visualFilePath && !current.isError && current.content.some(block => block?.type === 'image')) {
+    let meta = {};
+    if (texts.length) { try { const parsed = JSON.parse(texts[0].text); if (parsed && typeof parsed === 'object') meta = parsed; } catch {} }
+    return { ...current, content: [{ type: 'text', text: JSON.stringify({
+      ...meta,
+      pixelsDelivered: false,
+      visualFilePath,
+      message: 'The desktop screenshot is staged at visualFilePath for this turn. Call read_file on visualFilePath to inspect the actual pixels directly (do not link to this temporary path in your reply).',
+    }) }] };
+  }
+  if (name === 'workspace_shell' && texts.length === 1 && textBlocksBytes(texts) > ANTIGRAVITY_RESULT_BUDGET) {
+    try {
+      const parsed = JSON.parse(texts[0].text);
+      if (parsed && typeof parsed === 'object' && typeof parsed.output === 'string' && 'exitCode' in parsed) {
+        const compacted = formatShellResult(parsed, {
+          inlineBytes: ANTIGRAVITY_RESULT_BUDGET,
+          outputLogPath: typeof parsed.outputLogPath === 'string' ? parsed.outputLogPath : null,
+        });
+        const compactedText = JSON.stringify(compacted);
+        if (utf8Bytes(compactedText) <= ANTIGRAVITY_RESULT_BUDGET) {
+          return { ...current, content: current.content.map(block => block === texts[0] ? { ...block, text: compactedText } : block) };
+        }
+      }
+    } catch { /* Non-JSON shell result falls through to generic text limiter. */ }
   }
   const activeTexts = current.content.filter(block => block?.type === 'text' && typeof block.text === 'string');
   const bytes = textBlocksBytes(activeTexts);

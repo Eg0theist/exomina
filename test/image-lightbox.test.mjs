@@ -29,3 +29,17 @@ test('MessageImages wires full-size clickable image lightbox with keyboard, zoom
   assert.match(app, /onLightboxChange=\{setImageLightboxOpen\}/);
   assert.match(attachments, /onLightboxChange=\{onLightboxChange\}/);
 });
+
+test('generated reply images render alongside task activity in a compact rail instead of pinned to the bottom of the chat', () => {
+  const jsx = readFileSync(new URL('../src/MessageImages.jsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/message-images.css', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+
+  assert.match(app, /message-task-stage/);
+  assert.match(app, /layout="rail"/);
+  assert.match(jsx, /message-media-rail/);
+  assert.match(jsx, /is-rail/);
+  assert.match(css, /\.message-task-stage\.has-media/);
+  assert.match(css, /\.message-media-rail/);
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(css), false, 'message-images.css must stay free of hex color literals');
+});

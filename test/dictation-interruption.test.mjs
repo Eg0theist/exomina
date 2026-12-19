@@ -7,7 +7,8 @@ import { VoiceSession } from '../src/voice-session.js';
 
 // Execute actual label and action-visibility expressions. This is not a rendered/React test.
 const controls = await readFile(new URL('../src/VoiceControls.jsx', import.meta.url), 'utf8');
-const toolbar = controls.slice(controls.indexOf('if (voice.active) return'), controls.indexOf('  return <div className="voice-controls"'));
+const toolbarStart = controls.indexOf('if (voice.active) return');
+const toolbar = controls.slice(toolbarStart, controls.indexOf('  return <div className="voice-controls"', toolbarStart));
 const label = toolbar.match(/<span>\{([^{}]+)\}<\/span>/)?.[1];
 const transcribeVisible = toolbar.match(/\{([^{}]+)&&<button[^>]+onClick=\{voice.finishDictation\}/)?.[1];
 assert.ok(label && transcribeVisible, 'actual toolbar expressions located');

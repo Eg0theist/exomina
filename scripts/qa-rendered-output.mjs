@@ -55,7 +55,7 @@ export async function createRenderedQaOutput(prefix, {
       }
       // Each run owns this scratch directory. Preserve its evidence beside it.
       try {
-        await rm(scratch, {recursive: true, force: true});
+        await rm(scratch, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
       } catch (error) {
         report.passed = false;
         report.cleanupError = error.message;
@@ -86,7 +86,7 @@ export async function createDisposableRenderedQaOutput(prefix, {splitScratch = f
       if (report.passed === true) {
         try {
           await requireDirectory();
-          await rm(output, {recursive: true, force: true});
+          await rm(output, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
           report.scratchRemoved = true;
           return;
         } catch (error) {
@@ -104,7 +104,7 @@ export async function createDisposableRenderedQaOutput(prefix, {splitScratch = f
         if (splitScratch && discardClosedScratch) {
           // Publish the case evidence before removing the renderer and profile.
           try {
-            await rm(scratch, {recursive: true, force: true});
+            await rm(scratch, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
             report.scratchRemoved = true;
           } catch (error) {
             report.cleanupError = error.message;

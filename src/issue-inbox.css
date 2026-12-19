@@ -1,0 +1,334 @@
+/* Sticky Exomina Issue Inbox strip above .chat-scroll (IssueInboxStrip.jsx).
+   Uses theme tokens so it adapts across dark, light, Margin Script, and scene themes. */
+
+.issue-inbox-strip{
+  flex:none;
+  border-bottom:1px solid var(--border,var(--line));
+  background:color-mix(in oklab,var(--panel,var(--surface)) 88%,transparent);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+  z-index:4;
+  box-sizing:border-box;
+}
+.issue-inbox-strip.has-open{
+  border-bottom-color:color-mix(in oklab,var(--warn,var(--t-warn)) 36%,var(--border,var(--line)));
+}
+.issue-inbox-bar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:6px 14px;
+  min-height:38px;
+}
+.issue-inbox-summary{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  min-width:0;
+  flex:1 1 200px;
+  padding:3px 4px;
+  border:0;
+  border-radius:6px;
+  background:none;
+  color:var(--text);
+  font:inherit;
+  font-size:12.5px;
+  text-align:left;
+  cursor:pointer;
+}
+.issue-inbox-summary:hover{background:color-mix(in oklab,var(--text) 5%,transparent)}
+.issue-inbox-icon{color:var(--t-accent,var(--accent));flex:none}
+.issue-inbox-strip.has-open .issue-inbox-icon{color:var(--warn,var(--t-warn))}
+.issue-inbox-title{font-weight:600;white-space:nowrap}
+.issue-inbox-meta{
+  font-size:11.5px;
+  color:var(--muted,var(--text-3));
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.issue-inbox-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:1px 7px;
+  border-radius:999px;
+  font-size:11px;
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+.issue-inbox-badge.is-open{
+  background:color-mix(in oklab,var(--warn,var(--t-warn)) 18%,transparent);
+  color:var(--warn,var(--t-warn));
+  border:1px solid color-mix(in oklab,var(--warn,var(--t-warn)) 35%,transparent);
+}
+.issue-inbox-badge.is-triaging{
+  background:color-mix(in oklab,var(--t-accent,var(--accent)) 16%,transparent);
+  color:var(--t-accent,var(--accent));
+  border:1px solid color-mix(in oklab,var(--t-accent,var(--accent)) 32%,transparent);
+}
+
+.issue-inbox-controls{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex:0 0 auto;
+}
+.issue-inbox-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  height:26px;
+  padding:0 9px;
+  border-radius:999px;
+  border:1px solid var(--border,var(--line));
+  background:color-mix(in oklab,var(--surface-2,var(--panel)) 75%,transparent);
+  color:var(--text-2,var(--text));
+  font:inherit;
+  font-size:11.5px;
+  font-weight:500;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.issue-inbox-pill:hover:not(:disabled){
+  border-color:color-mix(in oklab,var(--t-accent,var(--accent)) 45%,var(--border,var(--line)));
+  color:var(--text);
+}
+.issue-inbox-pill.is-on{
+  background:color-mix(in oklab,var(--t-accent,var(--accent)) 16%,transparent);
+  border-color:color-mix(in oklab,var(--t-accent,var(--accent)) 42%,transparent);
+  color:var(--t-accent,var(--accent));
+}
+.issue-inbox-pill.is-action:not(:disabled){
+  background:color-mix(in oklab,var(--warn,var(--t-warn)) 14%,transparent);
+  border-color:color-mix(in oklab,var(--warn,var(--t-warn)) 40%,transparent);
+  color:var(--text);
+}
+.issue-inbox-pill:disabled{opacity:.48;cursor:not-allowed}
+
+.issue-inbox-drawer{
+  border-top:1px solid color-mix(in oklab,var(--border,var(--line)) 75%,transparent);
+  padding:10px 14px 12px;
+  max-height:340px;
+  overflow-y:auto;
+  display:grid;
+  gap:10px;
+}
+.issue-inbox-drawer-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.issue-inbox-tabs{
+  display:inline-flex;
+  gap:4px;
+  padding:2px;
+  border-radius:8px;
+  background:color-mix(in oklab,var(--text) 5%,transparent);
+}
+.issue-inbox-tabs button{
+  border:0;
+  border-radius:6px;
+  background:none;
+  color:var(--muted,var(--text-3));
+  font:inherit;
+  font-size:11.5px;
+  padding:3px 9px;
+  cursor:pointer;
+}
+.issue-inbox-tabs button.active{
+  background:var(--panel,var(--surface));
+  color:var(--text);
+  font-weight:600;
+}
+.issue-inbox-drawer-actions{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.issue-inbox-check{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:11.5px;
+  color:var(--muted,var(--text-3));
+  cursor:pointer;
+}
+.issue-inbox-text-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  border:0;
+  background:none;
+  color:var(--muted,var(--text-3));
+  font:inherit;
+  font-size:11.5px;
+  cursor:pointer;
+  padding:2px 4px;
+  border-radius:5px;
+}
+.issue-inbox-text-btn:hover:not(:disabled){color:var(--text);background:color-mix(in oklab,var(--text) 6%,transparent)}
+
+.issue-inbox-empty{
+  margin:2px 0;
+  font-size:12px;
+  color:var(--muted,var(--text-3));
+}
+.issue-inbox-list{
+  list-style:none;
+  margin:0;
+  padding:0;
+  display:grid;
+  gap:8px;
+}
+.issue-inbox-card{
+  border:1px solid var(--border,var(--line));
+  border-radius:9px;
+  padding:8px 10px;
+  background:color-mix(in oklab,var(--surface-2,var(--panel)) 72%,transparent);
+  display:grid;
+  gap:6px;
+}
+.issue-inbox-card.status-resolved,.issue-inbox-card.status-dismissed{opacity:.72}
+.issue-inbox-card-head{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:wrap;
+  font-size:11px;
+}
+.issue-cat-pill{
+  padding:1px 6px;
+  border-radius:5px;
+  font-weight:600;
+  background:color-mix(in oklab,var(--t-accent,var(--accent)) 14%,transparent);
+  color:var(--t-accent,var(--accent));
+}
+.issue-cat-pill.cat-image_export,.issue-cat-pill.cat-worker_timeout,.issue-cat-pill.cat-provider_error{
+  background:color-mix(in oklab,var(--warn,var(--t-warn)) 16%,transparent);
+  color:var(--warn,var(--t-warn));
+}
+.issue-source-tag,.issue-time{color:var(--muted,var(--text-3))}
+.issue-time{margin-left:auto}
+.issue-occ-pill{
+  padding:0 5px;
+  border-radius:999px;
+  background:color-mix(in oklab,var(--text) 10%,transparent);
+  color:var(--text);
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+}
+.issue-chat-link{
+  display:inline-flex;
+  align-items:center;
+  gap:3px;
+  border:0;
+  background:none;
+  color:var(--t-accent,var(--accent));
+  font:inherit;
+  font-size:11px;
+  cursor:pointer;
+  padding:0 3px;
+  border-radius:4px;
+}
+.issue-chat-link:hover{text-decoration:underline}
+
+.issue-summary-btn{
+  display:flex;
+  align-items:flex-start;
+  gap:5px;
+  width:100%;
+  border:0;
+  background:none;
+  color:var(--text);
+  font:inherit;
+  font-size:12.5px;
+  font-weight:500;
+  text-align:left;
+  padding:0;
+  cursor:pointer;
+}
+.issue-summary-btn svg{flex:none;margin-top:2px;color:var(--muted,var(--text-3))}
+.issue-resolution{
+  margin:4px 0 0 18px;
+  font-size:11.5px;
+  color:var(--muted,var(--text-3));
+}
+.issue-details-box{
+  margin:6px 0 0 18px;
+  padding:7px 9px;
+  border-radius:7px;
+  background:color-mix(in oklab,var(--bg,var(--surface)) 75%,transparent);
+  border:1px solid color-mix(in oklab,var(--border,var(--line)) 80%,transparent);
+}
+.issue-detail-meta{
+  font-size:11px;
+  color:var(--muted,var(--text-3));
+  margin-bottom:4px;
+}
+.issue-details-pre{
+  margin:0;
+  font-size:11px;
+  line-height:1.45;
+  white-space:pre-wrap;
+  word-break:break-word;
+  max-height:140px;
+  overflow-y:auto;
+  color:var(--text-2,var(--text));
+}
+
+.issue-inbox-card-actions{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  margin-left:18px;
+}
+.issue-card-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  height:23px;
+  padding:0 8px;
+  border-radius:6px;
+  border:1px solid var(--border,var(--line));
+  background:none;
+  color:var(--text-2,var(--text));
+  font:inherit;
+  font-size:11px;
+  cursor:pointer;
+}
+.issue-card-btn:hover:not(:disabled){
+  border-color:color-mix(in oklab,var(--t-accent,var(--accent)) 45%,var(--border,var(--line)));
+  color:var(--text);
+}
+.issue-card-btn.is-primary{
+  background:color-mix(in oklab,var(--t-accent,var(--accent)) 14%,transparent);
+  border-color:color-mix(in oklab,var(--t-accent,var(--accent)) 38%,transparent);
+  color:var(--t-accent,var(--accent));
+}
+.issue-card-btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* Subtle sidebar badge on the bound Issue Inbox chat */
+.chat-issue-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:3px;
+  padding:0 5px;
+  height:16px;
+  border-radius:999px;
+  font-size:10px;
+  font-weight:650;
+  font-variant-numeric:tabular-nums;
+  background:color-mix(in oklab,var(--t-accent,var(--accent)) 14%,transparent);
+  color:var(--t-accent,var(--accent));
+  flex:none;
+}
+.chat-issue-badge.has-open{
+  background:color-mix(in oklab,var(--warn,var(--t-warn)) 20%,transparent);
+  color:var(--warn,var(--t-warn));
+}

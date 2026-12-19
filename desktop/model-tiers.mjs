@@ -3,8 +3,8 @@
 
 export const MODEL_TIERS = ['light', 'balanced', 'deep'];
 
-const LIGHT = /\b(haiku|luna|mini|nano|flash|lite|small)\b/;
-const DEEP = /\b(opus|astra|terra|pro|deep)\b/;
+const LIGHT = /\b(haiku|luna|mini|nano|flash|lite|small|helium|hydrogen)\b/;
+const DEEP = /\b(opus|fable|astra|terra|neon|pro|deep)\b/;
 
 /** @returns {'light'|'balanced'|'deep'} */
 export function modelTier(model) {
