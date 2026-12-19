@@ -249,7 +249,7 @@ test('journal append replay does not copy each accumulated order', () => {
   assert.equal(copied, 0, 'Append records should reuse the existing order array.');
 });
 
-test('a clean exit and a full journal both fold the changes into state.json',async()=>{
+test('a clean exit and a full journal both fold the changes into state.json',async t=>{
   const dir=await folder();
   try{
     const store=await open(dir,{journalBytes:20000}),chat=store.create('codex');await store.save();const writes=store.completedWrites;
@@ -259,7 +259,20 @@ test('a clean exit and a full journal both fold the changes into state.json',asy
     for(let i=0;i<12;i++){chat.messages.push(message('assistant','z'.repeat(3000)));await store.save();}
     assert.ok(store.completedWrites>writes+1,'the journal was folded in when it grew past its limit');
     assert.ok((await stat(path.join(dir,JOURNAL))).size<24000);assert.deepEqual(await readLibrary(dir),saved(store.state));
-    const aged=await open(dir,{journalAgeMs:0});aged.conversation(chat.id).title='Old journal';const before=aged.completedWrites;await aged.save();assert.equal(aged.completedWrites,before+1);
+    // Start with an empty journal and advance the clock explicitly. Two saves
+    // can finish in the same Windows clock tick.
+    await store.checkpoint();
+    t.mock.timers.enable({apis:['Date'],now:Date.now()});
+    const aged=await open(dir,{journalAgeMs:1000});
+    const before=aged.completedWrites;
+    aged.conversation(chat.id).title='Fresh journal';
+    await aged.save();
+    assert.equal(aged.completedWrites,before);
+    t.mock.timers.tick(1001);
+    aged.conversation(chat.id).title='Old journal';
+    await aged.save();
+    assert.equal(aged.completedWrites,before+1);
+    assert.deepEqual(await snapshot(dir),saved(aged.state));
   }finally{await rm(dir,{recursive:true,force:true});}
 });
 

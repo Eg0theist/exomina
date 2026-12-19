@@ -9,7 +9,7 @@ import {UpdateRestartGuard} from '../desktop/update-restart-guard.mjs';
 
 // On 18 Nov the 05:00 adoption run fired the moment an approved update began restarting
 // Exomina. The restart guard refused it; the run was logged as failed and moved to the next day.
-const schedule={name:'Daily adoption',prompt:'Adopt finished work.',provider:'codex',frequency:'daily',time:'05:00',timezone:'Europe/Berlin',delivery:'desktop'};
+const schedule={name:'Daily adoption',prompt:'Adopt finished work.',provider:'codex',frequency:'daily',time:new Date('2026-11-18T04:00:00Z').toTimeString().slice(0,5),delivery:'desktop'};
 const settle=async done=>{for(let i=0;i<200&&!done();i++)await new Promise(resolve=>setImmediate(resolve));};
 const fixture=()=>{
   const store=new Store('synthetic');store.save=async()=>{};

@@ -48,11 +48,20 @@ export async function qualifyFeatureInput({onVisual,domOnly=false,diagnostics=fa
   report.build={elapsedMs:performance.now()-started,indexSha256:createHash('sha256').update(await readFile(path.join(output,'renderer/index.html'))).digest('hex')};
   const preload=path.join(root,'desktop/preload.cjs'),launcher=path.join(output,'launcher.cjs');
   await mkdir(path.join(output,'browser-profile'));
-    await writeFile(launcher,`const{app,BrowserWindow,session,ipcMain,protocol}=require('electron');protocol.registerSchemesAsPrivileged([{scheme:'exomina-feature',privileges:{standard:true,secure:true}}]);app.setPath('userData',${JSON.stringify(path.join(output,'browser-profile'))});app.commandLine.appendSwitch('mute-audio');
-(async()=>{await app.whenReady();let window;const{featureInputBackend}=await import(${JSON.stringify(pathToFileURL(path.join(root,'scripts/qa-feature-input-backend.mjs')).href)});globalThis.qa=await featureInputBackend({root:${JSON.stringify(path.join(output,'fixture'))},emit:event=>window?.webContents.send('studio:event',event)});
+    await writeFile(launcher + '.json', JSON.stringify({
+      profile: path.join(output,'browser-profile'),
+      backendUrl: pathToFileURL(path.join(root,'scripts/qa-feature-input-backend.mjs')).href,
+      dataDir: path.join(output,'fixture'),
+      preload,
+      transportUrl: pathToFileURL(path.join(root,'scripts/qa-feature-transport.mjs')).href,
+      rendererFile: path.join(output,'renderer/index.html'),
+      root
+    }), 'utf8');
+    await writeFile(launcher,`const launchData = require(__filename + '.json');\nconst{app,BrowserWindow,session,ipcMain,protocol}=require('electron');protocol.registerSchemesAsPrivileged([{scheme:'exomina-feature',privileges:{standard:true,secure:true}}]);app.setPath('userData',launchData.profile);app.commandLine.appendSwitch('mute-audio');
+(async()=>{await app.whenReady();let window;const{featureInputBackend}=await import(launchData.backendUrl);globalThis.qa=await featureInputBackend({root:launchData.dataDir,emit:event=>window?.webContents.send('studio:event',event)});
 session.defaultSession.protocol.handle('exomina-feature',request=>qa.sandbox.serve(request));session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:/^https?:/.test(details.url)}));session.defaultSession.setPermissionRequestHandler((_web,_permission,callback)=>callback(false));
 
-window=new BrowserWindow({show:false,width:1440,height:1000,webPreferences:{preload:${JSON.stringify(preload)},contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));const{installFeatureQaTransport}=await import(${JSON.stringify(pathToFileURL(path.join(root,'scripts/qa-feature-transport.mjs')).href)});globalThis.qaTransportEntries=0;globalThis.qaTransport=await installFeatureQaTransport({window,rendererFile:${JSON.stringify(path.join(output,'renderer/index.html'))},root:${JSON.stringify(root)},session:session.defaultSession,ipcMain,invoke:(method,payload)=>{if(method==='qa.transport.probe'){qaTransportEntries++;return payload;}return qa.invoke(method,payload);},probeCount:()=>qaTransportEntries});await window.loadFile(${JSON.stringify(path.join(output,'renderer/index.html'))});})().catch(error=>{console.error(error);app.exit(1);});`);
+window=new BrowserWindow({show:false,width:1440,height:1000,webPreferences:{preload:launchData.preload,contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));const{installFeatureQaTransport}=await import(launchData.transportUrl);globalThis.qaTransportEntries=0;globalThis.qaTransport=await installFeatureQaTransport({window,rendererFile:launchData.rendererFile,root:launchData.root,session:session.defaultSession,ipcMain,invoke:(method,payload)=>{if(method==='qa.transport.probe'){qaTransportEntries++;return payload;}return qa.invoke(method,payload);},probeCount:()=>qaTransportEntries});await window.loadFile(launchData.rendererFile);})().catch(error=>{console.error(error);app.exit(1);});`);
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
   for(const key of Object.keys(env))if(/token|secret|password|api_?key|credential|authorization/i.test(key))delete env[key];
   launchAttempted=true;
@@ -75,6 +84,27 @@ window=new BrowserWindow({show:false,width:1440,height:1000,webPreferences:{prel
   const ready=async()=>{await frame().locator('#status').filter({hasText:'Ready'}).waitFor();};
   const token=async()=>new URL(await page.locator(frameSelector).first().getAttribute('src')).hostname.slice(1);
   const stale=async retired=>{const result=await app.evaluate(async(_electron,token)=>{try{await qa.sandbox.call(token,'storage.set',{key:'board',value:'retired frame'});return {rejected:false};}catch(error){return {rejected:true,message:error.message};}},retired);assert.equal(result.rejected,true,'Retired mount must reject writes');return result;};
+  async function trustedClick(target){
+   // A newly painted iframe can still route pointer events to its parent.
+   // Only the move can repeat. Never replay a press, a read or a save.
+   const start=await target.evaluate(el=>({id:el.id,documentId:qaInput.documentId,token:location.hostname.slice(1),
+    sequence:qaInput.pointer?.sequence??0,offset:qaInput.events.length}));
+   let moves=0;
+   await until(async()=>{
+    if(moves++ && paintBeforeInput)await app.evaluate(async({BrowserWindow})=>{await BrowserWindow.getAllWindows()[0].webContents.capturePage();});
+    await target.hover();
+    return target.evaluate((el,from)=>qaInput.documentId===from.documentId&&location.hostname.slice(1)===from.token&&
+     el.id===from.id&&qaInput.pointer?.sequence>from.sequence&&qaInput.pointer.id===el.id&&el.matches(':hover'),start);
+   },Boolean,3000);
+   await page.mouse.down();
+   await page.mouse.up();
+   await until(()=>target.evaluate((el,from)=>{
+    const events=qaInput.events.slice(from.offset);
+    return qaInput.documentId===from.documentId&&location.hostname.slice(1)===from.token&&el.id===from.id&&
+     ['pointerdown','click'].every((type,i)=>events[i]?.type===type&&events[i].trusted&&events[i].id===el.id);
+   },start),Boolean,2000);
+   (report.pointerReceipts??=[]).push({stage:report.currentStage,id:start.id,documentId:start.documentId,moves});
+  }
   async function saveStage(name,expected,{preview=false,previous}={}){
    report.currentStage=name;
    await ready();
@@ -84,17 +114,20 @@ window=new BrowserWindow({show:false,width:1440,height:1000,webPreferences:{prel
     assert.equal(marker,report.directoryPreview.marker,'The rendered frame must show the exact reviewed directory source');
     (report.directorySurfaces??=[]).push({stage:name,marker});
    }
+   const input=frame().getByRole('textbox',{name:'Board text',exact:true});
+   const read=frame().getByRole('button',{name:'Read board',exact:true});
    if(paintBeforeInput){
+    // Scroll and settle the actual click target before painting a hidden frame.
+    await (previous===undefined?input:read).click({trial:true});
     const bytes=await app.evaluate(async({BrowserWindow},freeze)=>{const image=await BrowserWindow.getAllWindows()[0].webContents.capturePage();if(freeze)globalThis.qaInputFrozenCapture=image;return image.toPNG().toString('base64');},freezeSavePaint);
     (report.paintReceipts??=[]).push({stage:name,bytes:Buffer.from(bytes,'base64').length,sha256:createHash('sha256').update(Buffer.from(bytes,'base64')).digest('hex')});
    }
    assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isVisible()),false,'Fixture must remain hidden');
-   if(previous!==undefined){await frame().getByRole('button',{name:'Read board',exact:true}).click();await frame().locator('#value').filter({hasText:JSON.stringify(previous)}).waitFor();assert.equal(await frame().locator('#value').textContent(),JSON.stringify(previous));}
+   if(previous!==undefined){await trustedClick(read);await frame().locator('#value').filter({hasText:JSON.stringify(previous)}).waitFor();assert.equal(await frame().locator('#value').textContent(),JSON.stringify(previous));}
    const before=await frame().locator('body').evaluate(()=>({documentId:window.qaInput.documentId,eventStart:window.qaInput.events.length,saves:window.qaInput.saves}));
    const startedToken=await token();
-   const input=frame().getByRole('textbox',{name:'Board text',exact:true});
    if(domOnly){await input.fill(expected);await frame().getByRole('button',{name:'Save board',exact:true}).evaluate(button=>button.click());await frame().locator('#status').filter({hasText:'Saved '+expected}).waitFor();report.rejectedInput={expected,saved:await app.evaluate(()=>qa.fresh()),status:await frame().locator('#status').textContent()};}
-   else{await input.click();await page.keyboard.press('ControlOrMeta+A');await page.keyboard.type(expected);await frame().getByRole('button',{name:'Save board',exact:true}).click();}
+   else{await trustedClick(input);await page.keyboard.press('ControlOrMeta+A');await page.keyboard.type(expected);await trustedClick(frame().getByRole('button',{name:'Save board',exact:true}));}
    const events=await frame().locator('body').evaluate((_body,start)=>window.qaInput.events.slice(start),before.eventStart);
    // Inspect receipt before waiting for storage: a missing click must not be
    // hidden by a handler-only fallback or an unrelated previous successful save.
@@ -108,7 +141,7 @@ window=new BrowserWindow({show:false,width:1440,height:1000,webPreferences:{prel
    checkInputDelivery(observation);
    // Read through the feature's normal handler after acknowledgment. The old
    // pre-save readback remains independently checked at each replacement.
-   await frame().getByRole('button',{name:'Read board',exact:true}).click();
+   await trustedClick(read);
    await frame().locator('#value').filter({hasText:JSON.stringify(expected)}).waitFor();
    const marker=()=>frame().locator('#paint');
    // Preview cards have an ordinary inner scroll viewport. Bring the receipt

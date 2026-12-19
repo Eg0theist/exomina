@@ -25,7 +25,15 @@ async function launch(temp,fresh){
   await writeFile(preload,`const{contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('studio',{invoke:(m,p)=>ipcRenderer.invoke('qa',m,p),onEvent:cb=>{const fn=(_,e)=>cb(e);ipcRenderer.on('studio:event',fn);return()=>ipcRenderer.removeListener('studio:event',fn)}});`);
   const launcher=path.join(temp,'launcher.cjs');
   // A fresh profile has no chats; the recovery fixture's chats stand in for a returning user.
-  await writeFile(launcher,`const{app,BrowserWindow,ipcMain,session}=require('electron');app.setPath('userData',${JSON.stringify(path.join(temp,'browser'))});(async()=>{await app.whenReady();session.defaultSession.webRequest.onBeforeRequest((d,cb)=>cb({cancel:/^https?:/.test(d.url)}));const{recoveryBackend}=await import(${JSON.stringify(pathToFileURL(path.join(root,'scripts/qa-followup-recovery-backend.mjs')).href)});let win;globalThis.qa=await recoveryBackend({profile:${JSON.stringify(path.join(temp,'data'))},emit:e=>win?.webContents.send('studio:event',e)});globalThis.calls=[];ipcMain.handle('qa',async(e,m,p={})=>{calls.push(m);const result=await qa.invoke(e.sender,m,p);if(m==='bootstrap'&&${fresh})result.conversations=[];return result;});win=new BrowserWindow({show:false,width:1280,height:1000,webPreferences:{preload:${JSON.stringify(preload)},contextIsolation:true}});await win.loadFile(${JSON.stringify(path.join(rendererRoot,'index.html'))});})();`);
+  await writeFile(launcher + '.json', JSON.stringify({
+    profile: path.join(temp,'browser'),
+    backendUrl: pathToFileURL(path.join(root,'scripts/qa-followup-recovery-backend.mjs')).href,
+    dataDir: path.join(temp,'data'),
+    preload,
+    rendererFile: path.join(rendererRoot,'index.html'),
+    fresh
+  }), 'utf8');
+  await writeFile(launcher,`const launchData = require(__filename + '.json');\nconst{app,BrowserWindow,ipcMain,session}=require('electron');app.setPath('userData',launchData.profile);(async()=>{await app.whenReady();session.defaultSession.webRequest.onBeforeRequest((d,cb)=>cb({cancel:/^https?:/.test(d.url)}));const{recoveryBackend}=await import(launchData.backendUrl);let win;globalThis.qa=await recoveryBackend({profile:launchData.dataDir,emit:e=>win?.webContents.send('studio:event',e)});globalThis.calls=[];ipcMain.handle('qa',async(e,m,p={})=>{calls.push(m);const result=await qa.invoke(e.sender,m,p);if(m==='bootstrap'&&launchData.fresh)result.conversations=[];return result;});win=new BrowserWindow({show:false,width:1280,height:1000,webPreferences:{preload:launchData.preload,contextIsolation:true}});await win.loadFile(launchData.rendererFile);})();`);
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
   for(const key of Object.keys(env))if(/token|secret|password|api_?key|credential|authorization/i.test(key))delete env[key];
   return electron.launch({args:[launcher],cwd:root,env});

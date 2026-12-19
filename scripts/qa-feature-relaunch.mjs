@@ -18,6 +18,41 @@ async function until(work,accept=Boolean,label='observation',ms=7000){
  const end=Date.now()+ms;while(true){const value=await work();if(accept(value))return value;if(Date.now()>=end)throw Error('Feature relaunch timed out: '+label);await wait(20);}
 }
 async function deadline(work,ms,label){let timer;try{return await Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label+' timed out')),ms);})]);}finally{clearTimeout(timer);}}
+// Hidden Electron windows may paint a frame before it receives mouse input.
+// Verify routing to the original element before a single press, never replay a save.
+export async function saveBoardThroughInput(page,frame,value){
+ async function clickOnce(target){
+  const receipt=await target.evaluateHandle(element=>{
+   const state={element,moved:false,clicked:false};
+   const observe=event=>{
+    if(event.isTrusted&&event.target===element){
+     if(event.type==='pointermove')state.moved=true;
+     if(event.type==='click')state.clicked=true;
+    }
+   };
+   const types=['pointermove','click'];
+   for(const type of types)element.addEventListener(type,observe,true);
+   state.clear=()=>{for(const type of types)element.removeEventListener(type,observe,true);};
+   return state;
+  });
+  try{
+   await until(async()=>{
+    await target.hover();
+    return target.evaluate((el,state)=>el===state.element&&state.moved&&el.matches(':hover'),receipt);
+   },Boolean,'trusted movement in board control',3000);
+   await page.mouse.down();await page.mouse.up();
+   await until(()=>receipt.evaluate(state=>state.clicked),Boolean,'trusted board click',2000);
+  }finally{
+   await receipt.evaluate(state=>state.clear()).finally(()=>receipt.dispose());
+  }
+ }
+ const input=frame.getByRole('textbox',{name:'Board text',exact:true});
+ await clickOnce(input);
+ await page.keyboard.press('ControlOrMeta+A');await page.keyboard.type(value);
+ assert.equal(await input.inputValue(),value,'Typed text must reach the board before saving');
+ await clickOnce(frame.getByRole('button',{name:'Save board',exact:true}));
+}
+
 // The marker lives in the document being inspected, including the feature child.
 // A current parent-only marker cannot establish that its child has painted.
 export async function captureFeatureRelaunchView({app,page,target,wantImage=false,freeze=false}){
@@ -96,12 +131,22 @@ export async function qualifyFeatureRelaunch({onVisual,freezeRelaunchPaint=false
   assert.ok(!current,'Each prior owned process must already be closed');
   const browserProfile=path.join(output,'browser-'+number),rendererFile=path.join(output,'renderer/index.html'),launcher=path.join(output,'launcher-'+number+'.cjs');
   await mkdir(browserProfile);
-  const module=file=>JSON.stringify(pathToFileURL(path.join(root,file)).href);
-  await writeFile(launcher,`${QA_HEADLESS_LAUNCHER_GUARD}\nconst{app,BrowserWindow,session,ipcMain,protocol}=require('electron');protocol.registerSchemesAsPrivileged([{scheme:'exomina-feature',privileges:{standard:true,secure:true}}]);app.setPath('userData',${JSON.stringify(browserProfile)});app.commandLine.appendSwitch('mute-audio');
-(async()=>{await app.whenReady();let window;const{featureRelaunchBackend}=await import(${module('scripts/qa-feature-relaunch-backend.mjs')});globalThis.qa=await featureRelaunchBackend({root:${JSON.stringify(fixture)},resume:${number>1},liveLogic:true,runtimeRoot:${JSON.stringify(root)},emit:event=>window?.webContents.send('studio:event',event)});
+  const module=file=>pathToFileURL(path.join(root,file)).href;
+  await writeFile(launcher + '.json', JSON.stringify({
+    browserProfile,
+    fixture,
+    root,
+    preload: path.join(root,'desktop/preload.cjs'),
+    rendererFile,
+    qaFeatureRelaunchBackendUrl: module('scripts/qa-feature-relaunch-backend.mjs'),
+    qaFeatureTransportUrl: module('scripts/qa-feature-transport.mjs'),
+    resume: number>1
+  }), 'utf8');
+  await writeFile(launcher,`const launchData = require(__filename + '.json');\n${QA_HEADLESS_LAUNCHER_GUARD}\nconst{app,BrowserWindow,session,ipcMain,protocol}=require('electron');protocol.registerSchemesAsPrivileged([{scheme:'exomina-feature',privileges:{standard:true,secure:true}}]);app.setPath('userData',launchData.browserProfile);app.commandLine.appendSwitch('mute-audio');
+(async()=>{await app.whenReady();let window;const{featureRelaunchBackend}=await import(launchData.qaFeatureRelaunchBackendUrl);globalThis.qa=await featureRelaunchBackend({root:launchData.fixture,resume:launchData.resume,liveLogic:true,runtimeRoot:launchData.root,emit:event=>window?.webContents.send('studio:event',event)});
 session.defaultSession.protocol.handle('exomina-feature',request=>qa.sandbox.serve(request));session.defaultSession.setPermissionRequestHandler((_web,_permission,done)=>done(false));session.defaultSession.setPermissionCheckHandler(()=>false);
-window=new BrowserWindow({show:false,width:1440,height:1100,webPreferences:{preload:${JSON.stringify(path.join(root,'desktop/preload.cjs'))},contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-const{installFeatureQaTransport}=await import(${module('scripts/qa-feature-transport.mjs')});let entries=0;globalThis.qaTransport=await installFeatureQaTransport({window,rendererFile:${JSON.stringify(rendererFile)},root:${JSON.stringify(root)},session:session.defaultSession,ipcMain,invoke:(method,payload)=>{if(method==='qa.transport.probe'){entries++;return payload;}return qa.invoke(method,payload);},probeCount:()=>entries});await window.loadFile(${JSON.stringify(rendererFile)});})().catch(error=>{console.error(error);app.exit(1);});`);
+window=new BrowserWindow({show:false,width:1440,height:1100,webPreferences:{preload:launchData.preload,contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+const{installFeatureQaTransport}=await import(launchData.qaFeatureTransportUrl);let entries=0;globalThis.qaTransport=await installFeatureQaTransport({window,rendererFile:launchData.rendererFile,root:launchData.root,session:session.defaultSession,ipcMain,invoke:(method,payload)=>{if(method==='qa.transport.probe'){entries++;return payload;}return qa.invoke(method,payload);},probeCount:()=>entries});await window.loadFile(launchData.rendererFile);})().catch(error=>{console.error(error);app.exit(1);});`);
   launchAttempted=true;
   let app;try{app=await launchElectron({args:[launcher],cwd:root,env,timeout:25000});}catch(error){unknownLaunch=true;throw error;}
   const receipt={number,resume:number>1,browserProfile,launcherPid:app.process().pid},child=app.process();
@@ -127,10 +172,9 @@ const{installFeatureQaTransport}=await import(${module('scripts/qa-feature-trans
   const frame=page.frameLocator('iframe.feature-frame').first();
   await frame.locator('#status').filter({hasText:'Ready'}).waitFor();
   assert.equal(await frame.locator('#value').textContent(),JSON.stringify(previous));
+  await frame.getByRole('textbox',{name:'Board text',exact:true}).click({trial:true});
   await current.app.evaluate(async({BrowserWindow})=>{const window=BrowserWindow.getAllWindows().find(window=>window.webContents.getURL().endsWith('/renderer/index.html'));await window.webContents.capturePage();});
-  await frame.getByRole('textbox',{name:'Board text',exact:true}).click();
-  await page.keyboard.press('ControlOrMeta+A');await page.keyboard.type(value);
-  await frame.getByRole('button',{name:'Save board',exact:true}).click();
+  await saveBoardThroughInput(page,frame,value);
   await frame.locator('#status').filter({hasText:'Saved '+value}).waitFor();
   assert.equal(await frame.locator('#value').textContent(),JSON.stringify(value));
   const events=await frame.locator('body').evaluate(()=>window.relaunchInput.slice());
@@ -165,7 +209,12 @@ const{installFeatureQaTransport}=await import(${module('scripts/qa-feature-trans
   const automation=board().locator('.feature-automation').filter({hasText:'Poll'});
   await automation.getByRole('button',{name:'Turn on',exact:true}).click();await ready();
   await current.app.evaluate(()=>qa.live.arm());await automation.getByRole('button',{name:'Run now',exact:true}).click();
-  const running=await until(()=>current.app.evaluate(()=>qa.live.snapshot()),value=>value.entered&&value.framePresent,'actual live engine gate');
+  // Poll the in-memory gate only. Reopening host.json during the run claim
+  // can block the atomic replace on Windows. Inspect durable state once gated.
+  await until(()=>current.app.evaluate(()=>qa.live.progress()),value=>value.entered&&value.framePresent,'actual live engine gate');
+  const running=await current.app.evaluate(()=>qa.live.snapshot());
+  assert.ok(running.entered&&running.framePresent);
+  assert.equal(running.stored['live-starts'],1);
   await automation.getByRole('button',{name:'Stop',exact:true}).click();
   await automation.getByRole('button',{name:'Stop',exact:true}).waitFor({state:'hidden'});await ready();
   await until(()=>current.app.evaluate(()=>qa.live.snapshot()),value=>!value.framePresent,'retired script');

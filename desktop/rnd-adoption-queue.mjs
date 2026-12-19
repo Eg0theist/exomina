@@ -224,13 +224,13 @@ export async function previewAdoptionDiff({ workspace, sourceFolder, filePath })
 }
 
 async function runGit(cwd, args) {
-  const { stdout } = await execFileAsync('git', args, {
+  const { stdout } = await execFileAsync('git', ['--literal-pathspecs', ...args], {
     cwd,
     windowsHide: true,
     timeout: 30_000,
     maxBuffer: 2 * 1024 * 1024,
   });
-  return String(stdout || '').trim();
+  return args.includes('-z') ? stdout : String(stdout || '').trim();
 }
 
 async function isGitRepo(sourceFolder) {
@@ -245,12 +245,20 @@ async function isGitRepo(sourceFolder) {
  * Creates a local-only git commit scoped strictly to the specified relative paths,
  * leaving any unrelated staged or unstaged user changes untouched.
  */
-async function commitScopedPaths(sourceFolder, relPaths, message) {
+async function commitScopedPaths(sourceFolder, relPaths, message, copied = []) {
   if (!relPaths.length || !(await isGitRepo(sourceFolder))) {
     return { isRepo: false, commit: null, created: false };
   }
-  // Check only the selected paths so unrelated user work is never swept in.
-  const pathStatus = await runGit(sourceFolder, ['status', '--porcelain', '--', ...relPaths]).catch(() => '');
+  // A copy can preserve both size and mtime. Force Git to hash the copied
+  // tracked files before asking status, which may trust its cached metadata.
+  if (copied.length) {
+    const listed = await runGit(sourceFolder, ['ls-files', '-z', '--', ...copied]);
+    const tracked = new Set(listed.split('\0'));
+    const refresh = copied.filter(rel => tracked.has(rel));
+    if (refresh.length) await runGit(sourceFolder, ['add', '--renormalize', '--', ...refresh]);
+  }
+  // An unsuccessful status read cannot establish a clean tree.
+  const pathStatus = await runGit(sourceFolder, ['status', '--porcelain', '--', ...relPaths]);
   const headBefore = await runGit(sourceFolder, ['rev-parse', '--short', 'HEAD']).catch(() => null);
   if (!pathStatus) {
     return { isRepo: true, commit: headBefore, created: false };
@@ -385,7 +393,8 @@ export async function adoptSelectedFiles({
     ? await commitScopedPaths(
         sourceFolder,
         relPaths,
-        `rnd: adopt ${adopted.length} file${adopted.length === 1 ? '' : 's'} from ${safeName}`
+        `rnd: adopt ${adopted.length} file${adopted.length === 1 ? '' : 's'} from ${safeName}`,
+        applied.filter(item => item.action === 'modify').map(item => item.rel)
       )
     : { isRepo: false, commit: null, created: false };
 

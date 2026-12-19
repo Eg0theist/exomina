@@ -20,7 +20,7 @@ async function fixture(t){
   const token=(await sandbox.mount({id:'commit-board',placement:'page'})).token;
   const fresh=async()=>{const other=new FeatureSandbox({packages});const {token}=await other.mount({id:'commit-board',placement:'page'});return {get:key=>other.call(token,'storage.get',{key}),keys:()=>other.call(token,'storage.keys',{})};};
   const call=(method,args)=>sandbox.call(token,'storage.'+method,args);
-  t.after(async()=>{await Promise.all([...sandbox.saves.values()]);await rm(root,{recursive:true,force:true});});
+  t.after(async()=>{await Promise.all([...sandbox.saves.values()]);await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});});
   return {root,packages,sandbox,token,install,fresh,call,storeFile:sandbox.storeFile('commit-board')};
 }
 

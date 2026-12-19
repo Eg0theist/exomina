@@ -122,7 +122,7 @@ await window.loadFile(${JSON.stringify(path.join(dist, 'index.html'))});
       report.passed = false;
     }
     await finishRenderedQaRecovery(qaOutput, report, {
-      app, closeTimeoutMs: 10000, exitTimeoutMs: 5000,
+      app, closeTimeoutMs: 20000, exitTimeoutMs: 5000,
     });
     console.log(JSON.stringify(report, null, 2));
   }

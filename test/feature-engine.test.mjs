@@ -34,7 +34,7 @@ async function fixture({permissions={chats:true,notes:true,memory:true,tasks:tru
   const sandbox=make();
   const preview=packages.prepare(files({permissions}),'chat');await packages.activate(preview.previewId,'chat');
   const mount=async(placement='page')=>(await sandbox.mount({id:'reader',placement})).token;
-  return {root,packages,sandbox,spy,make,mount,time,engine,async close(){await rm(root,{recursive:true,force:true});}};
+  return {root,packages,sandbox,spy,make,mount,time,engine,async close(){await packages.previewSaves;await rm(root,{recursive:true,force:true,maxRetries:3});}};
 }
 
 test('manifests accept engine access; review lines warn when reading meets the internet; updates flag it as new',()=>{
